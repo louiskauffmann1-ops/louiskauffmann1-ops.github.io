@@ -967,6 +967,12 @@ M.appliquer = function (etat, action) {
       toucher(etat);
       break;
     }
+    case "recurrence": {  // confirmer, marquer abonnement / résilié, ignorer, ou revenir à la détection
+      cfg.recurrences = { ...(cfg.recurrences || {}) };
+      if (action.statut) cfg.recurrences[action.cle] = { statut: action.statut, t: action.t || null }; else delete cfg.recurrences[action.cle];
+      ent.resume = "Récurrence " + (action.statut || "remise en détection") + " : " + action.cle.slice(2);
+      break;
+    }
     case "profil": {
       cfg.profilsLibres = (cfg.profilsLibres || []).filter((p) => p.id !== action.profil.id).concat(action.profil);
       ent.resume = "Format de fichier enregistré : " + action.profil.nom;
@@ -1264,6 +1270,82 @@ M.exporterCsv = function (etat, ops) {
       o.nature, g?.nom || "", c?.nom || "", o.source, o.note].map(q).join(";"));
   }
   return "﻿" + lignes.join("\r\n");
+};
+
+/* ---------------------------------------------------------------- Récurrences (spec 7.12, 7.13, 7.19)
+   Détection statistique, sans IA : même tiers (commerçant normalisé), même sens, au moins 3 occurrences sur 13 mois,
+   intervalles réguliers. Chaque résultat dit pourquoi il a été retenu ; Louis confirme, corrige ou ignore. */
+const FREQUENCES = [["hebdomadaire", 7, 2, 52], ["mensuelle", 30.4, 5, 12], ["bimestrielle", 61, 7, 6], ["trimestrielle", 91.3, 10, 4], ["semestrielle", 182.6, 15, 2], ["annuelle", 365.2, 20, 1]];
+const mediane = (xs) => { const t = [...xs].sort((a, b) => a - b), m = t.length >> 1; return t.length % 2 ? t[m] : (t[m - 1] + t[m]) / 2; };
+M.cleRecurrence = (o) => (o.montant < 0 ? "d:" : "c:") + normaliser(o.commercant || o.libelle);
+M.recurrentes = function (etat, aujourdhui) {
+  const auj = aujourdhui || new Date().toISOString().slice(0, 10);
+  const borne = new Date(Date.parse(auj + "T00:00:00Z") - 396 * 864e5).toISOString().slice(0, 10);
+  const choix = etat.config.recurrences || {};
+  const groupes = new Map();
+  for (const o of Object.values(etat.operations)) {
+    const nature = M.natureOp(etat, o);
+    if (o.dateValeur < borne || !["depense", "revenu"].includes(nature) || !(o.commercant || o.libelle)) continue;
+    const k = M.cleRecurrence(o);
+    (groupes.get(k) || groupes.set(k, []).get(k)).push(o);
+  }
+  const res = [];
+  for (const [cle, ops0] of groupes) {
+    const ops = ops0.sort((a, b) => a.dateValeur.localeCompare(b.dateValeur));
+    if (ops.length < 3) continue;
+    const ecarts = ops.slice(1).map((o, i) => jours(o.dateValeur) - jours(ops[i].dateValeur)).filter((e) => e > 0);
+    if (ecarts.length < 2) continue;
+    const med = mediane(ecarts);
+    const freq = FREQUENCES.find(([, j, tol]) => Math.abs(med - j) <= tol);
+    if (!freq) continue;
+    const reguliers = ecarts.filter((e) => Math.abs(e - freq[1]) <= freq[2]).length / ecarts.length;
+    if (reguliers < 0.6) continue;
+    const montants = ops.map((o) => Math.abs(o.montant)), moyen = montants.reduce((t, x) => t + x, 0) / montants.length;
+    const ecartType = Math.sqrt(montants.reduce((t, x) => t + (x - moyen) ** 2, 0) / montants.length), cv = moyen ? ecartType / moyen : 0;
+    const derniere = ops[ops.length - 1], premiere = ops[0];
+    const prochaine = new Date(Date.parse(derniere.dateValeur + "T00:00:00Z") + Math.round(freq[1]) * 864e5).toISOString().slice(0, 10);
+    const enRetard = jours(auj) - jours(derniere.dateValeur) > freq[1] + 2 * freq[2];
+    const confiance = reguliers >= 0.85 && ops.length >= 4 && cv < 0.15 ? "forte" : "moyenne";
+    const cats = {};
+    for (const o of ops) if (o.categorie) cats[o.categorie] = (cats[o.categorie] || 0) + 1;
+    const categorie = Object.entries(cats).sort((a, b) => b[1] - a[1])[0];
+    const statut = choix[cle] && choix[cle].statut || null;
+    // Variation : dernier montant face à la médiane des précédents ; « hausse » seulement si le prix était stable avant.
+    const cvDe = (xs) => { const m = xs.reduce((t, x) => t + x, 0) / xs.length; return m ? Math.sqrt(xs.reduce((t, x) => t + (x - m) ** 2, 0) / xs.length) / m : 0; };
+    const dernierM = Math.abs(derniere.montant), anciens = montants.slice(0, -1).filter((x) => Math.abs(x - dernierM) > 0.02 * dernierM);
+    const medAvant = anciens.length ? mediane(anciens) : dernierM;
+    const variation = dernierM - medAvant;
+    const stableRecent = cvDe(montants.slice(-2)) < 0.02 && cv < 0.25;  // prix identique aux 2 dernières fois (après une hausse aussi)
+    res.push({
+      cle, tiers: derniere.commercant || derniere.libelle, sens: derniere.montant < 0 ? "debit" : "credit",
+      frequence: freq[0], intervalle: Math.round(med), occurrences: ops.length, ids: ops.map((o) => o.id),
+      montantMoyen: Math.round(moyen), dernierMontant: Math.abs(derniere.montant), premierMontant: Math.abs(premiere.montant),
+      variation, hausse: variation > 0 && anciens.length >= 2 && cvDe(anciens.slice(-6)) < 0.05,
+      derniere: derniere.dateValeur, premiere: premiere.dateValeur, prochaine, prochaineEstimee: true, enRetard,
+      coutAnnuel: Math.round(moyen * freq[3]), categorie: categorie ? categorie[0] : null,
+      confiance, statut,
+      abonnement: statut === "abonnement" || statut === "resiliee" || (statut == null && derniere.montant < 0 && stableRecent && ["mensuelle", "annuelle", "trimestrielle"].includes(freq[0])),
+      justification: ops.length + " opérations du " + premiere.dateValeur + " au " + derniere.dateValeur + ", intervalle médian " + Math.round(med) + " j (" + Math.round(reguliers * 100) + " % des intervalles réguliers), montant " + (cv < 0.05 ? "stable" : "variable (écart type " + Math.round(cv * 100) + " % de la moyenne)") + ".",
+    });
+  }
+  // Un abonnement se compte à son prix actuel (dernier montant), le reste à la moyenne.
+  for (const r of res) if (r.abonnement) { r.montantRetenu = r.dernierMontant; r.coutAnnuel = Math.round(r.dernierMontant * FREQUENCES.find((f) => f[0] === r.frequence)[3]); } else r.montantRetenu = r.montantMoyen;
+  return res.filter((r) => r.statut !== "ignoree").sort((a, b) => b.coutAnnuel - a.coutAnnuel);
+};
+/** Échéances à venir (estimées) des récurrences, hors abonnements résiliés et récurrences en retard. */
+M.echeances = function (etat, aujourdhui, horizon = 45) {
+  const auj = aujourdhui || new Date().toISOString().slice(0, 10);
+  const fin = new Date(Date.parse(auj + "T00:00:00Z") + horizon * 864e5).toISOString().slice(0, 10);
+  const out = [];
+  for (const r of M.recurrentes(etat, auj)) {
+    if (r.statut === "resiliee" || r.enRetard) continue;
+    let d = r.prochaine;
+    const pas = Math.round(FREQUENCES.find((f) => f[0] === r.frequence)[1]);
+    while (d < auj) d = new Date(Date.parse(d + "T00:00:00Z") + pas * 864e5).toISOString().slice(0, 10);
+    for (; d <= fin; d = new Date(Date.parse(d + "T00:00:00Z") + pas * 864e5).toISOString().slice(0, 10))
+      out.push({ date: d, tiers: r.tiers, montant: (r.sens === "debit" ? -1 : 1) * r.montantRetenu, frequence: r.frequence, abonnement: r.abonnement, estimee: true, cle: r.cle });
+  }
+  return out.sort((a, b) => a.date.localeCompare(b.date));
 };
 
 if (typeof module !== "undefined" && module.exports) module.exports = M;

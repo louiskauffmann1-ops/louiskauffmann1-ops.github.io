@@ -485,3 +485,48 @@ test("ARÈS : régularité, fiche exercice, fréquence par muscle", { skip: !pla
     s.close();
   }
 });
+
+test("PLOUTOS : récurrents, abonnements et échéances estimées dans la frise", { skip: !playwright && "Playwright absent" }, async () => {
+  const s = await serveur();
+  const navigateur = await playwright.chromium.launch();
+  try {
+    const page = await navigateur.newPage({ viewport: { width: 1440, height: 900 } });
+    const erreurs = [];
+    page.on("pageerror", (e) => erreurs.push(e.message));
+    await page.clock.install({ time: new Date(MAINTENANT) });
+    await page.addInitScript((x) => { window.NEXUS_DEMO = x; sessionStorage.setItem("nexus-demarre", "1"); }, donnees());
+    await page.goto(`http://127.0.0.1:${s.address().port}/index.html`);
+    await page.waitForSelector("#appli:not([hidden])");
+    await page.keyboard.press("4");
+    await page.waitForSelector(".pl-onglet");
+    await page.evaluate(async () => {
+      const M = window.PloutosMoteur, P = window.Ploutos._etat();
+      const l = ["01/06/2026;0,00;;01234 567890A"];
+      for (let m = 6; m <= 11; m++) { const mm = String(m).padStart(2, "0"); l.push(`05/${mm}/2026;-13,49;Prélèvement;;PRLV SEPA STREAMFLIX FICTIF;;0;Divers`); l.push(`28/${mm}/2026;2000;Virement;;;VIR INST EMPLOYEUR FICTIF;;`); }
+      await P.coffre.faire({ ...M.actionImport(M.lireReleve(M.lireCsv(l.join("\n")), { nomFichier: "x.csv" }), "i1"), id: "a1", t: "2026-12-07T10:00:00Z" });
+      P.etat = P.coffre.etat;
+    });
+    await page.click('.pl-onglet:has-text("Récurrents")');
+    await page.waitForSelector(".pl-recs");
+    const v = await page.innerText(".pl-corps");
+    assert.match(v, /Streamflix/i);
+    assert.match(v, /Confiance forte/);
+    assert.match(v, /Dates estimées/);
+    assert.match(v, /161,88/, "13,49 × 12 = 161,88 € par an");
+    await page.click('.pl-rec:has-text("Streamflix") button:has-text("J\'ai résilié")');
+    await page.waitForSelector('.pl-rec.resiliee');
+    // Frise CHRONOS : le salaire attendu apparaît comme estimé.
+    await page.keyboard.press("3");
+    await page.waitForSelector("#frise");
+    await page.click('#frise [role="tab"]:has-text("± 30 jours")');
+    const f = await page.innerText("#frise");
+    assert.match(f, /Employeur Fictif/i);
+    assert.match(f, /date estimée/);
+    assert.ok(await page.locator("#frise .fr-item.estime").count() >= 1);
+    assert.doesNotMatch(f, /Streamflix/i, "abonnement résilié : plus d'échéance");
+    assert.deepEqual(erreurs, []);
+  } finally {
+    await navigateur.close();
+    s.close();
+  }
+});

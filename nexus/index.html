@@ -649,7 +649,7 @@ kbd {
 }
 </style>
 <link rel="stylesheet" href="noir-tech.css?v=2">
-<link rel="stylesheet" href="console-noir.css?v=15">
+<link rel="stylesheet" href="console-noir.css?v=16">
 </head>
 <body>
 <div class="ambiance" aria-hidden="true"><div class="balayage"></div>
@@ -2117,6 +2117,9 @@ function elementsFrise(d) {
     items.push({ date: e.date, module: "chronos", etat: passe ? "passe" : "prevu", titre: e.titre, sous: e.journee_entiere ? "Toute la journée" : e.horaire, heure: e.debut || "" });
   }
   if (d.ares && !d.ares.erreur) for (const x of d.ares.dernieres || []) items.push({ date: jourParis(new Date(x.date)), module: "ares", etat: "fait", titre: x.titre, sous: "Séance · " + x.minutes + " min", heure: x.date });
+  // Échéances PLOUTOS estimées (récurrences détectées), seulement si le coffre est ouvert sur cet appareil.
+  const ech = window.Ploutos && window.Ploutos.echeances ? window.Ploutos.echeances(45) : null;
+  for (const x of ech || []) items.push({ date: x.date, module: "ploutos", etat: "estime", titre: x.tiers, sous: (x.abonnement ? "Abonnement" : "Récurrent") + " · " + new Intl.NumberFormat("fr-FR", { style: "currency", currency: "EUR" }).format(x.montant / 100) + " · date estimée" });
   if (d.ploutos && d.ploutos.point_budget_date) items.push({ date: d.ploutos.point_budget_date, module: "ploutos", etat: d.ploutos.point_budget_date < auj ? "passe" : "prevu", titre: "Point budget du mois", sous: "Rendez-vous PLOUTOS" });
   // Sans doublon : une même chose vue par deux sources (ex. tâche bouclée côté serveur et cochée ici) n'apparaît qu'une fois.
   const vus = new Set();
@@ -2129,7 +2132,7 @@ function carteFrise(d) {
   const tous = elementsFrise(d).filter((x) => x.date >= borne(-jours) && x.date <= borne(jours));
   const liste = tous.filter((x) => filtreFrise.module === "tous" || x.module === filtreFrise.module);
   const modules = ["hermes", "chronos", "ares", "ploutos"].filter((m) => tous.some((x) => x.module === m));
-  const etats = { fait: ["●", "Réalisé"], passe: ["◌", "Passé"], prevu: ["○", "Prévu"], retard: ["◐", "En retard"] };
+  const etats = { fait: ["●", "Réalisé"], passe: ["◌", "Passé"], prevu: ["○", "Prévu"], estime: ["◇", "Estimé"], retard: ["◐", "En retard"] };
   const parJour = new Map();
   for (const x of liste) (parJour.get(x.date) || parJour.set(x.date, []).get(x.date)).push(x);
   if (!parJour.has(auj)) parJour.set(auj, []);
@@ -2159,8 +2162,8 @@ function chargerPloutos() {
       const e = /\.css(\?|$)/.test(src) ? el("link", { rel: "stylesheet", href: src }) : el("script", { src });
       e.onload = ok; e.onerror = () => ko(new Error("Fichier introuvable : " + src)); document.head.append(e);
     });
-    await Promise.all([charger("ploutos.css?v=5"), charger("ploutos-moteur.js?v=5"), charger("ploutos-coffre.js?v=5")]);
-    await charger("ploutos.js?v=6");
+    await Promise.all([charger("ploutos.css?v=6"), charger("ploutos-moteur.js?v=6"), charger("ploutos-coffre.js?v=5")]);
+    await charger("ploutos.js?v=7");
     if (!window.Ploutos || !window.PloutosMoteur || !window.PloutosCoffre) throw new Error("PLOUTOS n'a pas pu démarrer");
   })().catch((e) => { ploutosPromesse = null; throw e; });
 }

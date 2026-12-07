@@ -360,3 +360,39 @@ test("classement par l'IA : seulement les non classées, règles créées pour l
   M.appliquer(etat, { type: "reclasser", id: "rc" });
   assert.equal(etat.operations[b.id].categorie, "divers-depenses-non-classees");
 });
+
+test("récurrences : abonnement mensuel, salaire, hausse de prix, choix de Louis", () => {
+  const etat = M.etatVide();
+  const lignes = ["01/06/2026;0,00;;01234 567890A"];
+  for (let m = 6; m <= 11; m++) {
+    const mm = String(m).padStart(2, "0");
+    lignes.push(`05/${mm}/2026;-${m >= 10 ? "15,49" : "13,49"};Prélèvement;;PRLV SEPA STREAMFLIX FICTIF;;0;Divers`);
+    lignes.push(`28/${mm}/2026;2000;Virement;;;VIR INST EMPLOYEUR FICTIF;;`);
+    lignes.push(`${String(3 + m).padStart(2, "0")}/${mm}/2026;-${20 + m};Carte;;CB  RESTO AU HASARD  01/${mm}/26;;0;Divers`);
+  }
+  lignes.push("12/09/2026;-300;Carte;;CB  ACHAT UNIQUE  10/09/26;;0;Divers");
+  importer(etat, lire(lignes.join("\n"), "lcl.csv"));
+  const r = M.recurrentes(etat, "2026-12-07");
+  const abo = r.find((x) => /streamflix/i.test(x.tiers));
+  assert.ok(abo, "abonnement détecté");
+  assert.equal(abo.frequence, "mensuelle");
+  assert.equal(abo.occurrences, 6);
+  assert.equal(abo.prochaine, "2026-12-05");
+  assert.ok(abo.hausse && abo.variation === 200, "13,49 → 15,49 : hausse de 2 € face à la médiane des précédents");
+  assert.ok(abo.abonnement, "même prix les 2 dernières fois : abonnement");
+  assert.ok(abo.premierMontant === 1349 && abo.dernierMontant === 1549);
+  assert.match(abo.justification, /6 opérations/);
+  const salaire = r.find((x) => /employeur/i.test(x.tiers));
+  assert.equal(salaire.sens, "credit");
+  assert.ok(!r.some((x) => /achat unique/i.test(x.tiers)));
+  // Échéances estimées sur 45 jours : le salaire vers le 28/12, un prélèvement début janvier.
+  const e = M.echeances(etat, "2026-12-07");
+  assert.ok(e.some((x) => /employeur/i.test(x.tiers) && x.date === "2026-12-28" && x.estimee));
+  // Louis ignore la récurrence : elle disparaît, puis revient en détection.
+  M.appliquer(etat, { type: "recurrence", cle: abo.cle, statut: "ignoree", id: "r1" });
+  assert.ok(!M.recurrentes(etat, "2026-12-07").some((x) => x.cle === abo.cle));
+  M.appliquer(etat, { type: "recurrence", cle: abo.cle, statut: null, id: "r2" });
+  M.appliquer(etat, { type: "recurrence", cle: abo.cle, statut: "resiliee", id: "r3" });
+  assert.ok(M.recurrentes(etat, "2026-12-07").find((x) => x.cle === abo.cle).abonnement);
+  assert.ok(!M.echeances(etat, "2026-12-07").some((x) => x.cle === abo.cle), "résilié : plus d'échéance");
+});
