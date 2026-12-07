@@ -293,3 +293,41 @@ test("accueil : modes matin et soir, centre d'attention, mode discret", { skip: 
     s.close();
   }
 });
+
+test("iPhone : actions rapides, hors connexion, cibles tactiles", { skip: !playwright && "Playwright absent" }, async () => {
+  const s = await serveur();
+  const navigateur = await playwright.chromium.launch();
+  try {
+    const contexte = await navigateur.newContext({ ...playwright.devices["iPhone 13"] });
+    const page = await contexte.newPage();
+    const erreurs = [];
+    page.on("pageerror", (e) => erreurs.push(e.message));
+    await page.clock.install({ time: new Date(MAINTENANT) });
+    await page.addInitScript((x) => { window.NEXUS_DEMO = x; sessionStorage.setItem("nexus-demarre", "1"); }, donnees());
+    await page.goto(`http://127.0.0.1:${s.address().port}/index.html`);
+    await page.waitForSelector("#appli:not([hidden])");
+
+    // Bouton + : actions rapides, dont le mode discret.
+    await page.tap("#fab");
+    const feuille = await page.innerText(".feuille");
+    assert.match(feuille, /Nouvelle tâche/);
+    assert.match(feuille, /Accueil : mode/);
+    await page.tap('.feuille button:has-text("Mode discret")');
+    assert.equal(await page.evaluate(() => document.documentElement.classList.contains("prive")), true);
+
+    // Sélecteur de modes : boutons d'au moins 44 px de haut.
+    const h = await page.evaluate(() => Math.min(...[...document.querySelectorAll(".nx-modes button")].map((b) => b.getBoundingClientRect().height)));
+    assert.ok(h >= 44, "cible tactile " + h + " px");
+
+    // Hors connexion : bandeau, et Actualiser ne tente rien.
+    await contexte.setOffline(true);
+    await page.waitForSelector("#hors-ligne:not([hidden])");
+    assert.match(await page.innerText("#hors-ligne"), /Hors connexion/);
+    await contexte.setOffline(false);
+    await page.waitForSelector("#hors-ligne[hidden]", { state: "attached" });
+    assert.deepEqual(erreurs, []);
+  } finally {
+    await navigateur.close();
+    s.close();
+  }
+});

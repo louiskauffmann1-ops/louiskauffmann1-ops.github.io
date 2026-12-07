@@ -319,3 +319,23 @@ html.prive :is(.nx-grand, .num, .nx-prive, .pl-montant, .pl-op-montant, .pl-hero
 }
 #bouton-prive[aria-pressed="true"] { color: var(--nt-texte); }
 html.prive .nx-titre-sante .nx-grand { filter: none; }
+
+/* ---------- Étape 4 : iPhone (connectivité, cibles tactiles, cadran compact) ---------- */
+.nt-reseau { position: fixed; z-index: 46; width: max-content; left: 50%; transform: translateX(-50%); top: calc(10px + env(safe-area-inset-top, 0px));
+  max-width: min(560px, calc(100vw - 24px)); padding: 8px 14px; border-radius: 999px; font-size: 12.5px; line-height: 1.35; text-align: center;
+  background: var(--nt-surface-haute); border: 1px solid color-mix(in srgb, var(--nt-alerte) 45%, var(--nt-bord)); color: var(--nt-texte); box-shadow: var(--nt-ombre-2); }
+.nt-reseau::before { content: "◐ "; color: var(--nt-alerte); font-family: var(--nt-mono); }
+html.sans-reseau #rafraichir { opacity: .5; }
+@media (max-width: 760px) {
+  .nt-reseau { border-radius: 14px; }
+  /* Cibles tactiles d'au moins 44 px, rien qui n'apparaisse qu'au survol. */
+  .hx-segment button { min-height: 44px; padding-inline: 12px; }
+  .nx-modes { margin-top: 0; }
+  .nx-modes .hx-segment { width: 100%; display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; }
+  .nt-lien, .nx-lien { min-height: 44px; }
+  .plus-actions { min-width: 44px; min-height: 44px; }
+  .feuille { padding-bottom: calc(10px + env(safe-area-inset-bottom, 0px)); }
+  /* CHRONOS : cadran plus compact, la journée heure par heure reste la vue principale. */
+  .cx-grille svg[aria-label="La journée sur 24 heures"] { max-width: 260px; margin-inline: auto; display: block; }
+}
+.nt-reseau[hidden] { display: none; }
