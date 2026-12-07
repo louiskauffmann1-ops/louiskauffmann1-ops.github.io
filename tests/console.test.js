@@ -232,3 +232,64 @@ test("console : demande un passage quand les données sont anciennes, puis affic
     s.close();
   }
 });
+
+test("accueil : modes matin et soir, centre d'attention, mode discret", { skip: !playwright && "Playwright absent" }, async () => {
+  const s = await serveur();
+  const navigateur = await playwright.chromium.launch();
+  try {
+    const page = await navigateur.newPage({ viewport: { width: 1440, height: 900 } });
+    const erreurs = [];
+    page.on("pageerror", (e) => erreurs.push(e.message));
+    await page.clock.install({ time: new Date(MAINTENANT) });
+    const d = donnees();
+    d.briefing.mails = [{ de: "Banque fictive", resume: "Document à signer", action: "Signer avant vendredi", genre: "action" }];
+    d.briefing.attention = ["Point d'exemple du briefing"];
+    d.hermes.bilan.recentes = [{ titre: "Tâche bouclée fictive", fermee: "2026-12-07" }, { titre: "Ancienne", fermee: "2026-11-30" }];
+    d.hermes.taches.push({ id: "t3", titre: "À rendre demain fictif", quand: "demain", echeance: "2026-12-08", retard: false, lien: null, manuelle: true });
+    await page.addInitScript((x) => { window.NEXUS_DEMO = x; sessionStorage.setItem("nexus-demarre", "1"); }, d);
+    await page.goto(`http://127.0.0.1:${s.address().port}/index.html`);
+    await page.waitForSelector("#appli:not([hidden])");
+
+    // 15 h à Paris : le mode auto donne la journée complète.
+    assert.match(await page.innerText(".nx-modes"), /journée d'après l'heure/);
+    // Centre d'attention : catégorie et origine pour chaque point.
+    const attention = await page.innerText(".nx-attention");
+    assert.match(attention, /DONNÉES/i);
+    assert.match(attention, /BRIEFING/i);
+    assert.match(attention, /préparé par l'IA/);
+
+    await page.click('.nx-modes [role="tab"]:has-text("Matin")');
+    await page.waitForSelector(".nx-mode-matin");
+    const matin = await page.innerText("#vue");
+    assert.match(matin, /Priorités du jour/);
+    assert.match(matin, /Tâche d'exemple/);
+    assert.match(matin, /Document à signer/);
+    assert.equal(await page.evaluate(() => localStorage.getItem("nexus-mode")), "matin");
+
+    await page.click('.nx-modes [role="tab"]:has-text("Soir")');
+    await page.waitForSelector(".nx-mode-soir");
+    const soir = await page.innerText("#vue");
+    assert.match(soir, /Bouclé aujourd'hui/);
+    assert.match(soir, /Tâche bouclée fictive/);
+    assert.doesNotMatch(soir, /Ancienne/);
+    assert.match(soir, /Demain/);
+    assert.match(soir, /Événement fictif/);
+    assert.match(soir, /À rendre demain fictif/);
+
+    // D : mode discret, gardé d'une visite à l'autre, montants et mails flous.
+    await page.click('.nx-modes [role="tab"]:has-text("Journée")');
+    await page.keyboard.press("d");
+    assert.equal(await page.evaluate(() => document.documentElement.classList.contains("prive")), true);
+    const flou = await page.evaluate(() => getComputedStyle(document.querySelector(".rangee.mail .principal")).filter);
+    assert.match(flou, /blur/);
+    await page.reload();
+    await page.waitForSelector("#appli:not([hidden])");
+    assert.equal(await page.evaluate(() => document.documentElement.classList.contains("prive")), true);
+    await page.keyboard.press("d");
+    assert.equal(await page.evaluate(() => document.documentElement.classList.contains("prive")), false);
+    assert.deepEqual(erreurs, []);
+  } finally {
+    await navigateur.close();
+    s.close();
+  }
+});
