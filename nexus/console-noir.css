@@ -571,3 +571,46 @@ html.texte-grand .contenu { zoom: 1.12; }
   .nx-studio-liste li { grid-template-columns: 22px minmax(0, 1fr) auto auto auto; }
   .nx-studio-liste li .hx-segment { grid-column: 2 / -1; grid-row: 2; justify-self: start; }
 }
+
+/* ---------- HERMÈS : En attente de (.wa-*) et journal des décisions (.dl-*) ---------- */
+.hx-bas { margin-top: 18px; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+.nx-pied-info { font-size: 13px; color: var(--nt-texte-2); }
+.wa-liste, .dl-liste { list-style: none; margin: 0; padding: 0; }
+.wa-ligne { display: grid; grid-template-columns: 104px minmax(0, 1fr); gap: 4px 12px; padding: 10px 0; border-top: 1px solid var(--nt-bord-doux); }
+.wa-ligne:first-child { border-top: 0; }
+.wa-statut { font: 500 11.5px var(--nt-mono); color: var(--nt-texte-3); padding-top: 2px; }
+.wa-ligne.relancer .wa-statut { color: var(--nt-alerte); }
+.wa-ligne.repondu .wa-statut { color: var(--nt-ok); }
+.wa-corps { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.wa-corps b { font-weight: 600; font-size: 14px; }
+.wa-objet { font-size: 13.5px; color: var(--nt-texte-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wa-corps small { font-size: 12px; color: var(--nt-texte-3); }
+.wa-actions { grid-column: 2; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; }
+.wa-actions .nt-lien { font-size: 13px; padding: 6px 0; min-height: 32px; }
+.wa-delai { font-size: 12.5px; color: var(--nt-texte-3); display: inline-flex; align-items: center; gap: 6px; }
+.wa-delai select { min-height: 30px; padding: 2px 6px; font-size: 12.5px; }
+.dl-form { display: grid; gap: 8px; margin-bottom: 12px; }
+.dl-ligne { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
+.dl-form summary, .dl-liste summary { cursor: pointer; font-size: 13px; color: var(--nt-texte-2); min-height: 32px; display: flex; align-items: center; gap: 10px; }
+.dl-details { display: grid; gap: 8px; margin-top: 8px; }
+.dl-details textarea { resize: vertical; font: inherit; font-size: 13px; }
+.dl-reeval { font-size: 12.5px; color: var(--nt-texte-3); display: inline-flex; align-items: center; gap: 8px; }
+.dl-boutons { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+.dl-boutons .nt-lien { font-size: 13px; padding: 6px 0; min-height: 32px; }
+.dl-boutons small { font-size: 12px; color: var(--nt-texte-3); }
+.dl-liste > li { border-top: 1px solid var(--nt-bord-doux); padding: 6px 0; }
+.dl-liste > li:first-child { border-top: 0; }
+.dl-liste summary b { font-weight: 600; color: var(--nt-texte); }
+.dl-date { font: 500 11.5px var(--nt-mono); color: var(--nt-texte-3); min-width: 76px; }
+.dl-reev { font-size: 12px; color: var(--nt-alerte); margin-left: auto; }
+.dl-prevue { font-size: 12px; color: var(--nt-texte-3); margin-left: auto; }
+.dl-liste dl { margin: 6px 0 8px 86px; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 12px; font-size: 13px; }
+.dl-liste dt { color: var(--nt-texte-3); }
+.dl-liste dd { margin: 0; white-space: pre-wrap; }
+@media (max-width: 1100px) { .hx-bas { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 760px) {
+  .wa-ligne { grid-template-columns: minmax(0, 1fr); }
+  .wa-actions { grid-column: 1; }
+  .wa-actions .nt-lien, .dl-boutons .nt-lien, .dl-form summary, .dl-liste summary { min-height: 44px; }
+  .dl-liste dl { margin-left: 0; }
+}

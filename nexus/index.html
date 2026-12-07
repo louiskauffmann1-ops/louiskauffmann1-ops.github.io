@@ -649,7 +649,7 @@ kbd {
 }
 </style>
 <link rel="stylesheet" href="noir-tech.css?v=3">
-<link rel="stylesheet" href="console-noir.css?v=19">
+<link rel="stylesheet" href="console-noir.css?v=20">
 </head>
 <body>
 <div class="ambiance" aria-hidden="true"><div class="balayage"></div>
@@ -1144,6 +1144,10 @@ function piedCarte(texte, aller_a, source, etatSource = fraicheur().etat === "ok
     el("button", { class: "nt-lien nx-lien", type: "button", onclick: typeof aller_a === "function" ? aller_a : () => aller(aller_a) }, texte, icone("fleche", "")),
     source ? el("span", { class: "nt-etat " + etatSource, title: "Source et heure de la donnée" }, el("span", { class: "signe" }, etatSource === "ok" ? "●" : etatSource === "panne" ? "✕" : "◐"), source) : null);
 }
+function piedInfo(texte, source, etat) {
+  return el("div", { class: "nt-carte-pied" }, el("span", { class: "nx-pied-info" }, texte),
+    el("span", { class: "nt-etat " + etat, title: "Source et heure de la donnée" }, el("span", { class: "signe" }, etat === "ok" ? "●" : etat === "panne" ? "✕" : "◐"), source));
+}
 function anneau(valeur, max, teinte) {
   const r = 46, c = 2 * Math.PI * r, part = Math.max(0, Math.min(1, max ? valeur / max : 0));
   return s("svg", { viewBox: "0 0 112 112", "aria-hidden": "true" },
@@ -1188,6 +1192,8 @@ function vueNexus(d) {
       el("button", { class: "nt-lien nx-sig-action", type: "button", onclick: ouvrirSante }, "Détail · H"))),
     ...(c.conflits || []).map((x) => signal("Agenda", "Google Agenda " + sync(d), "Conflit : " + x, "",
       el("button", { class: "nt-lien nx-sig-action", type: "button", onclick: () => aller("chronos") }, "Voir"))),
+    ...relancesDues(d).slice(0, 2).map((x) => signal("Relance", "HERMÈS · En attente de", "Relancer " + x.f.a + " : " + x.f.objet, "sans réponse depuis le " + fmtJour.format(new Date(x.f.envoye)),
+      el("button", { class: "nt-lien nx-sig-action", type: "button", onclick: () => { aller("hermes"); setTimeout(() => $("en-attente")?.scrollIntoView({ block: "start" }), 60); } }, "Voir"))),
     ...(duJour ? b.attention : []).map((x) => signal("Briefing", "Briefing du matin · préparé par l'IA", x, "")),
   ].slice(0, 5);
   const grave = f.etat === "panne" || pannes.length;
@@ -1952,7 +1958,122 @@ function vueHermes(d) {
 
   return el("div", { class: "hx" },
     el("div", { class: "hx-grille" }, taches, el("div", { class: "nx-colonne" }, boite, briefing)),
+    el("div", { class: "hx-grille hx-bas" }, el("div", { id: "en-attente" }, carteAttente(d)), el("div", { id: "decisions" }, carteDecisions())),
     h.bilan ? el("div", { class: "s12", style: "margin-top:18px" }, panneau("Bilan des tâches", el("span", { class: "meta" }, h.bilan.faites_total + " BOUCLÉES AU TOTAL"), "", bilanTaches(h.bilan))) : null);
+}
+
+/* « En attente de » (§5.11) : les conversations où j'attends une réponse. Les fils viennent de Gmail
+   (en-têtes de mes messages envoyés, 30 jours) ; le suivi, le délai et les relances sont gardés sur cet appareil.
+   Règles simples, sans IA : relance due quand le délai est passé depuis mon dernier message ou ma dernière relance.
+   Rien n'est jamais envoyé automatiquement. */
+const DELAIS_ATTENTE = [2, 3, 5, 7, 14];
+let vueAttente = "suivies";
+const lireAttente = () => lireJson("nexus-attente", {});
+function ajouterJours(iso, n) { const x = new Date(iso.slice(0, 10) + "T12:00:00Z"); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10); }
+function etatsAttente(d) {
+  const suivis = lireAttente(), fils = ((d.hermes.envoyes || {}).fils) || [];
+  const parFil = Object.fromEntries(fils.map((f) => [f.fil, f]));
+  return Object.entries(suivis).map(([fil, s]) => {
+    const f = parFil[fil] || null, base = f ? f : s.instantane;
+    const dernier = [jourParis(new Date(base.envoye)), ...(s.relances || [])].sort().pop();
+    const relance = ajouterJours(dernier, s.delai || 3);
+    const statut = s.clos ? "clos" : !f ? "hors-fenetre" : f.repondu && new Date(f.reponse) > new Date(base.envoye) ? "repondu" : joursEntre(relance) <= 0 ? "relancer" : "attente";
+    return { fil, s, f: base, vu: !!f, relance, statut };
+  }).sort((a, b) => a.relance.localeCompare(b.relance));
+}
+function relancesDues(d) { return d.hermes.envoyes ? etatsAttente(d).filter((x) => x.statut === "relancer") : []; }
+function carteAttente(d) {
+  const env = d.hermes.envoyes;
+  const changer = (f) => { const x = lireAttente(); f(x); garderJson("nexus-attente", x); const z = $("en-attente"); if (z) z.replaceChildren(carteAttente(d)); };
+  if (!env) return carte("hermes", "hermes", "En attente de", el("div", { class: "nt-vide" }, "Non disponible.",
+    el("span", { class: "sous" }, "Les mails envoyés arrivent avec la prochaine mise à jour du tableau de bord.")));
+  const etats = etatsAttente(d), suivis = lireAttente();
+  const candidats = (env.fils || []).filter((f) => !f.repondu && !suivis[f.fil]);
+  const ouverts = etats.filter((x) => x.statut !== "clos"), clos = etats.filter((x) => x.statut === "clos");
+  const NOMS = { relancer: "À relancer", attente: "En attente", repondu: "Répondu", "hors-fenetre": "Hors fenêtre", clos: "Clos" };
+  const SIGNES = { relancer: "◐", attente: "○", repondu: "●", "hors-fenetre": "?", clos: "✓" };
+  const ligne = (x) => {
+    const hist = ["envoyé " + fmtJour.format(new Date(x.f.envoye)), "suivi depuis " + fmtJour.format(new Date(x.s.suivi + "T12:00:00")),
+      ...(x.s.relances || []).map((r) => "relancé " + fmtJour.format(new Date(r + "T12:00:00"))),
+      x.statut === "repondu" && x.vu ? "réponse de " + (d.hermes.envoyes.fils.find((f) => f.fil === x.fil).de_reponse || "?") + " " + quand(d.hermes.envoyes.fils.find((f) => f.fil === x.fil).reponse) : null].filter(Boolean);
+    return el("li", { class: "wa-ligne " + x.statut, "data-fil": x.fil },
+      el("span", { class: "wa-statut" }, el("span", { "aria-hidden": "true" }, SIGNES[x.statut]), " ", NOMS[x.statut]),
+      el("div", { class: "wa-corps" },
+        el("b", null, x.f.a), el("span", { class: "wa-objet" }, x.f.objet),
+        el("small", null, x.statut === "relancer" || x.statut === "attente" ? "Relance " + (joursEntre(x.relance) <= 0 ? "due depuis le " : "prévue le ") + fmtJour.format(new Date(x.relance + "T12:00:00")) + " · " : x.statut === "hors-fenetre" ? "Plus dans les 30 derniers jours lus : statut inconnu · " : "", hist.join(" · "))),
+      el("div", { class: "wa-actions" },
+        lien(x.f.lien, { class: "nt-lien" }, "Gmail"),
+        x.statut === "clos" ? el("button", { type: "button", class: "nt-lien", onclick: () => changer((a) => { delete a[x.fil].clos; }) }, "Rouvrir")
+          : [el("label", { class: "wa-delai" }, "Délai ", el("select", { "aria-label": "Délai de relance pour " + x.f.a, onchange: (e) => changer((a) => { a[x.fil].delai = +e.target.value; }) },
+              DELAIS_ATTENTE.map((n) => el("option", { value: n, selected: (x.s.delai || 3) === n }, n + " j")))),
+            x.statut === "repondu" ? null : el("button", { type: "button", class: "nt-lien", onclick: () => { changer((a) => { (a[x.fil].relances ||= []).push(jourParis(new Date())); }); avis("Relance notée. Prochaine dans " + (x.s.delai || 3) + " jours."); } }, "J'ai relancé"),
+            el("button", { type: "button", class: "nt-lien", onclick: () => changer((a) => { a[x.fil].clos = jourParis(new Date()); }) }, "Clore")],
+        el("button", { type: "button", class: "nt-lien", "aria-label": "Ne plus suivre " + x.f.a, onclick: () => changer((a) => { delete a[x.fil]; }) }, "✕")));
+  };
+  const corps = vueAttente === "sans-reponse"
+    ? (candidats.length ? el("ul", { class: "wa-liste" }, candidats.map((f) => el("li", { class: "wa-ligne", "data-fil": f.fil },
+        el("span", { class: "wa-statut" }, el("span", { "aria-hidden": "true" }, "○"), " ", "Sans réponse"),
+        el("div", { class: "wa-corps" }, el("b", null, f.a), el("span", { class: "wa-objet" }, f.objet), el("small", null, "envoyé " + quand(f.envoye) + (f.messages > 1 ? " · " + f.messages + " messages dans le fil" : ""))),
+        el("div", { class: "wa-actions" }, lien(f.lien, { class: "nt-lien" }, "Gmail"),
+          el("button", { type: "button", class: "nt-btn", onclick: () => { changer((a) => { a[f.fil] = { suivi: jourParis(new Date()), delai: 3, relances: [], instantane: { a: f.a, objet: f.objet, envoye: f.envoye, lien: f.lien } }; }); avis("Conversation suivie : relance dans 3 jours sans réponse."); } }, "Suivre")))))
+      : el("div", { class: "nt-vide" }, "Aucun envoi sans réponse à suivre."))
+    : vueAttente === "clos" ? (clos.length ? el("ul", { class: "wa-liste" }, clos.map(ligne)) : el("div", { class: "nt-vide" }, "Aucune conversation close."))
+    : (ouverts.length ? el("ul", { class: "wa-liste" }, ouverts.map(ligne)) : el("div", { class: "nt-vide" }, "Aucune conversation suivie.", el("span", { class: "sous" }, "Onglet « Sans réponse » : choisis celles où tu attends un retour.")));
+  const dues = ouverts.filter((x) => x.statut === "relancer").length;
+  return carte("hermes", "hermes", "En attente de",
+    el("div", { class: "hx-barre" }, segment([["suivies", "Suivies", ouverts.length], ["sans-reponse", "Sans réponse", candidats.length], ["clos", "Clos", clos.length]], vueAttente,
+      (v) => { vueAttente = v; const z = $("en-attente"); if (z) z.replaceChildren(carteAttente(d)); }, "Conversations en attente")),
+    env.erreur ? el("p", { class: "hx-note" }, "Lecture des mails envoyés en échec (" + env.erreur + ") : liste incomplète.") : null,
+    corps,
+    el("p", { class: "hx-note" }, "Rien n'est envoyé automatiquement : la relance se fait dans Gmail. « Répondu » veut dire que le dernier message du fil n'est pas de toi."),
+    piedInfo(dues ? dues + " relance" + (dues > 1 ? "s" : "") + " due" + (dues > 1 ? "s" : "") : "Mails envoyés sur 30 jours", "Gmail " + sync(d) + " · suivi sur cet appareil", fraicheur().etat === "ok" ? "ok" : "alerte"));
+}
+
+/* Journal des décisions (§5.15) : saisi à la main, modifiable, gardé sur cet appareil. */
+const lireDecisions = () => lireJson("nexus-decisions", []);
+let decisionEditee = null;
+const CHAMPS_DECISION = [["contexte", "Contexte"], ["participants", "Participants"], ["alternatives", "Alternatives considérées"], ["justification", "Justification"],
+  ["mails", "Mails sources (liens)"], ["projet", "Projet"], ["suivi", "Actions de suivi"]];
+function carteDecisions() {
+  const toutes = lireDecisions().sort((a, b) => b.date.localeCompare(a.date));
+  const redessiner = () => { const z = $("decisions"); if (z) z.replaceChildren(carteDecisions()); };
+  const enCours = decisionEditee ? toutes.find((x) => x.id === decisionEditee) : null;
+  const v = enCours || {};
+  const ch = {
+    titre: el("input", { type: "text", name: "titre", required: true, maxlength: 120, placeholder: "Intitulé de la décision", "aria-label": "Intitulé", value: v.titre || "" }),
+    retenue: el("input", { type: "text", name: "retenue", maxlength: 200, placeholder: "Décision retenue", "aria-label": "Décision retenue", value: v.retenue || "" }),
+    date: el("input", { type: "date", name: "date", required: true, "aria-label": "Date", value: v.date || jourParis(new Date()) }),
+    reevaluation: el("input", { type: "date", name: "reevaluation", "aria-label": "Réévaluer le", value: v.reevaluation || "" }),
+  };
+  const zones = Object.fromEntries(CHAMPS_DECISION.map(([k, n]) => [k, el("textarea", { name: k, rows: k === "contexte" || k === "justification" ? 2 : 1, "aria-label": n, placeholder: n }, v[k] || "")]));
+  const form = el("form", { class: "dl-form", onsubmit: (e) => {
+    e.preventDefault(); if (!ch.titre.value.trim()) return;
+    const l = lireDecisions(), x = { id: enCours ? enCours.id : "d" + Date.now().toString(36), titre: ch.titre.value.trim(), retenue: ch.retenue.value.trim(),
+      date: ch.date.value, reevaluation: ch.reevaluation.value || null, ...Object.fromEntries(CHAMPS_DECISION.map(([k]) => [k, zones[k].value.trim()])) };
+    if (enCours) { x.cree = enCours.cree; x.modifiee = new Date().toISOString(); l.splice(l.findIndex((y) => y.id === enCours.id), 1, x); } else { x.cree = new Date().toISOString(); l.push(x); }
+    garderJson("nexus-decisions", l); decisionEditee = null; redessiner(); avis(enCours ? "Décision modifiée." : "Décision ajoutée au journal.");
+  } },
+    el("div", { class: "dl-ligne" }, ch.titre, ch.date),
+    ch.retenue,
+    el("details", { open: !!enCours }, el("summary", null, "Contexte, alternatives, suivi…"),
+      el("div", { class: "dl-details" }, CHAMPS_DECISION.map(([k]) => zones[k]), el("label", { class: "dl-reeval" }, "Réévaluer le ", ch.reevaluation))),
+    el("div", { class: "dl-boutons" }, el("button", { class: "nt-btn", type: "submit" }, enCours ? "Enregistrer" : "Ajouter"),
+      enCours ? el("button", { class: "nt-lien", type: "button", onclick: () => { decisionEditee = null; redessiner(); } }, "Annuler") : null));
+  return carte("hermes", "taches", "Journal des décisions", form,
+    toutes.length ? el("ul", { class: "dl-liste" }, toutes.map((x) => {
+      const reev = x.reevaluation ? joursEntre(x.reevaluation) : null;
+      return el("li", null,
+        el("details", null,
+          el("summary", null, el("span", { class: "dl-date" }, fmtJour.format(new Date(x.date + "T12:00:00"))), el("b", null, x.titre),
+            reev !== null && reev <= 0 ? el("span", { class: "dl-reev" }, "◐ À réévaluer") : reev !== null ? el("span", { class: "dl-prevue" }, "réévaluation " + fmtJour.format(new Date(x.reevaluation + "T12:00:00"))) : null),
+          el("dl", null, [["retenue", "Retenue"], ...CHAMPS_DECISION].filter(([k]) => x[k]).map(([k, n]) => [el("dt", null, n),
+            el("dd", null, k === "mails" ? x[k].split(/\s+/).filter(Boolean).map((u) => /^https:\/\//.test(u) ? lien(u, { class: "nt-lien" }, "Mail source") : u + " ") : x[k])]).flat()),
+          el("div", { class: "dl-boutons" },
+            el("button", { class: "nt-lien", type: "button", onclick: () => { decisionEditee = x.id; redessiner(); setTimeout(() => document.querySelector("#decisions input[name=titre]")?.focus(), 0); } }, "Modifier"),
+            el("button", { class: "nt-lien", type: "button", onclick: () => { garderJson("nexus-decisions", lireDecisions().filter((y) => y.id !== x.id)); redessiner(); avis("Décision supprimée."); } }, "Supprimer"),
+            x.modifiee ? el("small", null, "modifiée " + quand(x.modifiee)) : null)));
+    })) : el("div", { class: "nt-vide" }, "Aucune décision notée.", el("span", { class: "sous" }, "Note ce qui a été décidé, pourquoi et quand y revenir.")),
+    piedInfo(toutes.length + " décision" + (toutes.length > 1 ? "s" : ""), "Sur cet appareil", "inconnu"));
 }
 
 /* --- CHRONOS --- */

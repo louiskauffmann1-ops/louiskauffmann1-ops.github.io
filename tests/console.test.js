@@ -680,3 +680,67 @@ test("Accueil personnalisable : ajouter, déplacer, étendre, retirer, rétablir
     s.close();
   }
 });
+
+test("HERMÈS : En attente de (suivre, relance due, répondu) et journal des décisions", { skip: !playwright && "Playwright absent" }, async () => {
+  const s = await serveur();
+  const navigateur = await playwright.chromium.launch();
+  try {
+    const page = await navigateur.newPage({ viewport: { width: 1440, height: 900 } });
+    const erreurs = [];
+    page.on("pageerror", (e) => erreurs.push(e.message));
+    await page.clock.install({ time: new Date(MAINTENANT) });
+    const d = donnees();
+    const g = (id) => "https://mail.google.com/mail/u/0/#all/" + id;
+    d.hermes.envoyes = { fenetre: "in:sent newer_than:30d", fils: [
+      { fil: "f1", id: "s1", a: "Contact fictif", objet: "Devis d'exemple", envoye: "2026-12-02T09:00:00+00:00", messages: 1, repondu: false, reponse: null, de_reponse: null, lien: g("s1") },
+      { fil: "f2", id: "s2", a: "Autre contact", objet: "Question d'exemple", envoye: "2026-12-06T09:00:00+00:00", messages: 1, repondu: false, reponse: null, de_reponse: null, lien: g("s2") },
+      { fil: "f3", id: "s3", a: "Troisième", objet: "Déjà répondu", envoye: "2026-12-01T09:00:00+00:00", messages: 2, repondu: true, reponse: "2026-12-03T09:00:00+00:00", de_reponse: "Troisième", lien: g("s3") },
+    ] };
+    await page.addInitScript((x) => { window.NEXUS_DEMO = x; sessionStorage.setItem("nexus-demarre", "1");
+      localStorage.setItem("nexus-attente", JSON.stringify({ f3: { suivi: "2026-12-01", delai: 3, relances: [], instantane: { a: "Troisième", objet: "Déjà répondu", envoye: "2026-12-01T09:00:00+00:00", lien: "" } } })); }, d);
+    await page.goto(`http://127.0.0.1:${s.address().port}/index.html`);
+    await page.waitForSelector("#appli:not([hidden])");
+    await page.keyboard.press("2");
+    await page.waitForSelector("#en-attente");
+    assert.match(await page.innerText("#en-attente"), /Répondu[\s\S]*réponse de Troisième/);
+    await page.click('#en-attente button:has-text("Sans réponse")');
+    assert.equal(await page.locator("#en-attente .wa-ligne").count(), 2, "le fil déjà répondu n'est pas proposé");
+    await page.click('#en-attente li[data-fil="f1"] button:has-text("Suivre")');
+    await page.click('#en-attente li[data-fil="f2"] button:has-text("Suivre")');
+    await page.click('#en-attente button:has-text("Suivies")');
+    // f1 envoyé le 2 déc., délai 3 j : relance due depuis le 5 ; f2 envoyé le 6 : prévue le 9.
+    assert.match(await page.innerText('#en-attente li[data-fil="f1"]'), /À relancer[\s\S]*due depuis le sam\. 5 déc\./);
+    assert.match(await page.innerText('#en-attente li[data-fil="f2"]'), /En attente[\s\S]*prévue le mer\. 9 déc\./);
+    await page.keyboard.press("1");
+    assert.match(await page.innerText(".nx-attention"), /RELANCE[\s\S]*Relancer Contact fictif/i);
+    await page.keyboard.press("2");
+    await page.waitForSelector("#en-attente");
+    await page.click('#en-attente li[data-fil="f1"] button:has-text("J\'ai relancé")');
+    assert.match(await page.innerText('#en-attente li[data-fil="f1"]'), /En attente[\s\S]*prévue le jeu\. 10 déc\.[\s\S]*relancé lun\. 7 déc\./);
+    await page.click('#en-attente li[data-fil="f2"] button:has-text("Clore")');
+    assert.equal(await page.locator('#en-attente li[data-fil="f2"]').count(), 0);
+
+    // Journal des décisions : ajout, détail, modification, réévaluation due.
+    await page.fill('#decisions input[name="titre"]', "Décision fictive");
+    await page.fill('#decisions input[name="retenue"]', "Option B");
+    await page.click("#decisions .dl-form summary");
+    await page.fill('#decisions textarea[name="alternatives"]', "Option A");
+    await page.fill('#decisions input[name="reevaluation"]', "2026-12-07");
+    await page.click('#decisions button:has-text("Ajouter")');
+    assert.match(await page.innerText("#decisions .dl-liste"), /Décision fictive[\s\S]*À réévaluer/);
+    await page.click("#decisions .dl-liste summary");
+    assert.match(await page.innerText("#decisions .dl-liste"), /Alternatives considérées\s*Option A/);
+    await page.click('#decisions .dl-liste button:has-text("Modifier")');
+    await page.fill('#decisions input[name="titre"]', "Décision fictive modifiée");
+    await page.click('#decisions button:has-text("Enregistrer")');
+    const l = await page.evaluate(() => JSON.parse(localStorage.getItem("nexus-decisions")));
+    assert.equal(l.length, 1);
+    assert.equal(l[0].titre, "Décision fictive modifiée");
+    assert.equal(l[0].retenue, "Option B");
+    assert.ok(l[0].modifiee);
+    assert.deepEqual(erreurs, []);
+  } finally {
+    await navigateur.close();
+    s.close();
+  }
+});
