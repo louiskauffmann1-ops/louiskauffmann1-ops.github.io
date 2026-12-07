@@ -649,7 +649,7 @@ kbd {
 }
 </style>
 <link rel="stylesheet" href="noir-tech.css?v=2">
-<link rel="stylesheet" href="console-noir.css?v=17">
+<link rel="stylesheet" href="console-noir.css?v=18">
 </head>
 <body>
 <div class="ambiance" aria-hidden="true"><div class="balayage"></div>
@@ -2306,7 +2306,111 @@ function articles(d) {
 let filtreLangue = "toutes";
 const LANGUE_SOURCE = { "Le Monde": "fr" };  // les autres flux configurés (FT, BBC) sont en anglais
 const langueDe = (source) => LANGUE_SOURCE[source] || "en";
+/* PHÉMÈ : vues Fil, Veille (règles par mots-clés, testables avant activation) et Bibliothèque (articles gardés :
+   titre, lien, source, tags, notes ; jamais le contenu de l'article). Gardé sur cet appareil. */
+let vuePx = "fil";
+const lireBiblio = () => lireJson("nexus-biblio", []);
+function noterLecture(a) {
+  const h = lireJson("nexus-lus", []).filter((x) => x.lien !== a.lien);
+  h.unshift({ lien: a.lien, titre: a.titre, source: a.source, t: Date.now() });
+  garderJson("nexus-lus", h.slice(0, 100));
+  const b = lireBiblio(), x = b.find((y) => y.lien === a.lien); if (x) { x.lu = true; garderJson("nexus-biblio", b); }
+}
+function boutonGarder(a) {
+  const garde = lireBiblio().some((x) => x.lien === a.lien);
+  return el("button", { type: "button", class: "px-garder" + (garde ? " oui" : ""), "aria-pressed": String(garde), title: garde ? "Dans la bibliothèque" : "Garder dans la bibliothèque",
+    "aria-label": (garde ? "Retirer de la bibliothèque : " : "Garder : ") + a.titre, onclick: () => {
+      const b = lireBiblio(), i = b.findIndex((x) => x.lien === a.lien);
+      if (i >= 0) b.splice(i, 1); else b.unshift({ lien: a.lien, titre: a.titre, source: a.source, rubrique: a.rubrique || "", date: a.date || "", ajoute: Date.now(), tags: [], note: "", dossier: "", favori: false, archive: false, lu: false });
+      garderJson("nexus-biblio", b); avis(i >= 0 ? "Retiré de la bibliothèque." : "Gardé dans la bibliothèque."); rendre(); } }, garde ? "★" : "☆");
+}
+const articlesDe = (d) => { const vus = new Set(); return (d.pheme || []).flatMap((b) => b.articles.map((a) => ({ ...a, source: b.source, rubrique: b.rubrique }))).filter((a) => !vus.has(a.lien) && vus.add(a.lien)); };
+const motsListe = (t) => (t || "").split(",").map((x) => sansAccent(x.trim())).filter(Boolean);
+function correspond(regle, a) {
+  const texte = sansAccent(a.titre + " " + (a.resume || ""));
+  const mots = motsListe(regle.mots), exclus = motsListe(regle.exclus);
+  if (!mots.length || !mots.some((m) => texte.includes(m)) || exclus.some((m) => texte.includes(m))) return false;
+  if (regle.source && regle.source !== "Tout" && a.source !== regle.source) return false;
+  if (regle.langue && regle.langue !== "toutes" && langueDe(a.source) !== regle.langue) return false;
+  return true;
+}
+function vueVeille(d) {
+  const regles = lireJson("nexus-veille", []), arts = articlesDe(d), vus = lireJson("nexus-veille-vus", {});
+  const changer = (f) => { const l = lireJson("nexus-veille", []); f(l); garderJson("nexus-veille", l); rendre(); };
+  const sujet = el("input", { type: "text", placeholder: "Sujet (ex. Banque centrale)", required: true, maxlength: 60 });
+  const mots = el("input", { type: "text", placeholder: "Mots-clés, séparés par des virgules", required: true });
+  const exclus = el("input", { type: "text", placeholder: "Mots exclus (facultatif)" });
+  const dossier = el("input", { type: "text", placeholder: "Dossier (facultatif)", maxlength: 40 });
+  const source = el("select", { "aria-label": "Source" }, el("option", { value: "Tout" }, "Toutes les sources"), [...new Set((d.pheme || []).map((b) => b.source))].map((x) => el("option", { value: x }, x)));
+  const langue = el("select", { "aria-label": "Langue" }, [["toutes", "Toutes langues"], ["fr", "Français"], ["en", "Anglais"]].map(([v, n]) => el("option", { value: v }, n)));
+  const essai = el("div", { class: "px-essai" });
+  const brouillon = () => ({ sujet: sujet.value.trim(), mots: mots.value, exclus: exclus.value, dossier: dossier.value.trim(), source: source.value, langue: langue.value });
+  const form = el("form", { class: "px-regle-form", onsubmit: (e) => { e.preventDefault(); const r = brouillon(); if (!r.sujet || !motsListe(r.mots).length) return;
+      changer((l) => l.push({ id: "v" + Date.now().toString(36), ...r, active: true })); avis("Règle de veille activée : " + r.sujet); } },
+    sujet, mots, exclus, source, langue, dossier,
+    el("div", { class: "px-regle-actions" },
+      el("button", { type: "button", class: "nt-btn", onclick: () => { const r = brouillon(), m = arts.filter((a) => correspond(r, a));
+        essai.replaceChildren(el("p", { class: "ax-mu-note" }, motsListe(r.mots).length ? "Essai sur les " + arts.length + " titres du dernier passage : " + m.length + " correspondance" + (m.length > 1 ? "s" : "") + "." : "Ajoute au moins un mot-clé."),
+          m.length ? el("ul", { class: "liste" }, m.slice(0, 5).map((a) => el("li", null, lien(a.lien, { class: "rangee" }, el("span", { class: "principal" }, a.titre, el("span", { class: "secondaire" }, a.source)))))) : null); } }, "Tester"),
+      el("button", { type: "submit", class: "nt-btn" }, "Activer")));
+  const parDossier = {};
+  for (const r of regles) (parDossier[r.dossier || "Sans dossier"] ||= []).push(r);
+  const blocs = Object.entries(parDossier).map(([dos, rs]) => el("div", { class: "px-dossier" }, el("h3", null, dos), rs.map((r) => {
+    const m = arts.filter((a) => correspond(r, a)), nouveaux = m.filter((a) => !(vus[r.id] || []).includes(a.lien));
+    return el("section", { class: "px-regle" + (r.active ? "" : " inactive") },
+      el("div", { class: "px-regle-tete" }, el("b", null, r.sujet), nouveaux.length && r.active ? el("span", { class: "px-nouveau" }, nouveaux.length + " nouveau" + (nouveaux.length > 1 ? "x" : "")) : null,
+        el("span", { class: "px-regle-meta" }, motsListe(r.mots).join(", ") + (r.exclus ? " · sans " + motsListe(r.exclus).join(", ") : "") + (r.source !== "Tout" ? " · " + r.source : "") + (r.langue !== "toutes" ? " · " + r.langue.toUpperCase() : "")),
+        el("span", { class: "px-regle-boutons" },
+          el("button", { type: "button", class: "nt-lien", onclick: () => changer((l) => { const x = l.find((y) => y.id === r.id); x.active = !x.active; }) }, r.active ? "Mettre en pause" : "Réactiver"),
+          nouveaux.length ? el("button", { type: "button", class: "nt-lien", onclick: () => { const v = lireJson("nexus-veille-vus", {}); v[r.id] = [...new Set([...(v[r.id] || []), ...m.map((a) => a.lien)])].slice(-300); garderJson("nexus-veille-vus", v); rendre(); } }, "Marquer vu") : null,
+          el("button", { type: "button", class: "nt-lien", "aria-label": "Supprimer la règle " + r.sujet, onclick: () => changer((l) => l.splice(l.findIndex((y) => y.id === r.id), 1)) }, "✕"))),
+      m.length ? el("ul", { class: "liste" }, m.slice(0, 6).map((a) => el("li", { class: "px-art" + ((vus[r.id] || []).includes(a.lien) ? "" : " neuf") }, lien(a.lien, { class: "rangee", onclick: () => noterLecture(a) },
+        el("span", { class: "principal" }, a.titre, el("span", { class: "secondaire" }, a.source + (a.date ? " · " + ilYa(a.date) : "")))), boutonGarder(a))))
+        : el("div", { class: "nt-vide" }, "Rien pour l'instant dans les titres reçus."));
+  })));
+  return el("div", { class: "px-veille" },
+    carte("pheme", "pheme", "Nouvelle règle de veille", form, essai, el("p", { class: "ax-mu-note" }, "Une règle cherche ses mots-clés dans les titres et résumés des flux RSS (sans accents ni majuscules). Un article déjà vu ne se signale qu'une fois. Gardé sur cet appareil.")),
+    regles.length ? el("div", { class: "px-regles" }, blocs) : el("div", { class: "nt-vide", style: "margin-top:12px" }, "Aucune règle de veille pour l'instant."));
+}
+let filtreBiblio = "tous", tagBiblio = "";
+function vueBibliotheque() {
+  const b = lireBiblio(), lus = lireJson("nexus-lus", []);
+  const changer = (lienA, f) => { const l = lireBiblio(), x = l.find((y) => y.lien === lienA); if (x) f(x); garderJson("nexus-biblio", l); rendre(); };
+  const tags = [...new Set(b.flatMap((x) => x.tags))].sort();
+  const vue = b.filter((x) => filtreBiblio === "archives" ? x.archive : !x.archive && (filtreBiblio === "tous" || (filtreBiblio === "favoris" && x.favori) || (filtreBiblio === "alire" && !x.lu)))
+    .filter((x) => !tagBiblio || x.tags.includes(tagBiblio));
+  const compte = (f) => b.filter(f).length;
+  return el("div", { class: "px-biblio" },
+    el("div", { class: "hx-barre", style: "margin-bottom:14px" },
+      segment([["tous", "Gardés", compte((x) => !x.archive)], ["alire", "À lire", compte((x) => !x.archive && !x.lu)], ["favoris", "Favoris", compte((x) => !x.archive && x.favori)], ["archives", "Archivés", compte((x) => x.archive)]], filtreBiblio, (v) => { filtreBiblio = v; rendre(); }, "Filtre de la bibliothèque"),
+      tags.length ? segment([["", "Tous les tags"], ...tags.map((t) => [t, "#" + t])], tagBiblio, (v) => { tagBiblio = v; rendre(); }, "Tag") : null),
+    vue.length ? el("ul", { class: "px-biblio-liste" }, vue.map((x) => el("li", { class: "nt-carte", style: "--m:var(--nt-pheme)" },
+      el("div", { class: "px-b-tete" }, lien(x.lien, { class: "px-b-titre", onclick: () => noterLecture(x) }, x.titre), x.lu ? null : el("span", { class: "px-nouveau" }, "à lire")),
+      el("div", { class: "px-b-meta" }, [x.source, x.rubrique, x.date ? ilYa(x.date) : "", "gardé " + ilYa(new Date(x.ajoute).toISOString())].filter(Boolean).join(" · ")),
+      el("div", { class: "px-b-tags" }, x.tags.map((t) => el("span", { class: "etiquette" }, "#" + t)),
+        el("input", { type: "text", placeholder: "+ tag", maxlength: 24, "aria-label": "Ajouter un tag", onkeydown: (e) => { if (e.key === "Enter" && e.target.value.trim()) { const t = e.target.value.trim().toLowerCase().replace(/\s+/g, "-"); changer(x.lien, (y) => { if (!y.tags.includes(t)) y.tags.push(t); }); } } })),
+      el("textarea", { class: "px-b-note", rows: 2, placeholder: "Note personnelle", "aria-label": "Note sur " + x.titre, onchange: (e) => changer(x.lien, (y) => { y.note = e.target.value.slice(0, 1000); }) }, x.note),
+      el("div", { class: "px-b-actions" },
+        el("button", { type: "button", class: "nt-lien", "aria-pressed": String(x.favori), onclick: () => changer(x.lien, (y) => { y.favori = !y.favori; }) }, x.favori ? "★ Favori" : "☆ Favori"),
+        el("button", { type: "button", class: "nt-lien", onclick: () => changer(x.lien, (y) => { y.lu = !y.lu; }) }, x.lu ? "Marquer à lire" : "Marquer lu"),
+        el("button", { type: "button", class: "nt-lien", onclick: () => changer(x.lien, (y) => { y.archive = !y.archive; }) }, x.archive ? "Désarchiver" : "Archiver"),
+        el("button", { type: "button", class: "nt-lien", onclick: () => { garderJson("nexus-biblio", lireBiblio().filter((y) => y.lien !== x.lien)); rendre(); } }, "Retirer")))))
+      : el("div", { class: "nt-vide" }, b.length ? "Rien dans ce filtre." : "Ta bibliothèque est vide.", el("span", { class: "sous" }, b.length ? "" : "L'étoile ☆ à côté d'un titre le garde ici.")),
+    carte("pheme", "pheme", "Historique de lecture",
+      lus.length ? el("ul", { class: "liste" }, lus.slice(0, 10).map((x) => el("li", null, lien(x.lien, { class: "rangee" }, el("span", { class: "principal" }, x.titre, el("span", { class: "secondaire" }, x.source)), el("span", { class: "temps" }, ilYa(new Date(x.t).toISOString()))))))
+        : el("div", { class: "nt-vide" }, "Aucun article ouvert depuis la console."),
+      el("p", { class: "ax-mu-note" }, "Seuls le titre, le lien et la source sont gardés, jamais le contenu de l'article. Sur cet appareil.")));
+}
 function vuePheme(d) {
+  vuePx = lirePref("nexus-pheme-vue", vuePx);
+  const regles = lireJson("nexus-veille", []), vus = lireJson("nexus-veille-vus", {}), arts = articlesDe(d);
+  const nouveaux = regles.filter((r) => r.active).reduce((t, r) => t + arts.filter((a) => correspond(r, a) && !(vus[r.id] || []).includes(a.lien)).length, 0);
+  const onglets = el("div", { class: "hx-barre", style: "margin-bottom:14px" }, segment([["fil", "Fil"], ["veille", "Veille", nouveaux || null], ["biblio", "Bibliothèque", lireBiblio().filter((x) => !x.archive).length || null]], vuePx, (v) => { vuePx = v; garderPref("nexus-pheme-vue", v); rendre(); }, "Vue de PHÉMÈ"));
+  if (vuePx === "veille") return el("div", { class: "px" }, onglets, vueVeille(d));
+  if (vuePx === "biblio") return el("div", { class: "px" }, onglets, vueBibliotheque());
+  return el("div", { class: "px" }, onglets, vueFil(d));
+}
+function vueFil(d) {
   const flux = (d.pheme || []).filter((b) => (filtreSource === "Tout" || b.source === filtreSource) && (filtreLangue === "toutes" || langueDe(b.source) === filtreLangue));
   const vus = new Set();
   const tous = flux.flatMap((b) => b.articles.map((a) => ({ ...a, source: b.source, rubrique: b.rubrique })))
@@ -2326,8 +2430,8 @@ function vuePheme(d) {
   const colonnes = flux.map((b) => el("section", { class: "nt-carte px-flux", style: "--m:var(--nt-pheme)", "aria-label": b.source + " " + (b.rubrique || "") },
     el("div", { class: "nt-carte-tete" }, el("h2", null, b.source), el("span", { class: "module" }, (b.rubrique || "") + " · " + langueDe(b.source).toUpperCase())),
     b.erreur ? el("div", { class: "nt-indispo" }, el("span", { style: "color:var(--nt-erreur);font-family:var(--nt-mono)" }, "✕"), "Flux indisponible au dernier passage.")
-      : b.articles.length ? el("ul", { class: "liste" }, b.articles.slice(0, 6).map((a) => el("li", null, lien(a.lien, { class: "rangee" },
-          el("span", { class: "principal" }, a.titre), el("span", { class: "temps" }, a.date ? ilYa(a.date) : "")))))
+      : b.articles.length ? el("ul", { class: "liste" }, b.articles.slice(0, 6).map((a) => el("li", { class: "px-art" }, lien(a.lien, { class: "rangee", onclick: () => noterLecture({ ...a, source: b.source }) },
+          el("span", { class: "principal" }, a.titre), el("span", { class: "temps" }, a.date ? ilYa(a.date) : "")), boutonGarder({ ...a, source: b.source, rubrique: b.rubrique }))))
       : el("div", { class: "nt-vide" }, "Aucun titre dans ce flux."),
     el("div", { class: "nt-carte-pied" }, el("span"), el("span", { class: "nt-etat " + (b.erreur ? "panne" : etat) }, el("span", { class: "signe" }, b.erreur ? "✕" : etat === "ok" ? "●" : "◐"), "RSS " + sync(d)))));
   return el("div", { class: "px" }, barre,

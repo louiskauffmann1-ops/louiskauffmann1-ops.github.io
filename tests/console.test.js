@@ -578,3 +578,55 @@ test("CHRONOS : session focus (pause exclue, annulation) et comptes à rebours �
     s.close();
   }
 });
+
+test("PHÉMÈ : veille testable avant activation, bibliothèque, historique de lecture", { skip: !playwright && "Playwright absent" }, async () => {
+  const s = await serveur();
+  const navigateur = await playwright.chromium.launch();
+  try {
+    const page = await navigateur.newPage({ viewport: { width: 1440, height: 900 } });
+    const erreurs = [];
+    page.on("pageerror", (e) => erreurs.push(e.message));
+    await page.clock.install({ time: new Date(MAINTENANT) });
+    const d = donnees();
+    d.pheme = [{ source: "Le Monde", rubrique: "À la une", erreur: false, articles: [
+      { titre: "La Banque centrale européenne relève ses taux", lien: "https://example.com/1", date: "2026-12-07T08:00+00:00", resume: "" },
+      { titre: "Football : résultats du week-end", lien: "https://example.com/2", date: "2026-12-07T07:00+00:00", resume: "" },
+      { titre: "Taux immobiliers : la banque ralentit", lien: "https://example.com/3", date: "2026-12-07T06:00+00:00", resume: "" }] }];
+    await page.addInitScript((x) => { window.NEXUS_DEMO = x; sessionStorage.setItem("nexus-demarre", "1"); }, d);
+    await page.goto(`http://127.0.0.1:${s.address().port}/index.html`);
+    await page.waitForSelector("#appli:not([hidden])");
+    await page.keyboard.press("5");
+    await page.waitForSelector(".px-flux");
+    // Garder un article depuis le fil.
+    await page.click('.px-art:has-text("Football") .px-garder');
+    await page.click('[aria-label="Vue de PHÉMÈ"] [role="tab"]:has-text("Veille")');
+    await page.fill('.px-regle-form input >> nth=0', "BCE");
+    await page.fill('.px-regle-form input >> nth=1', "banque centrale, taux");
+    await page.fill('.px-regle-form input >> nth=2', "immobilier");
+    await page.click('.px-regle-form button:has-text("Tester")');
+    assert.match(await page.innerText(".px-essai"), /3 titres du dernier passage : 1 correspondance/);
+    assert.equal(await page.evaluate(() => localStorage.getItem("nexus-veille")), null, "le test n'active rien");
+    await page.click('.px-regle-form button:has-text("Activer")');
+    await page.waitForSelector(".px-regle");
+    assert.match(await page.innerText(".px-regle"), /1 nouveau/i);
+    assert.match(await page.innerText('[aria-label="Vue de PHÉMÈ"]'), /Veille\s*1/);
+    await page.click('.px-regle button:has-text("Marquer vu")');
+    assert.doesNotMatch(await page.innerText(".px-regle"), /nouveau/i);
+    // Bibliothèque : tag, favori, archive.
+    await page.click('[aria-label="Vue de PHÉMÈ"] [role="tab"]:has-text("Bibliothèque")');
+    await page.waitForSelector(".px-biblio-liste");
+    await page.fill('.px-b-tags input', "sport");
+    await page.press('.px-b-tags input', "Enter");
+    await page.click('.px-b-actions button:has-text("Favori")');
+    const b = await page.evaluate(() => JSON.parse(localStorage.getItem("nexus-biblio")));
+    assert.deepEqual(b[0].tags, ["sport"]);
+    assert.equal(b[0].favori, true);
+    assert.ok(!("contenu" in b[0]), "jamais le contenu de l'article");
+    await page.click('.px-b-actions button:has-text("Archiver")');
+    assert.match(await page.innerText(".px-biblio"), /Rien dans ce filtre/);
+    assert.deepEqual(erreurs, []);
+  } finally {
+    await navigateur.close();
+    s.close();
+  }
+});
