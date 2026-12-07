@@ -123,6 +123,23 @@ test("console : ouverture, raccourcis et fraîcheur", { skip: !playwright && "Pl
     await page.keyboard.press("s");
     await attendre(page, () => location.hash === "#chronos");
 
+    // HERMÈS : V change la vue des tâches (Toutes → Aujourd'hui → Échéances), filtres de la boîte.
+    await page.keyboard.press("2");
+    await attendre(page, () => location.hash === "#hermes");
+    const vue = () => page.evaluate(() => document.querySelector('.hx-segment [aria-selected="true"]')?.textContent);
+    if (!/^Toutes/.test(await vue())) { await page.evaluate(() => document.querySelector(".hx-segment button").click()); }
+    assert.match(await vue(), /^Toutes/);
+    await page.keyboard.press("v");
+    assert.match(await vue(), /^Aujourd'hui/);
+    assert.equal(await page.locator(".hx .rangee.tache").count(), 1, "aujourd'hui : seulement la tâche en retard");
+    await page.keyboard.press("v");
+    assert.equal(await page.locator(".hx-colonne").count(), 4);
+    await page.keyboard.press("v");
+    assert.match(await vue(), /^Toutes/);
+    await page.getByRole("tab", { name: /Non lus/ }).click();
+    assert.equal(await page.locator(".hx .rangee.mail").count(), 1);
+    await page.getByRole("tab", { name: /^Tous/ }).click();
+
     // 1 : retour à NEXUS ; un raccourci tapé dans un champ ne déclenche rien.
     await page.keyboard.press("1");
     await attendre(page, () => location.hash === "#nexus");
