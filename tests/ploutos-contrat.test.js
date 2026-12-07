@@ -343,3 +343,37 @@ test("objectifs d'épargne : progression, reste, effort mensuel, historique, cap
   M.appliquer(e, { type: "objectif-supprimer", objectifId: "o2", id: "a5", t: "2026-12-07T08:00:00Z" });
   assert.deepEqual(e.config.objectifs.map((o) => o.id), ["o1"]);
 });
+
+test("prévision de trésorerie : départ, flux confirmés / attendus / hypothèses, paliers 30-60-90, découvert", () => {
+  const e = M.etatVide();
+  // Six mois d'un abonnement à 10 € le 5 et d'un salaire de 2 000 € le 28, sur LCL.
+  const l = [];
+  for (let m = 6; m <= 11; m++) { l.push([`2026-${String(m).padStart(2, "0")}-05`, -1000, "Prélèvement", "PRLV SEPA STREAMFLIX FICTIF"]); l.push([`2026-${String(m).padStart(2, "0")}-28`, 200000, "Virement", "VIR INST EMPLOYEUR FICTIF"]); }
+  importer(e, lcl(l));
+  M.appliquer(e, { type: "solde", compte: "lcl-courant", date: "2026-12-07", montant: 50000, inclutJour: true, id: "s", t: "2026-12-07T08:00:00Z" });
+  M.appliquer(e, { type: "hypotheses", hypotheses: { depensesCourantes: "aucune" }, id: "h", t: "2026-12-07T08:00:00Z" });
+  M.appliquer(e, { type: "programme", programme: { id: "p1", libelle: "Achat prévu", date: "2026-12-20", montant: -80000 }, id: "p", t: "2026-12-07T08:00:00Z" });
+  let pv = M.prevision(e, "2026-12-07", 90);
+  assert.equal(pv.depart, 50000, "seul LCL a un solde ; Revolut courant n'est pas compté");
+  assert.equal(pv.complet, false);
+  const natures = new Set(pv.flux.map((f) => f.nature));
+  assert.ok(natures.has("confirme") && !natures.has("hypothese"));
+  // Au 20 décembre : 500 − 800 = −300 € (l'abonnement du 5 janvier et le salaire du 28 décembre viennent après).
+  assert.equal(pv.minimum.date, "2026-12-20");
+  assert.equal(pv.minimum.montant, -30000);
+  const p30 = pv.paliers[0];
+  assert.equal(p30.jours, 30);
+  assert.equal(p30.confirme, -80000);
+  assert.equal(p30.solde, 50000 + p30.confirme + p30.attendu + p30.estime + p30.hypothese);
+  // Hypothèse : montant fixe de 700 € par mois, retiré chaque semaine.
+  M.appliquer(e, { type: "hypotheses", hypotheses: { depensesCourantes: "montant", montantMensuel: 70000 }, id: "h2", t: "2026-12-07T09:00:00Z" });
+  pv = M.prevision(e, "2026-12-07", 90);
+  const h = pv.flux.filter((f) => f.nature === "hypothese");
+  assert.equal(h.length, 12);
+  assert.equal(h[0].montant, -Math.round(70000 * 12 / 365 * 7));
+  // Retirer le flux programmé.
+  M.appliquer(e, { type: "programme", programme: { id: "p1", libelle: "Achat prévu" }, supprimer: true, id: "p2", t: "2026-12-07T10:00:00Z" });
+  assert.equal(M.prevision(e, "2026-12-07", 90).flux.filter((f) => f.nature === "confirme").length, 0);
+  // Sans aucun solde : départ inconnu, pas de zéro inventé.
+  assert.equal(M.prevision(M.etatVide(), "2026-12-07", 90).depart, null);
+});

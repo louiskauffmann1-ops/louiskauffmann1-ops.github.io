@@ -984,6 +984,17 @@ M.appliquer = function (etat, action) {
       ent.resume = (avant ? "Objectif modifié : " : "Objectif créé : ") + o.nom;
       break;
     }
+    case "programme": {  // dépense ou rentrée programmée (montant et date connus), pour la prévision
+      cfg.programmes = (cfg.programmes || []).filter((x) => x.id !== action.programme.id);
+      if (!action.supprimer) cfg.programmes.push(action.programme);
+      ent.resume = (action.supprimer ? "Flux programmé retiré : " : "Flux programmé : ") + action.programme.libelle;
+      break;
+    }
+    case "hypotheses": {
+      cfg.hypotheses = { ...M.hypothesesParDefaut(), ...(cfg.hypotheses || {}), ...action.hypotheses };
+      ent.resume = "Hypothèses de prévision modifiées";
+      break;
+    }
     case "objectif-supprimer": {
       const o = (cfg.objectifs || []).find((x) => x.id === action.objectifId);
       cfg.objectifs = (cfg.objectifs || []).filter((x) => x.id !== action.objectifId);
@@ -1392,6 +1403,59 @@ M.echeances = function (etat, aujourdhui, horizon = 45) {
       out.push({ date: d, tiers: r.tiers, montant: (r.sens === "debit" ? -1 : 1) * r.montantRetenu, frequence: r.frequence, abonnement: r.abonnement, estimee: true, cle: r.cle });
   }
   return out.sort((a, b) => a.date.localeCompare(b.date));
+};
+
+/** Prévision de trésorerie (spec 7.11) sur les comptes courants, à 30, 60 et 90 jours.
+ *  Quatre natures de flux, jamais mélangées : confirmé (dépense ou rentrée programmée à la main), attendu (récurrence
+ *  confirmée, abonnement ou confiance forte), estimé (autre récurrence détectée), hypothèse (réglages : dépenses
+ *  courantes moyennes, épargne prévue des objectifs). Le point de départ est la somme des soldes connus des comptes courants. */
+const plusJours = (iso, n) => new Date(Date.parse(iso + "T00:00:00Z") + n * 864e5).toISOString().slice(0, 10);
+M.hypothesesParDefaut = () => ({ depensesCourantes: "moyenne", montantMensuel: null, epargneObjectifs: false });
+M.prevision = function (etat, auj, horizon = 90) {
+  const cfg = etat.config, hyp = { ...M.hypothesesParDefaut(), ...(cfg.hypotheses || {}) };
+  const courants = cfg.comptes.filter((c) => c.type !== "epargne" && !c.archive);
+  const soldes = courants.map((c) => ({ compte: c, solde: M.solde(etat, c.id, auj) }));
+  const connus = soldes.filter((x) => x.solde && x.solde.montant != null);
+  const depart = connus.length ? connus.reduce((t, x) => t + x.solde.montant, 0) : null;
+  const fin = plusJours(auj, horizon), flux = [];
+  for (const p of cfg.programmes || []) if (p.date > auj && p.date <= fin) flux.push({ date: p.date, libelle: p.libelle, montant: p.montant, nature: "confirme", id: p.id });
+  const recs = M.recurrentes(etat, auj), parCle = Object.fromEntries(recs.map((r) => [r.cle, r]));
+  for (const e of M.echeances(etat, auj, horizon)) {
+    if (e.date <= auj) continue;
+    const r = parCle[e.cle], sur = r && (r.statut === "confirmee" || r.abonnement || r.confiance === "forte");
+    flux.push({ date: e.date, libelle: e.tiers, montant: e.montant, nature: sur ? "attendu" : "estime", cle: e.cle });
+  }
+  // Hypothèse : dépenses courantes (hors récurrences détectées), moyenne des 90 derniers jours ou montant choisi.
+  let parJour = 0, baseHypothese = null;
+  if (hyp.depensesCourantes === "moyenne") {
+    const cles = new Set(recs.filter((r) => r.statut !== "ignoree").map((r) => r.cle)), du = plusJours(auj, -90);
+    const ops = Object.values(etat.operations).filter((o) => o.dateValeur >= du && o.dateValeur < auj && M.natureOp(etat, o) === "depense" && !cles.has(M.cleRecurrence(o)));
+    const total = ops.reduce((t, o) => t - o.montant, 0);
+    parJour = ops.length ? total / 90 : 0;
+    baseHypothese = { type: "moyenne", total, jours: 90, nombre: ops.length, ids: ops.map((o) => o.id) };
+  } else if (hyp.depensesCourantes === "montant" && hyp.montantMensuel != null) {
+    parJour = hyp.montantMensuel * 12 / 365;
+    baseHypothese = { type: "montant", mensuel: hyp.montantMensuel };
+  }
+  if (parJour > 0) for (let k = 7; k <= horizon; k += 7) flux.push({ date: plusJours(auj, k), libelle: "Dépenses courantes de la semaine", montant: -Math.round(parJour * 7), nature: "hypothese" });
+  if (hyp.epargneObjectifs) for (const o of M.objectifs(etat, auj).liste) if (o.effortMensuel) {
+    const [a, m] = auj.split("-").map(Number);
+    for (let i = 1; i <= 3; i++) { const d = new Date(Date.UTC(a, m - 1 + i, 1)).toISOString().slice(0, 10); if (d <= fin && (!o.echeance || d <= o.echeance)) flux.push({ date: d, libelle: "Épargne prévue · " + o.nom, montant: -o.effortMensuel, nature: "hypothese" }); }
+  }
+  flux.sort((a, b) => a.date.localeCompare(b.date) || a.montant - b.montant);
+  const courbe = [];
+  let solde = depart, i = 0, min = null;
+  for (let k = 0; k <= horizon; k++) {
+    const d = plusJours(auj, k);
+    while (i < flux.length && flux[i].date <= d) { if (solde != null) solde += flux[i].montant; i++; }
+    courbe.push({ date: d, montant: solde });
+    if (solde != null && (!min || solde < min.montant)) min = { date: d, montant: solde };
+  }
+  const somme = (nature, j) => flux.filter((f) => f.nature === nature && f.date <= plusJours(auj, j)).reduce((t, f) => t + f.montant, 0);
+  const paliers = [30, 60, 90].filter((j) => j <= horizon).map((j) => ({ jours: j, date: plusJours(auj, j), solde: courbe[j].montant,
+    confirme: somme("confirme", j), attendu: somme("attendu", j), estime: somme("estime", j), hypothese: somme("hypothese", j) }));
+  return { depart, comptes: soldes, complet: connus.length === courants.length, flux, courbe, paliers, minimum: min, hypotheses: hyp, baseHypothese,
+    statut: soldes.reduce((pire, x) => (x.solde && RANG_STATUT[x.solde.statut] > RANG_STATUT[pire] ? x.solde.statut : pire), "atteste") };
 };
 
 if (typeof module !== "undefined" && module.exports) module.exports = M;

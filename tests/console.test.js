@@ -788,3 +788,46 @@ test("PLOUTOS : objectifs d'épargne (création, effort mensuel, alerte de doubl
     s.close();
   }
 });
+
+test("PLOUTOS : prévision de trésorerie (paliers, flux programmé, hypothèses, découvert)", { skip: !playwright && "Playwright absent" }, async () => {
+  const s = await serveur();
+  const navigateur = await playwright.chromium.launch();
+  try {
+    const page = await navigateur.newPage({ viewport: { width: 1440, height: 900 } });
+    const erreurs = [];
+    page.on("pageerror", (e) => erreurs.push(e.message));
+    await page.clock.install({ time: new Date(MAINTENANT) });
+    await page.addInitScript((x) => { window.NEXUS_DEMO = x; sessionStorage.setItem("nexus-demarre", "1"); }, donnees());
+    await page.goto(`http://127.0.0.1:${s.address().port}/index.html`);
+    await page.waitForSelector("#appli:not([hidden])");
+    await page.keyboard.press("4");
+    await page.waitForSelector(".pl-onglet");
+    await page.click('.pl-onglet:has-text("Prévision")');
+    assert.match(await page.innerText(".pl-corps"), /Non disponible : aucun solde connu/);
+    await page.evaluate(async () => {
+      const P = window.Ploutos._etat();
+      await P.coffre.faire({ type: "solde", compte: "lcl-courant", date: "2026-12-07", montant: 50000, inclutJour: true });
+      P.etat = P.coffre.etat;
+    });
+    await page.click('.pl-onglet:has-text("Prévision")');
+    await page.waitForSelector(".pl-prev-form");
+    await page.fill('.pl-prev-form [aria-label="Libellé"]', "Achat fictif");
+    await page.fill('.pl-prev-form [aria-label="Date"]', "2026-12-20");
+    await page.fill('.pl-prev-form [aria-label="Montant (€)"]', "800");
+    await page.click('.pl-prev-form button:has-text("Ajouter")');
+    await page.waitForSelector('.pl-ech li:has-text("Achat fictif")');
+    const v = await page.innerText(".pl-corps");
+    assert.match(v, /Dans 30 jours/);
+    assert.match(v, /Découvert prévu le 20 déc\./);
+    assert.match(v, /Confirmé/);
+    await page.click('.pl-ech li:has-text("Achat fictif") button:has-text("Retirer")');
+    await page.waitForSelector('.pl-ech li:has-text("Achat fictif")', { state: "detached" });
+    await page.click('.pl-prev-hyp input[type="radio"] >> nth=2');
+    await attendre(page, () => window.Ploutos._etat().etat.config.hypotheses?.depensesCourantes === "aucune");
+    assert.ok(await page.locator(".pl-prev-courbe").count() === 1);
+    assert.deepEqual(erreurs, []);
+  } finally {
+    await navigateur.close();
+    s.close();
+  }
+});
