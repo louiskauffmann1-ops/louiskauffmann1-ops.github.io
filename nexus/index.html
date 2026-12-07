@@ -649,7 +649,7 @@ kbd {
 }
 </style>
 <link rel="stylesheet" href="noir-tech.css?v=2">
-<link rel="stylesheet" href="console-noir.css?v=13">
+<link rel="stylesheet" href="console-noir.css?v=14">
 </head>
 <body>
 <div class="ambiance" aria-hidden="true"><div class="balayage"></div>
@@ -2299,6 +2299,45 @@ const REGIONS_MUSCLES = [
   ["Jambes", [["quadriceps", "Quadriceps"], ["hamstrings", "Ischio-jambiers"], ["glutes", "Fessiers"], ["calves", "Mollets"], ["abductors", "Abducteurs"], ["adductors", "Adducteurs"]]],
   ["Tronc et autres", [["abdominals", "Abdominaux"], ["full_body", "Corps entier"], ["cardio", "Cardio"], ["other", "Autres"]]],
 ];
+/* Silhouette anatomique : face et dos, formes simples. Chaque zone prend l'intensité de ses séries de la semaine ;
+   une zone sans donnée reste neutre. Survol ou appui : nom et chiffres. */
+const CORPS = {
+  face: [
+    ["neutre", "e", 60, 18, 11, 13], ["neck", "r", 55, 30, 10, 8, 3],
+    ["shoulders", "e", 37, 46, 9, 8], ["chest", "r", 42, 40, 17, 20, 5],
+    ["biceps", "e", 31, 66, 5.5, 12], ["forearms", "e", 27, 92, 5, 13], ["neutre", "e", 25, 111, 4, 5],
+    ["abdominals", "r", 46, 62, 28, 34, 6], ["abductors", "e", 40, 108, 3.5, 9],
+    ["quadriceps", "r", 43, 104, 12, 44, 6], ["adductors", "r", 55.5, 106, 4, 30, 2],
+    ["neutre", "e", 49, 153, 5, 4], ["calves", "r", 44, 159, 10, 40, 5], ["neutre", "e", 49, 204, 6, 3.5],
+  ],
+  dos: [
+    ["neutre", "e", 60, 18, 11, 13], ["traps", "p", [[49, 31], [60, 30], [60, 52], [40, 44]]],
+    ["shoulders", "e", 37, 46, 9, 8], ["upper_back", "r", 45, 46, 15, 14, 4],
+    ["lats", "p", [[44, 60], [59, 62], [59, 84], [49, 82], [42, 68]]], ["lower_back", "r", 52, 85, 8, 14, 4],
+    ["triceps", "e", 31, 66, 5.5, 12], ["forearms", "e", 27, 92, 5, 13], ["neutre", "e", 25, 111, 4, 5],
+    ["glutes", "e", 51, 108, 9, 9], ["hamstrings", "r", 43, 119, 13, 34, 6],
+    ["calves", "e", 49, 172, 6, 15], ["neutre", "e", 49, 204, 6, 3.5],
+  ],
+};
+function silhouette(m, noms) {
+  const max = Math.max(1, ...Object.values(m.semaine));
+  const forme = (z, miroir) => {
+    const [g, type, ...v] = z, X = (x) => miroir ? 120 - x : x;
+    const val = m.semaine[g] || 0, connu = g in m.semaine || g in m.moyenne;
+    const attrs = g === "neutre" ? { class: "ax-zone neutre" }
+      : { class: "ax-zone" + (val ? " active" : connu ? " zero" : ""), "data-muscle": g, style: val ? `fill-opacity:${(0.25 + 0.75 * val / max).toFixed(2)}` : "" };
+    const f = type === "e" ? s("ellipse", { ...attrs, cx: X(v[0]), cy: v[1], rx: v[2], ry: v[3] })
+      : type === "r" ? s("rect", { ...attrs, x: miroir ? 120 - v[0] - v[2] : v[0], y: v[1], width: v[2], height: v[3], rx: v[4] })
+      : s("polygon", { ...attrs, points: v[0].map(([x, y]) => X(x) + "," + y).join(" ") });
+    if (g !== "neutre") f.append(s("title", null, (noms[g] || g) + " : " + String(val).replace(".", ",") + " série" + (val > 1 ? "s" : "") + (m.moyenne[g] ? ", moy. " + String(m.moyenne[g]).replace(".", ",") : "")));
+    return f;
+  };
+  const vue = (cote, titre) => el("figure", { class: "ax-vue" },
+    s("svg", { viewBox: "0 0 120 212", role: "img", "aria-label": "Muscles travaillés cette semaine, vue de " + titre },
+      ...CORPS[cote].flatMap((z) => z[2] === 60 && z[1] === "e" ? [forme(z, false)] : [forme(z, false), forme(z, true)])),
+    el("figcaption", null, titre));
+  return el("div", { class: "ax-silhouette" }, vue("face", "face"), vue("dos", "dos"));
+}
 function carteMuscles(a, d) {
   const m = a.muscles;
   if (m === undefined) return carte("ares", "ares", "Groupes musculaires", el("div", { class: "nt-indispo" }, "Les groupes musculaires arrivent au prochain passage du tableau de bord."), piedCarte("Actualiser (R)", () => $("rafraichir").click(), "Hevy", "inconnu"));
@@ -2311,7 +2350,7 @@ function carteMuscles(a, d) {
   if (autres.length) regions.push(["Autres", autres.map((g) => [g, g])]);
   return carte("ares", "ares", "Groupes musculaires",
     el("p", { class: "ax-mu-note" }, "Séries de travail cette semaine (barre) et moyenne des " + m.semaines_moyenne + " semaines d'avant (trait). Muscle principal : 1 série, secondaire : 0,5."),
-    regions.length ? el("div", { class: "ax-muscles" }, regions.map(([nom, gs]) => el("div", { class: "ax-region" },
+    regions.length ? el("div", { class: "ax-mu-corps" }, silhouette(m, Object.fromEntries(REGIONS_MUSCLES.flatMap(([, gs]) => gs))), el("div", { class: "ax-muscles" }, regions.map(([nom, gs]) => el("div", { class: "ax-region" },
       el("h3", null, nom),
       el("ul", null, gs.map(([g, lib]) => {
         const v = m.semaine[g] || 0, moy = m.moyenne[g] || 0;
@@ -2319,7 +2358,7 @@ function carteMuscles(a, d) {
           el("span", { class: "nom" }, lib),
           el("span", { class: "barre", "aria-hidden": "true" }, el("i", { style: `width:${(v / max * 100).toFixed(1)}%` }), moy ? el("b", { style: `left:${(moy / max * 100).toFixed(1)}%` }) : null),
           el("span", { class: "num" }, nb(v), el("small", null, " / moy. " + nb(moy))));
-      }))))) : el("div", { class: "nt-vide" }, "Aucune série ces 5 dernières semaines."),
+      })))))) : el("div", { class: "nt-vide" }, "Aucune série ces 5 dernières semaines."),
     m.series_sans_muscle ? el("p", { class: "ax-mu-note" }, m.series_sans_muscle + " série(s) d'exercices sans groupe musculaire connu cette semaine.") : null,
     piedCarte("Actualiser (R)", () => $("rafraichir").click(), "Hevy, modèles d'exercices " + sync(d)));
 }

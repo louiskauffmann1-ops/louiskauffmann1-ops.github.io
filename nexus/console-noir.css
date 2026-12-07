@@ -420,3 +420,19 @@ html.prive .fr-item.fait[style*="ares"] .fr-texte span { filter: blur(7px); }
 @media (max-width: 1100px) { .ax-muscles { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 760px) { .ax-muscles { grid-template-columns: minmax(0, 1fr); } }
 html.prive .ax-mu .num, html.prive .ax-mu .barre { filter: blur(7px); }
+
+/* ---------- ARÈS : silhouette anatomique ---------- */
+.ax-mu-corps { display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: 28px; align-items: start; }
+.ax-mu-corps .ax-muscles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.ax-silhouette { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.ax-vue { margin: 0; text-align: center; }
+.ax-vue svg { width: 100%; height: auto; display: block; }
+.ax-vue figcaption { font: 500 10.5px/1 var(--nt-mono); letter-spacing: .08em; text-transform: uppercase; color: var(--nt-texte-3); margin-top: 6px; }
+.ax-zone { fill: var(--nt-surface-haute); stroke: var(--nt-bord); stroke-width: .6; transition: fill-opacity .2s; }
+.ax-zone.neutre { fill: var(--nt-surface); }
+.ax-zone.zero { fill: var(--nt-surface-haute); stroke: color-mix(in srgb, var(--nt-ares) 35%, var(--nt-bord)); stroke-dasharray: 1.5 1.5; }
+.ax-zone.active { fill: var(--nt-ares); stroke: color-mix(in srgb, var(--nt-ares) 70%, black); }
+.ax-zone[data-muscle]:hover { stroke: var(--nt-texte); stroke-width: 1; }
+@media (max-width: 1100px) { .ax-mu-corps { grid-template-columns: minmax(0, 1fr); } .ax-silhouette { max-width: 320px; margin: 0 auto; } }
+@media (max-width: 760px) { .ax-mu-corps .ax-muscles { grid-template-columns: minmax(0, 1fr); } }
+html.prive .ax-silhouette { filter: blur(7px); }

@@ -437,6 +437,10 @@ test("ARÈS : groupes musculaires, moyenne, sans muscle inventé", { skip: !play
     assert.match(t, /Dorsaux\s*0\s*\/ moy\. 5/);
     assert.doesNotMatch(t, /Mollets|Biceps/, "seulement les muscles travaillés récemment");
     assert.match(await page.innerText("#vue"), /2 série\(s\) d'exercices sans groupe musculaire connu/);
+    // Silhouette : pectoraux colorés (face, deux côtés), dorsaux connus mais à zéro, mollets neutres.
+    assert.equal(await page.locator('.ax-zone.active[data-muscle="chest"]').count(), 2);
+    assert.equal(await page.locator('.ax-zone.zero[data-muscle="lats"]').count(), 2);
+    assert.equal(await page.locator('.ax-zone.active[data-muscle="calves"], .ax-zone.zero[data-muscle="calves"]').count(), 0);
     assert.deepEqual(erreurs, []);
   } finally {
     await navigateur.close();
