@@ -373,3 +373,37 @@ test("centre de notifications : historique, origine, état, non lues", { skip: !
     s.close();
   }
 });
+
+test("frise de vie : fait et prévu, filtres, sans doublon", { skip: !playwright && "Playwright absent" }, async () => {
+  const s = await serveur();
+  const navigateur = await playwright.chromium.launch();
+  try {
+    const page = await navigateur.newPage({ viewport: { width: 1440, height: 900 } });
+    const erreurs = [];
+    page.on("pageerror", (e) => erreurs.push(e.message));
+    await page.clock.install({ time: new Date(MAINTENANT) });
+    const d = donnees();
+    d.hermes.bilan.recentes = [{ titre: "Bouclée fictive", fermee: "2026-12-05" }, { titre: "Très ancienne", fermee: "2026-10-01" }];
+    d.ares = { objectif: 4, semaine: { seances: 1, volume: 5000, minutes: 60 }, semaines: [], records: [], dernieres: [{ titre: "Séance fictive", exercices: [], date: "2026-12-06T17:00:00+00:00", minutes: 60, volume: 5000 }] };
+    await page.addInitScript((x) => { window.NEXUS_DEMO = x; sessionStorage.setItem("nexus-demarre", "1"); }, d);
+    await page.goto(`http://127.0.0.1:${s.address().port}/index.html`);
+    await page.waitForSelector("#appli:not([hidden])");
+    await page.keyboard.press("3");
+    await page.waitForSelector("#frise .fr-jours");
+    const frise = await page.innerText("#frise");
+    for (const t of ["Bouclée fictive", "Séance fictive", "Rendez-vous fictif", "Événement fictif", "Tâche en retard", "Aujourd'hui"]) assert.match(frise, new RegExp(t));
+    assert.doesNotMatch(frise, /Très ancienne/, "hors de la période ± 7 jours");
+    assert.doesNotMatch(frise, /Point budget/, "le 5 janvier est hors période");
+    await page.click('#frise [role="tab"]:has-text("± 30 jours")');
+    assert.match(await page.innerText("#frise"), /Point budget du mois/);
+    await page.click('#frise [aria-label="Module"] [role="tab"]:has-text("ARÈS")');
+    const ares = await page.innerText("#frise .fr-jours");
+    assert.match(ares, /Séance fictive/);
+    assert.doesNotMatch(ares, /Rendez-vous fictif/);
+    assert.equal(await page.locator("#frise .fr-item.prevu").count(), 0);
+    assert.deepEqual(erreurs, []);
+  } finally {
+    await navigateur.close();
+    s.close();
+  }
+});

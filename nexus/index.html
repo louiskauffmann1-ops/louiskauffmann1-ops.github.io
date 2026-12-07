@@ -649,7 +649,7 @@ kbd {
 }
 </style>
 <link rel="stylesheet" href="noir-tech.css?v=2">
-<link rel="stylesheet" href="console-noir.css?v=10">
+<link rel="stylesheet" href="console-noir.css?v=11">
 </head>
 <body>
 <div class="ambiance" aria-hidden="true"><div class="balayage"></div>
@@ -2056,7 +2056,56 @@ function vueChronos(d) {
     el("div", { class: "grille", style: "margin-top:18px" },
       el("div", { class: "s7" }, panneauPlanifier(d)),
       el("div", { class: "s5", id: "nouvel-evenement" }, panneau("Nouvel événement", el("span", { class: "meta" }, "AGENDA GOOGLE"), "", formEvenement({}))),
-      el("div", { class: "s12", id: "semaine" }, vueSemaine(d))));
+      el("div", { class: "s12", id: "semaine" }, vueSemaine(d)),
+      el("div", { class: "s12", id: "frise" }, carteFrise(d))));
+}
+/* Frise de vie : ce qui a eu lieu et ce qui est prévu, tous modules confondus, jour par jour.
+   Seulement des faits connus : tâches bouclées, séances Hevy, rendez-vous, échéances, point budget.
+   Aucun élément « estimé » ou « annulé » n'est inventé : ces états apparaîtront avec des sources qui les fournissent. */
+const PERIODES_FRISE = [["14", "± 7 jours", 7], ["60", "± 30 jours", 30], ["tout", "Tout", 3650]];
+let filtreFrise = { periode: "14", module: "tous" };
+function elementsFrise(d) {
+  const auj = jourParis(new Date()), maintenant = Date.now(), items = [];
+  for (const t of (d.hermes.bilan && d.hermes.bilan.recentes) || []) if (t.fermee) items.push({ date: t.fermee, module: "hermes", etat: "fait", titre: t.titre, sous: "Tâche bouclée" });
+  const faites = lireFaites(), titres = new Map(d.hermes.taches.map((t) => [t.id, t.titre]));
+  for (const [id, q] of Object.entries(faites)) if (titres.has(id)) items.push({ date: jourParis(new Date(q)), module: "hermes", etat: "fait", titre: titres.get(id), sous: "Tâche cochée sur cet appareil" });
+  for (const t of d.hermes.taches) if (t.echeance && !faites[t.id]) items.push({ date: t.echeance, module: "hermes", etat: t.retard ? "retard" : "prevu", titre: t.titre, sous: t.retard ? "Échéance dépassée" : "Échéance" });
+  for (const e of [...d.chronos.aujourdhui, ...d.chronos.bientot]) {
+    const passe = e.fin && new Date(e.fin) < maintenant;
+    items.push({ date: e.date, module: "chronos", etat: passe ? "passe" : "prevu", titre: e.titre, sous: e.journee_entiere ? "Toute la journée" : e.horaire, heure: e.debut || "" });
+  }
+  if (d.ares && !d.ares.erreur) for (const x of d.ares.dernieres || []) items.push({ date: jourParis(new Date(x.date)), module: "ares", etat: "fait", titre: x.titre, sous: "Séance · " + x.minutes + " min", heure: x.date });
+  if (d.ploutos && d.ploutos.point_budget_date) items.push({ date: d.ploutos.point_budget_date, module: "ploutos", etat: d.ploutos.point_budget_date < auj ? "passe" : "prevu", titre: "Point budget du mois", sous: "Rendez-vous PLOUTOS" });
+  // Sans doublon : une même chose vue par deux sources (ex. tâche bouclée côté serveur et cochée ici) n'apparaît qu'une fois.
+  const vus = new Set();
+  return items.filter((x) => { const k = x.date + "|" + x.module + "|" + sansAccent(x.titre); if (vus.has(k)) return false; vus.add(k); return true; })
+    .sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : (a.heure || "").localeCompare(b.heure || ""));
+}
+function carteFrise(d) {
+  const auj = jourParis(new Date()), jours = PERIODES_FRISE.find((p) => p[0] === filtreFrise.periode)[2];
+  const borne = (n) => jourParis(new Date(Date.now() + n * 864e5));
+  const tous = elementsFrise(d).filter((x) => x.date >= borne(-jours) && x.date <= borne(jours));
+  const liste = tous.filter((x) => filtreFrise.module === "tous" || x.module === filtreFrise.module);
+  const modules = ["hermes", "chronos", "ares", "ploutos"].filter((m) => tous.some((x) => x.module === m));
+  const etats = { fait: ["●", "Réalisé"], passe: ["◌", "Passé"], prevu: ["○", "Prévu"], retard: ["◐", "En retard"] };
+  const parJour = new Map();
+  for (const x of liste) (parJour.get(x.date) || parJour.set(x.date, []).get(x.date)).push(x);
+  if (!parJour.has(auj)) parJour.set(auj, []);
+  const ordre = [...parJour.keys()].sort();
+  const changer = (k, v) => { filtreFrise = { ...filtreFrise, [k]: v }; const n = $("frise"); if (n) n.replaceChildren(carteFrise(donnees)); };
+  const nomJour = (iso) => { const n = joursEntre(iso); return n === 0 ? "Aujourd'hui" : n === -1 ? "Hier" : n === 1 ? "Demain" : fmtJourLong.format(new Date(iso + "T12:00:00")).replace(/^./, (c) => c.toUpperCase()); };
+  return carte("chronos", "chronos", "Frise de vie",
+    el("div", { class: "fr-filtres" },
+      segment(PERIODES_FRISE.map(([v, nom]) => [v, nom]), filtreFrise.periode, (v) => changer("periode", v), "Période"),
+      segment([["tous", "Tous", tous.length], ...modules.map((m) => [m, MODULES.find((x) => x.id === m).nom, tous.filter((x) => x.module === m).length])], filtreFrise.module, (v) => changer("module", v), "Module"),
+      el("span", { class: "fr-legende" }, Object.values(etats).map(([sg, nom]) => el("span", null, el("b", null, sg), nom)))),
+    el("ol", { class: "fr-jours" }, ordre.map((j) => el("li", { class: "fr-jour" + (j === auj ? " aujourdhui" : j < auj ? " passe" : "") },
+      el("div", { class: "fr-date" }, nomJour(j)),
+      el("ul", { class: "fr-items" }, (parJour.get(j) || []).length ? parJour.get(j).map((x) => el("li", { class: "fr-item " + x.etat, style: `--m:var(--nt-${x.module})` },
+        el("span", { class: "fr-signe", title: etats[x.etat][1] }, etats[x.etat][0]),
+        el("span", { class: "fr-texte" }, el("b", null, x.titre), el("span", null, MODULES.find((m) => m.id === x.module).nom + " · " + x.sous))))
+        : [el("li", { class: "fr-item vide" }, j === auj ? "Rien de noté pour aujourd'hui." : "")])))),
+    piedCarte("Voir la semaine", allerSemaine, "Gmail, Google Agenda, Hevy, PLOUTOS " + sync(d)));
 }
 
 /* --- PLOUTOS : module chargé à la demande (ploutos-moteur.js, ploutos-coffre.js, ploutos.js, ploutos.css) --- */
@@ -2681,6 +2730,7 @@ function elementsPalette() {
     { groupe: "Actions", titre: document.documentElement.classList.contains("prive") ? "Quitter le mode discret" : "Mode discret", sous: "masquer montants, mails, chiffres", cle: "D", faire: basculerDiscret },
     ...MODES_ACCUEIL.map((m) => ({ groupe: "Actions", titre: "Accueil : mode " + m.nom.toLowerCase(), sous: m.aide || "selon l'heure", faire: () => { if (courant !== "nexus") aller("nexus"); choisirMode(m.id); } })),
     { groupe: "Actions", titre: "Centre de notifications", sous: "envois récents, non lus, état", faire: ouvrirNotifs },
+    { groupe: "Actions", titre: "Frise de vie", sous: "fait et prévu, tous modules", faire: () => { aller("chronos"); setTimeout(() => $("frise")?.scrollIntoView({ block: "start" }), 60); } },
     { groupe: "Actions", titre: "Vue semaine", sous: "agenda, échéances, budget, sport", cle: "S", faire: allerSemaine },
     { groupe: "Actions", titre: "Nouvelle tâche", sous: "avec une échéance", cle: "N", faire: nouvelleTache },
     { groupe: "Actions", titre: "Nouvel événement", sous: "dans l'agenda Google", faire: nouvelEvenement },
