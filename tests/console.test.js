@@ -1,0 +1,188 @@
+// Tests de la console NEXUS dans un vrai navigateur (Playwright), avec des données fictives (mode démo).
+// Lancer : node --test tests/*.test.js   (Playwright et Chromium doivent être installés).
+// Vérifie que la page s'ouvre sans erreur, que les raccourcis historiques répondent, et l'indicateur de fraîcheur.
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const http = require("node:http");
+const fs = require("node:fs");
+const path = require("node:path");
+
+let playwright;
+try { playwright = require("playwright"); } catch { playwright = null; }
+
+const RACINE = path.join(__dirname, "..", "nexus");
+const TYPES = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".json": "application/json", ".svg": "image/svg+xml", ".png": "image/png", ".webmanifest": "application/manifest+json" };
+
+// L'horloge de la page est simulée : on attend côté Node, avec de vraies minuteries.
+async function attendre(page, condition, delai = 15000) {
+  const fin = Date.now() + delai;
+  while (Date.now() < fin) {
+    if (await page.evaluate(condition)) return;
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  throw new Error("Condition jamais remplie : " + condition);
+}
+
+function serveur() {
+  return new Promise((ok) => {
+    const s = http.createServer((req, res) => {
+      const chemin = path.join(RACINE, decodeURIComponent(new URL(req.url, "http://x").pathname).replace(/^\/+/, "") || "index.html");
+      if (!chemin.startsWith(RACINE) || !fs.existsSync(chemin) || fs.statSync(chemin).isDirectory()) { res.writeHead(404); return res.end(); }
+      res.writeHead(200, { "content-type": TYPES[path.extname(chemin)] || "application/octet-stream" });
+      fs.createReadStream(chemin).pipe(res);
+    }).listen(0, "127.0.0.1", () => ok(s));
+  });
+}
+
+// Lundi 7 décembre 2026, 15 h à Paris (14 h UTC). Données publiées il y a 5 h : au-delà du seuil de jour (3 h).
+const MAINTENANT = "2026-12-07T14:00:00Z";
+function donnees(maj = "2026-12-07T10:00+01:00") {
+  const semaines = [0, 1, 2, 3, 4, 5].map((k) => ({ lundi: `2026-11-${String(2 + 7 * k).padStart(2, "0")}`, faites: k, ajoutees: k + 1 }));
+  return {
+    prenom: "Louis", maj, aujourdhui: "lundi 7 décembre",
+    briefing: { date: "2026-12-07", titre: "lundi 7 décembre", en_bref: "Journée d'exemple.", priorites: ["Tâche d'exemple"], mails: [], attention: [] },
+    hermes: {
+      non_lus: 1,
+      mails: [
+        { id: "m1", de: "Expéditeur fictif", objet: "Objet d'exemple", date: "2026-12-07T09:00:00+00:00", non_lu: true, libelles: ["Perso"], lien: "https://mail.google.com/mail/u/0/#all/m1" },
+        { id: "m2", de: "Autre expéditeur", objet: "Deuxième objet", date: "2026-12-06T09:00:00+00:00", non_lu: false, libelles: [], lien: "https://mail.google.com/mail/u/0/#all/m2" },
+      ],
+      taches: [
+        { id: "t1", titre: "Tâche en retard", quand: "hier", echeance: "2026-12-06", retard: true, lien: null, manuelle: true },
+        { id: "t2", titre: "Tâche sans date", quand: "", echeance: "", retard: false, lien: null, manuelle: true },
+      ],
+      bilan: { semaines, faites_total: 15, delai_moyen: 2.5, en_retard: 1, expirees_semaine: 0, plus_ancienne: { titre: "Tâche sans date", depuis: 3 } },
+    },
+    chronos: {
+      aujourdhui: [{ titre: "Rendez-vous fictif", jour: "lun. 7 déc.", date: "2026-12-07", horaire: "16:00 – 17:00", lieu: "", debut: "2026-12-07T16:00:00+01:00", fin: "2026-12-07T17:00:00+01:00", journee_entiere: false }],
+      heures_occupees: 1, conflits: [],
+      bientot: [{ titre: "Événement fictif", jour: "mar. 8 déc.", date: "2026-12-08", horaire: "10:00 – 11:00", lieu: "", debut: "2026-12-08T10:00:00+01:00", fin: "2026-12-08T11:00:00+01:00", journee_entiere: false }],
+    },
+    pheme: [{ source: "Financial Times", rubrique: "À la une", articles: [{ titre: "Titre fictif", lien: "https://example.com/a", date: "2026-12-07T08:00+00:00", resume: "" }], erreur: false }],
+    ares: null,
+    ploutos: { point_budget: "mar. 5 janv.", point_budget_date: "2027-01-05", aujourdhui: false, coffre: null },
+    jarvis: null, actions: null, notifications: null,
+    sante: { etat: "ok", points: [{ nom: "Google (Gmail et agenda)", etat: "ok", detail: "2 mails", lien: null, date: null }] },
+  };
+}
+
+test("console : ouverture, raccourcis et fraîcheur", { skip: !playwright && "Playwright absent" }, async () => {
+  const s = await serveur();
+  const navigateur = await playwright.chromium.launch();
+  try {
+    const page = await navigateur.newPage({ viewport: { width: 1440, height: 900 } });
+    const erreurs = [], versGitHub = [];
+    page.on("pageerror", (e) => erreurs.push(e.message));
+    page.on("request", (r) => { if (r.url().startsWith("https://api.github.com")) versGitHub.push(r.url()); });
+    await page.clock.install({ time: new Date(MAINTENANT) });
+    await page.addInitScript((d) => { window.NEXUS_DEMO = d; sessionStorage.setItem("nexus-demarre", "1"); }, donnees());
+    await page.goto(`http://127.0.0.1:${s.address().port}/index.html`);
+    await page.waitForSelector("#appli:not([hidden])");
+
+    // Pastille de fraîcheur : données de 5 h en pleine journée = à surveiller.
+    await page.waitForSelector("#puce-synchro.vieux");
+
+    // H : santé du système, avec la fraîcheur en tête.
+    await page.keyboard.press("h");
+    await page.waitForSelector("#fenetre-sante:not([hidden])");
+    const sante = await page.textContent("#sante-liste");
+    assert.match(sante, /Fraîcheur des données/);
+    assert.match(sante, /passages planifiés sont en retard/);
+    await page.keyboard.press("Escape");
+    await page.waitForSelector("#fenetre-sante[hidden]", { state: "attached" });
+
+    // T : thème clair puis sombre.
+    const theme = () => page.evaluate(() => document.documentElement.dataset.theme || document.body.className);
+    const avant = await theme();
+    await page.keyboard.press("t");
+    assert.notEqual(await theme(), avant);
+    await page.keyboard.press("t");
+    assert.equal(await theme(), avant);
+
+    // Ctrl+K : palette de commandes.
+    await page.keyboard.press("Control+k");
+    await page.waitForSelector("#palette:not([hidden])");
+    await page.keyboard.press("Escape");
+    await page.waitForSelector("#palette[hidden]", { state: "attached" });
+
+    // ? : fiche des raccourcis.
+    await page.keyboard.press("?");
+    await page.waitForSelector("#aide-clavier:not([hidden])");
+    await page.keyboard.press("Escape");
+
+    // S : vue semaine de CHRONOS.
+    await page.keyboard.press("s");
+    await attendre(page, () => location.hash === "#chronos");
+
+    // 1 : retour à NEXUS ; un raccourci tapé dans un champ ne déclenche rien.
+    await page.keyboard.press("1");
+    await attendre(page, () => location.hash === "#nexus");
+    await page.keyboard.press("n");
+    const champ = await page.evaluate(() => document.activeElement?.tagName);
+    assert.equal(champ, "INPUT");
+    await page.keyboard.type("h");
+    assert.ok(await page.isHidden("#fenetre-sante"));
+
+    // Mode démo : jamais d'appel à GitHub, même avec des données anciennes.
+    assert.deepEqual(versGitHub, []);
+    assert.deepEqual(erreurs, []);
+  } finally {
+    await navigateur.close();
+    s.close();
+  }
+});
+
+// Chiffre comme le tableau de bord (AES-256-GCM, PBKDF2-SHA256), avec peu d'itérations pour aller vite.
+async function chiffrer(d, motDePasse) {
+  const { subtle } = require("node:crypto").webcrypto;
+  // Sel fixe pour un mot de passe donné, comme tableau.py : la clé gardée par la page reste valable.
+  const sel = require("node:crypto").createHash("sha256").update("olympe-tableau|" + motDePasse).digest().subarray(0, 16);
+  const iv = require("node:crypto").randomBytes(12);
+  const brut = await subtle.importKey("raw", Buffer.from(motDePasse), "PBKDF2", false, ["deriveKey"]);
+  const k = await subtle.deriveKey({ name: "PBKDF2", hash: "SHA-256", salt: sel, iterations: 1000 }, brut, { name: "AES-GCM", length: 256 }, false, ["encrypt"]);
+  const c = await subtle.encrypt({ name: "AES-GCM", iv }, k, Buffer.from(JSON.stringify(d)));
+  return { v: 1, iterations: 1000, sel: sel.toString("base64"), iv: iv.toString("base64"), donnees: Buffer.from(c).toString("base64") };
+}
+
+test("console : demande un passage quand les données sont anciennes, puis affiche les nouvelles", { skip: !playwright && "Playwright absent" }, async () => {
+  const s = await serveur();
+  const navigateur = await playwright.chromium.launch();
+  try {
+    const page = await navigateur.newPage({ viewport: { width: 1440, height: 900 }, serviceWorkers: "block" });
+    const erreurs = [], demandes = [];
+    page.on("pageerror", (e) => erreurs.push(e.message));
+    const mdp = "phrase secrete de test";
+    const actions = { jeton: "jeton-fictif", depot: "exemple/olympe" };
+    let paquet = await chiffrer({ ...donnees("2026-12-07T08:00+01:00"), actions }, mdp);
+    await page.route("**/donnees.json*", (r) => r.fulfill({ contentType: "application/json", body: JSON.stringify(paquet) }));
+    await page.route("https://api.github.com/**", (r) => { demandes.push({ url: r.request().url(), corps: r.request().postData() }); r.fulfill({ status: 204 }); });
+    await page.clock.install({ time: new Date(MAINTENANT) });
+    await page.addInitScript(() => sessionStorage.setItem("nexus-demarre", "1"));
+    await page.goto(`http://127.0.0.1:${s.address().port}/index.html`);
+    await page.fill("#mdp", mdp);
+    await page.press("#mdp", "Enter");
+    await page.waitForSelector("#appli:not([hidden])");
+
+    // Données de 7 h : la console demande tout de suite un passage du tableau de bord, une seule fois.
+    await attendre(page, () => document.querySelector("#puce-synchro")?.textContent.includes("MISE À JOUR"));
+    assert.equal(demandes.length, 1);
+    assert.match(demandes[0].url, /exemple\/olympe\/actions\/workflows\/tableau\.yml\/dispatches$/);
+    assert.equal(JSON.parse(demandes[0].corps).ref, "main");
+
+    // Le passage publie de nouvelles données : la console les affiche au tour de guet suivant.
+    paquet = await chiffrer({ ...donnees("2026-12-07T14:59+01:00"), actions }, mdp);
+    await page.clock.runFor(21000);
+    await attendre(page, () => !document.querySelector("#puce-synchro")?.textContent.includes("MISE À JOUR"));
+    assert.match(await page.textContent("#puce-synchro"), /SYNCHRO 14:59/);
+    assert.ok(!(await page.getAttribute("#puce-synchro", "class")).includes("vieux"));
+
+    // Actualiser juste après : données fraîches, aucune nouvelle demande.
+    await page.keyboard.press("r");
+    await page.clock.runFor(2000);
+    assert.equal(demandes.length, 1);
+    assert.deepEqual(erreurs, []);
+  } finally {
+    await navigateur.close();
+    s.close();
+  }
+});

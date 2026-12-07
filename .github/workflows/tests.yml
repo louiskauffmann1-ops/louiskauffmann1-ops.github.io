@@ -1,0 +1,20 @@
+name: Tests
+
+# Tests de PLOUTOS et de la console (navigateur réel, données fictives) à chaque changement.
+on:
+  push:
+    paths-ignore: ["nexus/donnees.json"]
+  pull_request:
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "22"
+      - run: npm install --no-save --no-package-lock playwright@1
+      - run: npx playwright install --with-deps chromium
+      - run: node --test tests/*.test.js
