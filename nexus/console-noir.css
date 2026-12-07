@@ -339,3 +339,22 @@ html.sans-reseau #rafraichir { opacity: .5; }
   .cx-grille svg[aria-label="La journée sur 24 heures"] { max-width: 260px; margin-inline: auto; display: block; }
 }
 .nt-reseau[hidden] { display: none; }
+
+/* ---------- Étape 5 : centre de notifications ---------- */
+#fenetre-notifs .fenetre { width: min(640px, calc(100vw - 24px)); }
+.nf-tete { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 14px 16px 10px; }
+.nf-tete .hx-segment { margin-left: auto; }
+#notifs-corps .nt-indispo, #notifs-corps .nt-vide { margin: 6px 16px 16px; }
+.nf-liste { list-style: none; margin: 0; padding: 0 8px 10px; max-height: min(60vh, 560px); overflow: auto; }
+.nf-ligne { display: grid; grid-template-columns: 84px minmax(0, 1fr) auto; gap: 12px; align-items: start; width: 100%; text-align: left;
+  padding: 10px 8px; border: 0; border-radius: 10px; background: none; color: inherit; font: inherit; cursor: pointer; }
+.nf-ligne:hover, .nf-ligne:focus-visible { background: var(--nt-surface); }
+.nf-liste li + li { border-top: 1px solid var(--nt-bord-doux); }
+.nf-texte b { display: block; font-weight: 600; font-size: 13.5px; }
+.nf-texte span { display: block; font-size: 12.5px; color: var(--nt-texte-2); margin-top: 2px; overflow-wrap: anywhere; }
+.nf-meta { font: 400 11.5px/1.5 var(--nt-mono); color: var(--nt-texte-3); text-align: right; white-space: nowrap; }
+.nf-liste li.non-lue .nf-texte b::before { content: ""; display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--nt-info); margin: 0 7px 1px 0; }
+@media (max-width: 760px) {
+  .nf-ligne { grid-template-columns: minmax(0, 1fr) auto; min-height: 44px; }
+  .nf-ligne .nx-cat { grid-column: 1 / -1; justify-self: start; }
+}

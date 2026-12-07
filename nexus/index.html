@@ -649,7 +649,7 @@ kbd {
 }
 </style>
 <link rel="stylesheet" href="noir-tech.css?v=2">
-<link rel="stylesheet" href="console-noir.css?v=9">
+<link rel="stylesheet" href="console-noir.css?v=10">
 </head>
 <body>
 <div class="ambiance" aria-hidden="true"><div class="balayage"></div>
@@ -728,6 +728,13 @@ kbd {
     <div class="fenetre-tete"><b id="sante-titre">SANTÉ DU SYSTÈME</b><button class="cmd" id="sante-fermer" type="button" aria-label="Fermer"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
     <ul class="liste sante" id="sante-liste"></ul>
     <div class="fenetre-pied" id="sante-pied"></div>
+  </div>
+</div>
+<div class="voile" id="fenetre-notifs" hidden>
+  <div class="fenetre" role="dialog" aria-modal="true" aria-labelledby="notifs-titre">
+    <div class="fenetre-tete"><b id="notifs-titre">NOTIFICATIONS</b><button class="cmd" id="notifs-fermer" type="button" aria-label="Fermer"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
+    <div id="notifs-corps"></div>
+    <div class="fenetre-pied" id="notifs-pied"></div>
   </div>
 </div>
 <div class="voile" id="aide-clavier" hidden>
@@ -1057,6 +1064,7 @@ function rendre() {
   construireRail();
   etat();
   majSante();
+  majBoutonNotifs();
   if (typeof majConnexion === "function" && !navigator.onLine) majConnexion();
   majPastilleEtTitre();
   const m = MODULES.find((x) => x.id === courant);
@@ -1627,7 +1635,52 @@ const notifsPossibles = () => "serviceWorker" in navigator && "PushManager" in w
 const notifsActives = () => notifsPossibles() && Notification.permission === "granted" && lirePref("nexus-notifs", "0") === "1";
 function majBoutonNotifs() {
   const b = $("bouton-notifs");
-  if (b) { b.setAttribute("aria-pressed", String(notifsActives())); $("libelle-notifs").textContent = notifsActives() ? "Notifications actives" : "Activer les notifications"; }
+  if (!b) return;
+  const n = notifsNonLues().length;
+  b.setAttribute("aria-pressed", String(notifsActives()));
+  $("libelle-notifs").textContent = "Notifications" + (n ? " · " + n + " non lue" + (n > 1 ? "s" : "") : notifsActives() ? "" : " · à activer");
+}
+/* Centre de notifications : les rappels réellement envoyés (historique tenu par le robot), leur origine,
+   leur état, et ce qui est non lu sur cet appareil. Les règles d'envoi ne changent pas ici (7 h – 22 h). */
+const ORIGINES_NOTIF = { briefing: ["Briefing", "hermes"], hermes: ["HERMÈS", "hermes"], chronos: ["CHRONOS", "chronos"], ploutos: ["PLOUTOS", "ploutos"], plusieurs: ["Plusieurs", "nexus"], nexus: ["NEXUS", "nexus"] };
+const historiqueNotifs = () => (donnees && donnees.notifications && Array.isArray(donnees.notifications.historique)) ? donnees.notifications.historique : null;
+function notifsNonLues() {
+  const vues = lirePref("nexus-notifs-vues", ""), h = historiqueNotifs() || [];
+  return h.filter((x) => !vues || new Date(x.quand) > new Date(vues));
+}
+let filtreNotifs = "toutes";
+function ouvrirNotifs() {
+  filtreNotifs = "toutes";
+  const h = historiqueNotifs(), nonLues = new Set(notifsNonLues());
+  const rendreCentre = () => {
+    const liste = (h || []).filter((x) => filtreNotifs === "toutes" || nonLues.has(x));
+    $("notifs-corps").replaceChildren(
+      el("div", { class: "nf-tete" },
+        el("span", { class: "nt-etat " + (notifsActives() ? "ok" : "inconnu") }, el("span", { class: "signe" }, notifsActives() ? "●" : "○"), notifsActives() ? "Actives sur cet appareil" : "Pas activées sur cet appareil"),
+        notifsActives() ? null : el("button", { class: "nt-btn", type: "button", onclick: () => activerNotifs().then(rendreCentre) }, "Activer"),
+        segment([["toutes", "Toutes", h ? h.length : null], ["non-lues", "Non lues", nonLues.size]], filtreNotifs, (v) => { filtreNotifs = v; rendreCentre(); }, "Filtre des notifications")),
+      h == null ? el("div", { class: "nt-indispo" }, "L'historique des notifications arrive au prochain passage du tableau de bord.")
+        : !liste.length ? el("div", { class: "nt-vide" }, filtreNotifs === "non-lues" ? "Tout est lu." : "Aucune notification envoyée pour l'instant.")
+        : el("ul", { class: "nf-liste" }, liste.map((x) => {
+          const [nom, mod] = ORIGINES_NOTIF[x.origine] || ORIGINES_NOTIF.nexus, ok = x.etat === "envoyee";
+          const cible = (x.url || "").split("#")[1];
+          return el("li", { class: nonLues.has(x) ? "non-lue" : "" },
+            el("button", { type: "button", class: "nf-ligne", onclick: () => { fermerNotifs(); if (cible && MODULES.some((m) => m.id === cible)) aller(cible); } },
+              el("span", { class: "nx-cat", style: `color:var(--nt-${mod})` }, nom),
+              el("span", { class: "nf-texte" }, el("b", null, x.titre), el("span", { class: "nx-prive" }, x.corps)),
+              el("span", { class: "nf-meta" }, quand(x.quand), el("br"),
+                el("span", { class: "nt-etat " + (ok ? "ok" : "erreur") }, el("span", { class: "signe" }, ok ? "●" : "✕"), ok ? "envoyée à " + x.appareils + " appareil" + (x.appareils > 1 ? "s" : "") : "échec d'envoi"))));
+        })));
+  };
+  rendreCentre();
+  $("notifs-pied").textContent = "Envoyées par le robot NEXUS entre 7 h et 22 h, une seule fois par rappel. Historique des 60 derniers envois.";
+  $("fenetre-notifs").hidden = false; $("notifs-fermer").focus();
+}
+function fermerNotifs() {
+  $("fenetre-notifs").hidden = true;
+  const h = historiqueNotifs();
+  if (h && h.length) garderPref("nexus-notifs-vues", h[0].quand);
+  majBoutonNotifs();
 }
 async function activerNotifs() {
   if (!notifsPossibles()) {
@@ -2627,6 +2680,7 @@ function elementsPalette() {
     { groupe: "Actions", titre: document.documentElement.dataset.theme === "clair" ? "Thème sombre" : "Thème clair", cle: "T", faire: basculerTheme },
     { groupe: "Actions", titre: document.documentElement.classList.contains("prive") ? "Quitter le mode discret" : "Mode discret", sous: "masquer montants, mails, chiffres", cle: "D", faire: basculerDiscret },
     ...MODES_ACCUEIL.map((m) => ({ groupe: "Actions", titre: "Accueil : mode " + m.nom.toLowerCase(), sous: m.aide || "selon l'heure", faire: () => { if (courant !== "nexus") aller("nexus"); choisirMode(m.id); } })),
+    { groupe: "Actions", titre: "Centre de notifications", sous: "envois récents, non lus, état", faire: ouvrirNotifs },
     { groupe: "Actions", titre: "Vue semaine", sous: "agenda, échéances, budget, sport", cle: "S", faire: allerSemaine },
     { groupe: "Actions", titre: "Nouvelle tâche", sous: "avec une échéance", cle: "N", faire: nouvelleTache },
     { groupe: "Actions", titre: "Nouvel événement", sous: "dans l'agenda Google", faire: nouvelEvenement },
@@ -2871,7 +2925,9 @@ function preparerClavier() {
   $("bouton-sante").onclick = ouvrirSante;
   $("sante-fermer").onclick = fermerSante;
   $("fenetre-sante").onclick = (ev) => { if (ev.target === $("fenetre-sante")) fermerSante(); };
-  $("bouton-notifs").onclick = activerNotifs;
+  $("bouton-notifs").onclick = ouvrirNotifs;
+  $("notifs-fermer").onclick = fermerNotifs;
+  $("fenetre-notifs").onclick = (ev) => { if (ev.target === $("fenetre-notifs")) fermerNotifs(); };
   majBoutonNotifs();
   $("bouton-focus").setAttribute("aria-pressed", String(modeFocus));
 
@@ -2887,6 +2943,7 @@ function preparerClavier() {
       return;
     }
     if ($("appli").hidden || !$("palette").hidden || ev.ctrlKey || ev.metaKey || ev.altKey || ev.isComposing) return;
+    if (!$("fenetre-notifs").hidden) { if (ev.key === "Escape") { ev.preventDefault(); fermerNotifs(); } return; }
     if (!$("fenetre-sante").hidden) { if (ev.key === "Escape" || ev.key === "h" || ev.key === "H") { ev.preventDefault(); fermerSante(); } return; }
     if (!$("aide-clavier").hidden) { if (ev.key === "Escape" || ev.key === "?") { ev.preventDefault(); fermerAide(); } return; }
     if (/^(input|select|textarea)$/i.test(document.activeElement?.tagName || "") || document.activeElement?.isContentEditable) return;
