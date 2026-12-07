@@ -144,6 +144,15 @@ test("console : ouverture, raccourcis et fraîcheur", { skip: !playwright && "Pl
     assert.equal(await page.locator(".hx .rangee.mail").count(), 1);
     await page.getByRole("tab", { name: /^Tous/ }).click();
 
+    // PHÉMÈ : une colonne par flux, filtre par langue.
+    await page.keyboard.press("5");
+    await attendre(page, () => location.hash === "#pheme");
+    assert.equal(await page.locator(".px-flux").count(), 1);
+    await page.getByRole("tab", { name: "Français" }).click();
+    assert.match(await page.innerText("#vue"), /Aucun flux pour ces filtres/);
+    await page.getByRole("tab", { name: "Toutes", exact: true }).click();
+    assert.equal(await page.locator(".px-flux").count(), 1);
+
     // 1 : retour à NEXUS ; un raccourci tapé dans un champ ne déclenche rien.
     await page.keyboard.press("1");
     await attendre(page, () => location.hash === "#nexus");

@@ -649,7 +649,7 @@ kbd {
 }
 </style>
 <link rel="stylesheet" href="noir-tech.css?v=2">
-<link rel="stylesheet" href="console-noir.css?v=5">
+<link rel="stylesheet" href="console-noir.css?v=6">
 </head>
 <body>
 <div class="ambiance" aria-hidden="true"><div class="balayage"></div>
@@ -1972,28 +1972,38 @@ function articles(d) {
     .filter((a) => !vus.has(a.lien) && vus.add(a.lien))
     .sort((a, b) => (b.date || "").localeCompare(a.date || ""));
 }
+/* PHÉMÈ en NOIR TECH : une newsroom. La plus récente en grand, puis une colonne par flux (source · rubrique),
+   chacune avec son état. Filtres par source et par langue. Titres seulement : l'article s'ouvre chez l'éditeur. */
+let filtreLangue = "toutes";
+const LANGUE_SOURCE = { "Le Monde": "fr" };  // les autres flux configurés (FT, BBC) sont en anglais
+const langueDe = (source) => LANGUE_SOURCE[source] || "en";
 function vuePheme(d) {
-  const tous = articles(d);
-  const sources = ["Tout", ...new Set((d.pheme || []).map((b) => b.source))];
-  const pannes = (d.pheme || []).filter((b) => b.erreur).map((b) => b.source + (b.rubrique ? " · " + b.rubrique : ""));
-  const choisis = tous.filter((a) => filtreSource === "Tout" || a.source === filtreSource);
-  const [une, ...suite] = choisis;
-  const filtres = el("div", { class: "filtres" }, sources.map((src) => el("button", {
-    class: "filtre", type: "button", "aria-pressed": String(src === filtreSource), onclick: () => { filtreSource = src; rendre(); },
-  }, src.toUpperCase())));
-  const sigle = (src) => src.split(" ").filter((x) => x.length > 2 || x === x.toUpperCase()).map((x) => x[0]).join("").toUpperCase();
-  return el("div", null, filtres, el("div", { class: "grille" },
-    el("div", { class: "s7" }, panneau("À la une", el("span", { class: "meta" }, une ? une.source.toUpperCase() : ""), "",
-      une ? lien(une.lien, { class: "une" }, el("span", { class: "titre-une" }, une.titre), une.resume ? el("p", null, une.resume) : null,
-        el("span", { class: "temps", style: "text-align:left" }, (une.rubrique ? une.rubrique + " · " : "") + (une.date ? ilYa(une.date) : ""))) : el("div", { class: "vide" }, "Pas d'actualité chargée."),
-      el("div", { style: "height:12px" }),
-      liste(suite.slice(0, 5), "", (a) => lien(a.lien, { class: "rangee" }, el("span", { class: "losange" }),
-        el("span", { class: "principal" }, a.titre, el("span", { class: "secondaire" }, a.source + (a.rubrique ? " · " + a.rubrique : ""))),
-        el("span", { class: "temps" }, a.date ? ilYa(a.date) : ""))))),
-    el("div", { class: "s5" }, panneau("Fil continu", el("span", { class: "compte" }, String(choisis.length)), "",
-      liste(suite.slice(5, 30), "Rien de plus pour l'instant.", (a) => lien(a.lien, { class: "rangee" }, el("span", { class: "temps", style: "text-align:left;min-width:64px" }, a.date ? quand(a.date) : ""),
-        el("span", { class: "principal" }, a.titre), el("span", { class: "etiquette" }, sigle(a.source))))),
-      pannes.length ? el("p", { class: "secondaire", style: "margin-top:12px" }, "Indisponible au dernier passage : " + pannes.join(", ") + ".") : null)));
+  const flux = (d.pheme || []).filter((b) => (filtreSource === "Tout" || b.source === filtreSource) && (filtreLangue === "toutes" || langueDe(b.source) === filtreLangue));
+  const vus = new Set();
+  const tous = flux.flatMap((b) => b.articles.map((a) => ({ ...a, source: b.source, rubrique: b.rubrique })))
+    .filter((a) => !vus.has(a.lien) && vus.add(a.lien)).sort((a, b) => (b.date || "").localeCompare(a.date || ""));
+  const une = tous[0];
+  const sources = [["Tout", "Toutes les sources"], ...[...new Set((d.pheme || []).map((b) => b.source))].map((x) => [x, x])];
+  const langues = [["toutes", "Toutes"], ["fr", "Français"], ["en", "Anglais"]];
+  const barre = el("div", { class: "hx-barre", style: "margin-bottom:18px" },
+    segment(sources, filtreSource, (v) => { filtreSource = v; selection.index = -1; rendre(); }, "Filtrer par source"),
+    segment(langues, filtreLangue, (v) => { filtreLangue = v; selection.index = -1; rendre(); }, "Filtrer par langue"));
+  const etat = fraicheur().etat === "ok" ? "ok" : "alerte";
+  const hero = une ? el("section", { class: "nt-carte px-une", style: "--m:var(--nt-pheme)" },
+    el("div", { class: "nt-carte-tete" }, icone("pheme"), el("h2", null, "À la une"), el("span", { class: "module" }, une.source)),
+    lien(une.lien, { class: "rangee px-titre-une" }, el("span", { class: "principal" }, une.titre,
+      une.resume ? el("span", { class: "secondaire" }, une.resume) : null,
+      el("span", { class: "secondaire px-meta" }, [une.rubrique, une.date ? ilYa(une.date) : ""].filter(Boolean).join(" · "))))) : null;
+  const colonnes = flux.map((b) => el("section", { class: "nt-carte px-flux", style: "--m:var(--nt-pheme)", "aria-label": b.source + " " + (b.rubrique || "") },
+    el("div", { class: "nt-carte-tete" }, el("h2", null, b.source), el("span", { class: "module" }, (b.rubrique || "") + " · " + langueDe(b.source).toUpperCase())),
+    b.erreur ? el("div", { class: "nt-indispo" }, el("span", { style: "color:var(--nt-erreur);font-family:var(--nt-mono)" }, "✕"), "Flux indisponible au dernier passage.")
+      : b.articles.length ? el("ul", { class: "liste" }, b.articles.slice(0, 6).map((a) => el("li", null, lien(a.lien, { class: "rangee" },
+          el("span", { class: "principal" }, a.titre), el("span", { class: "temps" }, a.date ? ilYa(a.date) : "")))))
+      : el("div", { class: "nt-vide" }, "Aucun titre dans ce flux."),
+    el("div", { class: "nt-carte-pied" }, el("span"), el("span", { class: "nt-etat " + (b.erreur ? "panne" : etat) }, el("span", { class: "signe" }, b.erreur ? "✕" : etat === "ok" ? "●" : "◐"), "RSS " + sync(d)))));
+  return el("div", { class: "px" }, barre,
+    flux.length ? null : el("div", { class: "nt-vide" }, (d.pheme || []).length ? "Aucun flux pour ces filtres." : "Pas d'actualité chargée au dernier passage."),
+    hero, el("div", { class: "px-grille" }, colonnes));
 }
 
 /* --- ARÈS : entraînements (Hevy) --- */
