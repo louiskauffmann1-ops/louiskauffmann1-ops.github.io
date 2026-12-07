@@ -630,3 +630,53 @@ test("PHÉMÈ : veille testable avant activation, bibliothèque, historique de l
     s.close();
   }
 });
+
+test("Accueil personnalisable : ajouter, déplacer, étendre, retirer, rétablir ; accessibilité de base", { skip: !playwright && "Playwright absent" }, async () => {
+  const s = await serveur();
+  const navigateur = await playwright.chromium.launch();
+  try {
+    const page = await navigateur.newPage({ viewport: { width: 1440, height: 900 } });
+    const erreurs = [];
+    page.on("pageerror", (e) => erreurs.push(e.message));
+    await page.clock.install({ time: new Date(MAINTENANT) });
+    await page.addInitScript((x) => { window.NEXUS_DEMO = x; sessionStorage.setItem("nexus-demarre", "1"); localStorage.setItem("nexus-mode", "journee"); }, donnees());
+    await page.goto(`http://127.0.0.1:${s.address().port}/index.html`);
+    await page.waitForSelector("#appli:not([hidden])");
+    // Sans disposition enregistrée, la mise en page par défaut reste en place.
+    assert.equal(await page.locator(".nx-perso").count(), 0);
+    await page.click(".nx-perso-btn");
+    await page.waitForSelector("#studio");
+    assert.equal(await page.evaluate(() => document.activeElement.id), "studio");
+    const noms = async () => page.$$eval("#studio .nx-studio-liste li", (l) => l.map((x) => x.dataset.w));
+    assert.deepEqual(await noms(), ["agenda", "taches", "mails", "budget", "systeme", "actualites", "entrainement", "rebours"]);
+    await page.click('#studio button:has-text("+ Prochain rendez-vous")');
+    await page.click('#studio [aria-label="Monter Prochain rendez-vous"]');
+    assert.deepEqual((await noms()).slice(-2), ["prochain", "rebours"]);
+    await page.click('#studio [aria-label="Retirer Derniers mails"]');
+    await page.click('#studio li[data-w="agenda"] button:has-text("Étendu")');
+    const d = await page.evaluate(() => JSON.parse(localStorage.getItem("nexus-accueil")).journee);
+    assert.equal(d.find((w) => w.id === "agenda").taille, "etendu");
+    assert.ok(!d.some((w) => w.id === "mails"));
+    await page.click('#studio button:has-text("Terminer")');
+    assert.equal(await page.locator("#studio").count(), 0);
+    assert.equal(await page.locator('.nx-perso [data-widget="agenda"].etendu').count(), 1);
+    assert.equal(await page.locator('.nx-perso [data-widget="mails"]').count(), 0);
+    assert.match(await page.innerText('.nx-perso [data-widget="prochain"]'), /Prochain rendez-vous/);
+    assert.match(await page.innerText(".nx-perso-btn"), /personnalisé/);
+    // Les autres modes gardent leur disposition par défaut.
+    await page.click('.nx-modes button:has-text("Soir")');
+    assert.equal(await page.locator(".nx-perso").count(), 0);
+    await page.click('.nx-modes button:has-text("Journée")');
+    await page.click(".nx-perso-btn");
+    await page.click('#studio button:has-text("Rétablir la disposition par défaut")');
+    assert.equal(await page.locator(".nx-perso").count(), 0);
+    assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem("nexus-accueil")).journee), undefined);
+    // Lien d'évitement et boutons à icône nommés.
+    assert.equal(await page.getAttribute(".nt-saut", "href"), "#vue");
+    assert.equal(await page.getAttribute("#rafraichir", "aria-label"), "Actualiser");
+    assert.deepEqual(erreurs, []);
+  } finally {
+    await navigateur.close();
+    s.close();
+  }
+});
