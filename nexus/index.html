@@ -649,7 +649,7 @@ kbd {
 }
 </style>
 <link rel="stylesheet" href="noir-tech.css?v=2">
-<link rel="stylesheet" href="console-noir.css?v=7">
+<link rel="stylesheet" href="console-noir.css?v=8">
 </head>
 <body>
 <div class="ambiance" aria-hidden="true"><div class="balayage"></div>
@@ -691,6 +691,7 @@ kbd {
     <div class="rail-modules" id="rail-modules"></div>
     <div class="rail-bas">
       <button class="rail-bouton" id="bouton-focus" type="button" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/></svg>Mode focus<kbd>F</kbd></button>
+      <button class="rail-bouton" id="bouton-prive" type="button" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z"/><path d="M4 4l16 16"/></svg>Mode discret<kbd>D</kbd></button>
       <button class="rail-bouton" id="bouton-theme" type="button" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>Thème clair<kbd>T</kbd></button>
       <button class="rail-bouton" id="bouton-notifs" type="button" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15z"/><path d="M10 20a2 2 0 0 0 4 0"/></svg><span id="libelle-notifs">Activer les notifications</span></button>
       <button class="rail-bouton" id="bouton-sante" type="button"><span class="voyant" id="voyant-sante" aria-hidden="true"></span><span id="libelle-sante">Système</span><kbd>H</kbd></button>
@@ -738,6 +739,7 @@ kbd {
         <dt><kbd>1</kbd>…<kbd>6</kbd></dt><dd>Changer de module (1 = NEXUS, 2 = HERMÈS…)</dd>
         <dt><kbd>F</kbd></dt><dd>Mode focus : seulement les priorités du jour</dd>
         <dt><kbd>T</kbd></dt><dd>Thème clair ou sombre</dd>
+        <dt><kbd>D</kbd></dt><dd>Mode discret : masque montants, mails et chiffres à l'écran</dd>
         <dt><kbd>N</kbd></dt><dd>Nouvelle tâche (dans Ctrl+K, tape son titre puis choisis « Nouvelle tâche »)</dd>
         <dt><kbd>S</kbd></dt><dd>Vue semaine (agenda, échéances, budget, sport)</dd>
         <dt><kbd>V</kbd></dt><dd>HERMÈS : vue des tâches suivante (Toutes, Aujourd'hui, Échéances)</dd>
@@ -1152,16 +1154,27 @@ function vueNexus(d) {
       el("h1", null, salutation() + ", " + d.prenom + "."),
       el("p", { class: "resume" }, resume)),
     el("div", { class: "nx-horloge" }, el("div", { class: "h", id: "horloge" }, fmtHeure.format(new Date())), el("div", { class: "l" }, "Paris · " + fmtJour.format(new Date()))));
+  const mode = modeEffectif();
+  const choixMode = modeFocus ? null : el("div", { class: "nx-modes" },
+    segment(MODES_ACCUEIL.map((m) => [m.id, m.nom]), lirePref("nexus-mode", "auto"), choisirMode, "Mode de l'accueil"),
+    el("span", { class: "nx-mode-note" }, lirePref("nexus-mode", "auto") === "auto" ? "Auto : " + MODES_ACCUEIL.find((m) => m.id === mode).nom.toLowerCase() + " d'après l'heure" : MODES_ACCUEIL.find((m) => m.id === mode).aide));
 
   // Bandeau Attention : données en retard, pannes, conflits d'agenda, points du briefing.
   const f = fraicheur(), sante = bilanSante(), pannes = sante.points.filter((p) => p.etat === "panne" && p.nom !== "Fraîcheur des données");
+  // Centre d'attention : chaque point dit sa catégorie, son origine, sa date et ce qu'on peut faire.
+  const signal = (cat, origine, texte, detail, action) => el("li", { class: "nx-signal" },
+    el("span", { class: "nx-cat" }, cat),
+    el("span", { class: "nx-sig-corps" }, el("span", null, texte), el("small", null, [origine, detail].filter(Boolean).join(" · "))),
+    action || null);
   const signaux = [
-    ...(f.etat !== "ok" ? [el("li", null, "Données de " + quand(d.maj) + " : les mises à jour planifiées sont en retard.",
-      el("small", null, majEnCours.depuis ? "Une mise à jour vient d'être demandée, elle arrive dans 1 à 3 minutes." : d.actions ? "Synchroniser en demande une tout de suite." : "Ajoute le jeton NEXUS_ACTIONS_TOKEN pour pouvoir en demander une."))] : []),
-    ...pannes.map((p) => el("li", null, "Système, " + p.nom + " : " + p.detail, el("small", null, "Détail : touche H."))),
-    ...(c.conflits || []).map((x) => el("li", null, "Conflit d'agenda : " + x)),
-    ...(duJour ? b.attention : []).map((x) => el("li", null, x)),
-  ].slice(0, 4);
+    ...(f.etat !== "ok" ? [signal("Données", "GitHub Actions, dernier passage " + quand(d.maj), "Les mises à jour planifiées sont en retard.",
+      majEnCours.depuis ? "une mise à jour arrive dans 1 à 3 minutes" : d.actions ? "Synchroniser en demande une tout de suite" : "ajoute le jeton NEXUS_ACTIONS_TOKEN pour en demander une")] : []),
+    ...pannes.map((p) => signal("Système", "Santé · " + p.nom, p.detail, p.date ? quand(p.date) : "",
+      el("button", { class: "nt-lien nx-sig-action", type: "button", onclick: ouvrirSante }, "Détail · H"))),
+    ...(c.conflits || []).map((x) => signal("Agenda", "Google Agenda " + sync(d), "Conflit : " + x, "",
+      el("button", { class: "nt-lien nx-sig-action", type: "button", onclick: () => aller("chronos") }, "Voir"))),
+    ...(duJour ? b.attention : []).map((x) => signal("Briefing", "Briefing du matin · préparé par l'IA", x, "")),
+  ].slice(0, 5);
   const grave = f.etat === "panne" || pannes.length;
   const attention = signaux.length ? el("div", { class: "nt-attention nx-attention" + (grave ? "" : " alerte"), role: "status" },
     el("span", { class: "titre" }, icone("alerte", ""), "Attention"),
@@ -1193,8 +1206,64 @@ function vueNexus(d) {
       el("button", { class: "cmd", type: "button", onclick: () => { garderPref("nexus-notifs-plus-tard", jourParis(new Date())); rendre(); } }, "Plus tard"))
     : null;
 
-  return el("div", null, invitation, tete, attention,
+  if (mode === "matin") return el("div", { class: "nx-mode-matin" }, invitation, tete, choixMode, attention,
+    el("div", { class: "nx-grille" }, agenda, el("div", { class: "nx-colonne" }, cartePriorites(d, duJour), carteMailsImportants(d, duJour)), carteActualites(d), carteSysteme(sante)));
+  if (mode === "soir") return el("div", { class: "nx-mode-soir" }, invitation, tete, choixMode, attention,
+    el("div", { class: "nx-grille" }, carteBilanJour(d), carteDemain(d), taches, carteEntrainement(d), carteBudget(d), carteSysteme(sante)));
+  return el("div", null, invitation, tete, choixMode, attention,
     el("div", { class: "nx-grille" }, agenda, el("div", { class: "nx-colonne" }, taches, mails), carteBudget(d), carteSysteme(sante), carteActualites(d), carteEntrainement(d)));
+}
+/* Modes de l'accueil : même données, ordre et cartes adaptés au moment de la journée. Auto suit l'heure de Paris. */
+const MODES_ACCUEIL = [
+  { id: "auto", nom: "Auto", aide: "" },
+  { id: "matin", nom: "Matin", aide: "Préparer la journée : agenda, priorités, mails importants." },
+  { id: "journee", nom: "Journée", aide: "Vue complète de tous les modules." },
+  { id: "soir", nom: "Soir", aide: "Faire le point : ce qui est bouclé, ce qui reste, demain." },
+];
+function modeEffectif() {
+  const m = lirePref("nexus-mode", "auto");
+  if (m !== "auto" && MODES_ACCUEIL.some((x) => x.id === m)) return m;
+  const h = heureParis(new Date());
+  return h >= 5 && h < 11 ? "matin" : h >= 18 ? "soir" : "journee";
+}
+function choisirMode(m) { garderPref("nexus-mode", m); rendre(); avis("Accueil : mode " + MODES_ACCUEIL.find((x) => x.id === m).nom.toLowerCase() + "."); }
+function cartePriorites(d, duJour) {
+  const p = duJour ? d.briefing.priorites || [] : [];
+  return carte("hermes", "taches", "Priorités du jour",
+    p.length ? el("ol", { class: "nx-priorites" }, p.map((x) => el("li", null, x)))
+      : el("div", { class: "nt-indispo" }, duJour ? "Le briefing n'a retenu aucune priorité aujourd'hui." : "Le briefing du jour n'est pas encore prêt."),
+    piedCarte("Toutes les tâches", "hermes", duJour ? "Briefing · préparé par l'IA" : "", duJour ? "ok" : "inconnu"));
+}
+function carteMailsImportants(d, duJour) {
+  const ms = duJour ? (d.briefing.mails || []).filter((m) => m.genre === "action") : [];
+  return carte("hermes", "hermes", "Mails à traiter",
+    ms.length ? el("ul", { class: "nt-liste" }, ms.slice(0, 4).map((m) => el("li", null, el("span", { class: "nt-etat alerte", style: "margin-top:2px" }, el("span", { class: "signe" }, "◐")),
+      el("div", { class: "principal" }, el("span", { class: "titre" }, el("b", { class: "nx-prive", style: "font-weight:600" }, m.de), " · ", el("span", { class: "nx-prive" }, m.resume)),
+        /^rien/i.test(m.action || "") ? null : el("span", { class: "sous" }, "À faire : " + m.action)))))
+      : el("div", { class: "nt-vide" }, duJour ? "Aucun mail ne demande d'action." : "Le briefing du jour n'est pas encore prêt."),
+    piedCarte("Ouvrir la boîte", "hermes", duJour ? "Briefing · préparé par l'IA" : "", duJour ? "ok" : "inconnu"));
+}
+// Soir : tâches bouclées aujourd'hui (passage du serveur + coches faites sur cet appareil depuis).
+function carteBilanJour(d) {
+  const auj = jourParis(new Date()), bilan = d.hermes.bilan || {};
+  const serveur = (bilan.recentes || []).filter((t) => t.fermee === auj).map((t) => t.titre);
+  const faites = lireFaites(), titres = new Map(d.hermes.taches.map((t) => [t.id, t.titre]));
+  const locales = Object.entries(faites).filter(([id, quandFait]) => jourParis(new Date(quandFait)) === auj && titres.has(id)).map(([id]) => titres.get(id));
+  const toutes = [...new Set([...serveur, ...locales])];
+  return carte("hermes", "taches", "Bouclé aujourd'hui",
+    el("div", { class: "nx-titre-sante" }, el("span", { class: "nx-grand" }, String(toutes.length)), el("span", null, toutes.length > 1 ? "tâches bouclées" : "tâche bouclée")),
+    toutes.length ? el("ul", { class: "nt-liste" }, toutes.slice(0, 5).map((t) => el("li", null, el("span", { class: "nt-etat ok", style: "margin-top:2px" }, el("span", { class: "signe" }, "●")), el("div", { class: "principal" }, el("span", { class: "titre" }, t)))))
+      : el("div", { class: "nt-vide" }, "Rien de coché aujourd'hui.", el("span", { class: "sous" }, "Coche une tâche quand elle est faite.")),
+    piedCarte("Bilan des tâches", "hermes", "Gmail " + sync(d)));
+}
+function carteDemain(d) {
+  const demain = jourParis(new Date(Date.now() + 864e5));
+  const evts = d.chronos.bientot.filter((e) => e.date === demain);
+  const ech = d.hermes.taches.filter((t) => t.echeance === demain);
+  return carte("chronos", "chronos", "Demain",
+    evts.length ? liste(evts, "", ligneEvenement) : el("div", { class: "nt-vide" }, "Aucun rendez-vous demain."),
+    ech.length ? el("div", { class: "nx-ligne", style: "margin-top:10px" }, el("span", null, "À rendre demain"), el("span", null, ech.map((t) => t.titre).join(", "))) : null,
+    piedCarte("Voir la semaine", "chronos", "Google Agenda " + sync(d)));
 }
 /* Budget : les chiffres du mois viennent de PLOUTOS, déchiffré sur cet appareil. Sans lui : « non disponible ». */
 function carteBudget(d) {
@@ -2488,6 +2557,16 @@ const JARVIS_EN_PAUSE = true;  // Jarvis (la voix) est en pause à la demande de
 const lirePref = (k, defaut) => { try { return localStorage.getItem(k) ?? defaut; } catch { return defaut; } };
 const garderPref = (k, v) => { try { localStorage.setItem(k, v); } catch {} };
 let modeFocus = lirePref("nexus-focus", "0") === "1";
+/* Mode discret : masque à l'écran montants, expéditeurs et objets, contacts, chiffres physiques. Rien n'est effacé. */
+function appliquerDiscret(oui) {
+  document.documentElement.classList.toggle("prive", oui);
+  const b = document.getElementById("bouton-prive"); if (b) b.setAttribute("aria-pressed", String(oui));
+}
+function basculerDiscret() {
+  const oui = !document.documentElement.classList.contains("prive");
+  garderPref("nexus-prive", oui ? "1" : "0"); appliquerDiscret(oui);
+  avis(oui ? "Mode discret : montants, mails et chiffres masqués. D pour les revoir." : "Mode discret désactivé.");
+}
 const selection = { index: -1 };
 
 function appliquerTheme(theme) {
@@ -2543,6 +2622,8 @@ function elementsPalette() {
   items.push(
     { groupe: "Actions", titre: modeFocus ? "Quitter le mode focus" : "Mode focus", sous: "priorités du jour", cle: "F", faire: basculerFocus },
     { groupe: "Actions", titre: document.documentElement.dataset.theme === "clair" ? "Thème sombre" : "Thème clair", cle: "T", faire: basculerTheme },
+    { groupe: "Actions", titre: document.documentElement.classList.contains("prive") ? "Quitter le mode discret" : "Mode discret", sous: "masquer montants, mails, chiffres", cle: "D", faire: basculerDiscret },
+    ...MODES_ACCUEIL.map((m) => ({ groupe: "Actions", titre: "Accueil : mode " + m.nom.toLowerCase(), sous: m.aide || "selon l'heure", faire: () => { if (courant !== "nexus") aller("nexus"); choisirMode(m.id); } })),
     { groupe: "Actions", titre: "Vue semaine", sous: "agenda, échéances, budget, sport", cle: "S", faire: allerSemaine },
     { groupe: "Actions", titre: "Nouvelle tâche", sous: "avec une échéance", cle: "N", faire: nouvelleTache },
     { groupe: "Actions", titre: "Nouvel événement", sous: "dans l'agenda Google", faire: nouvelEvenement },
@@ -2773,6 +2854,8 @@ function preparerClavier() {
   $("ouvrir-palette").onclick = ouvrirPalette;
   $("bouton-focus").onclick = basculerFocus;
   $("bouton-theme").onclick = basculerTheme;
+  $("bouton-prive").onclick = basculerDiscret;
+  appliquerDiscret(lirePref("nexus-prive", "0") === "1");
   $("bouton-aide").onclick = ouvrirAide;
   $("bouton-sante").onclick = ouvrirSante;
   $("sante-fermer").onclick = fermerSante;
@@ -2805,6 +2888,7 @@ function preparerClavier() {
     else if (/^[1-9]$/.test(k) && MODULES[+k - 1]) aller(MODULES[+k - 1].id);
     else if (k === "f" || k === "F") basculerFocus();
     else if (k === "t" || k === "T") basculerTheme();
+    else if (k === "d" || k === "D") basculerDiscret();
     else if (k === "r" || k === "R") $("rafraichir").click();
     else if (k === "n" || k === "N") nouvelleTache();
     else if (k === "s" || k === "S") allerSemaine();
