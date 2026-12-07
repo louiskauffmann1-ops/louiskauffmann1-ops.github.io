@@ -649,7 +649,7 @@ kbd {
 }
 </style>
 <link rel="stylesheet" href="noir-tech.css?v=2">
-<link rel="stylesheet" href="console-noir.css?v=12">
+<link rel="stylesheet" href="console-noir.css?v=13">
 </head>
 <body>
 <div class="ambiance" aria-hidden="true"><div class="balayage"></div>
@@ -2291,6 +2291,38 @@ function histogramme(semaines, objectif) {
   });
   return g;
 }
+/* Groupes musculaires (Hevy) : séries de travail de la semaine par muscle, 1 pour le principal et 0,5 par
+   secondaire, face à la moyenne des 4 semaines d'avant. Pas de niveau ni de classement inventé. */
+const REGIONS_MUSCLES = [
+  ["Haut du corps", [["chest", "Pectoraux"], ["shoulders", "Épaules"], ["triceps", "Triceps"], ["biceps", "Biceps"], ["forearms", "Avant-bras"]]],
+  ["Dos", [["lats", "Dorsaux"], ["upper_back", "Haut du dos"], ["traps", "Trapèzes"], ["lower_back", "Lombaires"], ["neck", "Cou"]]],
+  ["Jambes", [["quadriceps", "Quadriceps"], ["hamstrings", "Ischio-jambiers"], ["glutes", "Fessiers"], ["calves", "Mollets"], ["abductors", "Abducteurs"], ["adductors", "Adducteurs"]]],
+  ["Tronc et autres", [["abdominals", "Abdominaux"], ["full_body", "Corps entier"], ["cardio", "Cardio"], ["other", "Autres"]]],
+];
+function carteMuscles(a, d) {
+  const m = a.muscles;
+  if (m === undefined) return carte("ares", "ares", "Groupes musculaires", el("div", { class: "nt-indispo" }, "Les groupes musculaires arrivent au prochain passage du tableau de bord."), piedCarte("Actualiser (R)", () => $("rafraichir").click(), "Hevy", "inconnu"));
+  if (m === null) return carte("ares", "ares", "Groupes musculaires", el("div", { class: "nt-indispo" }, el("span", { style: "color:var(--nt-erreur);font-family:var(--nt-mono)" }, "✕"), "Hevy n'a pas donné les exercices au dernier passage."), piedCarte("Réessayer (R)", () => $("rafraichir").click(), "Hevy", "panne"));
+  const connus = new Set([...Object.keys(m.semaine), ...Object.keys(m.moyenne)]);
+  const max = Math.max(1, ...[...connus].map((g) => Math.max(m.semaine[g] || 0, m.moyenne[g] || 0)));
+  const nb = (x) => String(x).replace(".", ",");
+  const regions = REGIONS_MUSCLES.map(([nom, gs]) => [nom, gs.filter(([g]) => connus.has(g))]).filter(([, gs]) => gs.length);
+  const autres = [...connus].filter((g) => !REGIONS_MUSCLES.some(([, gs]) => gs.some(([x]) => x === g)));
+  if (autres.length) regions.push(["Autres", autres.map((g) => [g, g])]);
+  return carte("ares", "ares", "Groupes musculaires",
+    el("p", { class: "ax-mu-note" }, "Séries de travail cette semaine (barre) et moyenne des " + m.semaines_moyenne + " semaines d'avant (trait). Muscle principal : 1 série, secondaire : 0,5."),
+    regions.length ? el("div", { class: "ax-muscles" }, regions.map(([nom, gs]) => el("div", { class: "ax-region" },
+      el("h3", null, nom),
+      el("ul", null, gs.map(([g, lib]) => {
+        const v = m.semaine[g] || 0, moy = m.moyenne[g] || 0;
+        return el("li", { class: "ax-mu" + (v === 0 ? " zero" : "") },
+          el("span", { class: "nom" }, lib),
+          el("span", { class: "barre", "aria-hidden": "true" }, el("i", { style: `width:${(v / max * 100).toFixed(1)}%` }), moy ? el("b", { style: `left:${(moy / max * 100).toFixed(1)}%` }) : null),
+          el("span", { class: "num" }, nb(v), el("small", null, " / moy. " + nb(moy))));
+      }))))) : el("div", { class: "nt-vide" }, "Aucune série ces 5 dernières semaines."),
+    m.series_sans_muscle ? el("p", { class: "ax-mu-note" }, m.series_sans_muscle + " série(s) d'exercices sans groupe musculaire connu cette semaine.") : null,
+    piedCarte("Actualiser (R)", () => $("rafraichir").click(), "Hevy, modèles d'exercices " + sync(d)));
+}
 function vueAres(d) {
   const a = d.ares;
   if (!a || a.erreur) return el("div", { class: "ax" }, carte("ares", "ares", "Entraînement",
@@ -2327,7 +2359,8 @@ function vueAres(d) {
       : el("div", { class: "nt-vide" }, "Aucune séance."));
   return el("div", { class: "ax" },
     el("div", { class: "ax-grille" }, semaine, tendance),
-    el("div", { class: "ax-grille", style: "margin-top:18px" }, records, seances));
+    el("div", { class: "ax-grille", style: "margin-top:18px" }, records, seances),
+    el("div", { style: "margin-top:18px" }, carteMuscles(a, d)));
 }
 
 /* ---------- JARVIS : la voix ----------

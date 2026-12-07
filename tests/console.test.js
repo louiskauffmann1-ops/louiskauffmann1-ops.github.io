@@ -415,3 +415,31 @@ test("frise de vie : fait et prévu, filtres, sans doublon", { skip: !playwright
     s.close();
   }
 });
+
+test("ARÈS : groupes musculaires, moyenne, sans muscle inventé", { skip: !playwright && "Playwright absent" }, async () => {
+  const s = await serveur();
+  const navigateur = await playwright.chromium.launch();
+  try {
+    const page = await navigateur.newPage({ viewport: { width: 1440, height: 900 } });
+    const erreurs = [];
+    page.on("pageerror", (e) => erreurs.push(e.message));
+    await page.clock.install({ time: new Date(MAINTENANT) });
+    const d = donnees();
+    d.ares = { objectif: 4, semaine: { seances: 1, volume: 5000, minutes: 60 }, semaines: [], records: [], dernieres: [],
+      muscles: { semaine: { chest: 6, triceps: 3 }, moyenne: { chest: 8, lats: 5 }, semaines_moyenne: 4, series_sans_muscle: 2 } };
+    await page.addInitScript((x) => { window.NEXUS_DEMO = x; sessionStorage.setItem("nexus-demarre", "1"); }, d);
+    await page.goto(`http://127.0.0.1:${s.address().port}/index.html`);
+    await page.waitForSelector("#appli:not([hidden])");
+    await page.keyboard.press("6");
+    await page.waitForSelector(".ax-muscles");
+    const t = await page.innerText(".ax-muscles");
+    assert.match(t, /Pectoraux\s*6\s*\/ moy\. 8/);
+    assert.match(t, /Dorsaux\s*0\s*\/ moy\. 5/);
+    assert.doesNotMatch(t, /Mollets|Biceps/, "seulement les muscles travaillés récemment");
+    assert.match(await page.innerText("#vue"), /2 série\(s\) d'exercices sans groupe musculaire connu/);
+    assert.deepEqual(erreurs, []);
+  } finally {
+    await navigateur.close();
+    s.close();
+  }
+});
