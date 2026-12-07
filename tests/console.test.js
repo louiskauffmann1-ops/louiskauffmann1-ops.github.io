@@ -447,3 +447,41 @@ test("ARÈS : groupes musculaires, moyenne, sans muscle inventé", { skip: !play
     s.close();
   }
 });
+
+test("ARÈS : régularité, fiche exercice, fréquence par muscle", { skip: !playwright && "Playwright absent" }, async () => {
+  const s = await serveur();
+  const navigateur = await playwright.chromium.launch();
+  try {
+    const page = await navigateur.newPage({ viewport: { width: 1440, height: 900 } });
+    const erreurs = [];
+    page.on("pageerror", (e) => erreurs.push(e.message));
+    await page.clock.install({ time: new Date(MAINTENANT) });
+    const d = donnees();
+    const h = (date, c, r) => ({ date, series: 3, reps: 15, volume: c * r * 3, charge_max: c, meilleure: { charge: c, reps: r }, un_rm: Math.round(c * (1 + r / 30) * 10) / 10 });
+    d.ares = { objectif: 2, semaine: { seances: 1, volume: 5000, minutes: 60 }, semaines: [], records: [], dernieres: [],
+      calendrier: { depuis: "2026-09-01", jours: [{ date: "2026-11-23", seances: 1, volume: 5000, minutes: 60 }, { date: "2026-11-25", seances: 1, volume: 4000, minutes: 50 }, { date: "2026-11-30", seances: 1, volume: 4000, minutes: 50 }, { date: "2026-12-02", seances: 1, volume: 4000, minutes: 50 }, { date: "2026-12-07", seances: 1, volume: 5000, minutes: 60 }] },
+      exercices: [{ exercice: "Squat fictif", historique: [h("2026-11-02", 100, 5), h("2026-11-09", 102, 5), h("2026-11-16", 104, 5)], charge_max_realisee: 104, un_rm_record: 121.3, derniere: "2026-11-16", frequence: { 30: 2, 60: 3, 90: 3 }, tendance_force: null, tendance_volume: null }],
+      muscles: { semaine: { chest: 6 }, moyenne: { chest: 8 }, semaines_moyenne: 4, series_sans_muscle: 0, derniere: { chest: "2026-12-05" }, seances_28j: { chest: 8 } } };
+    await page.addInitScript((x) => { window.NEXUS_DEMO = x; sessionStorage.setItem("nexus-demarre", "1"); }, d);
+    await page.goto(`http://127.0.0.1:${s.address().port}/index.html`);
+    await page.waitForSelector("#appli:not([hidden])");
+    await page.keyboard.press("6");
+    await page.waitForSelector("#ax-regularite .ax-heat");
+    assert.equal(await page.locator("#ax-regularite .ax-jour.fait").count(), 5);
+    assert.ok(await page.locator("#ax-regularite .ax-jour.indispo").count() > 100, "avant le 1er septembre : non lu, pas repos");
+    const reg = await page.innerText("#ax-regularite");
+    assert.match(reg, /2\s*semaines d'affilée/);
+    assert.match(reg, /Historique lu depuis/);
+    const exo = await page.innerText("#ax-exercices");
+    assert.match(exo, /104 kg/);
+    assert.match(exo, /121,3 kg/);
+    assert.match(exo, /historique trop court/);
+    assert.match(await page.innerText(".ax-muscles"), /dernière fois il y a 2 j · 8 séances sur 28 j/);
+    await page.selectOption(".ax-split select", "ppl");
+    assert.equal(await page.evaluate(() => localStorage.getItem("nexus-split")), "ppl");
+    assert.deepEqual(erreurs, []);
+  } finally {
+    await navigateur.close();
+    s.close();
+  }
+});

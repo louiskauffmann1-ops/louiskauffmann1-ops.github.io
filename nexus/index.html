@@ -649,7 +649,7 @@ kbd {
 }
 </style>
 <link rel="stylesheet" href="noir-tech.css?v=2">
-<link rel="stylesheet" href="console-noir.css?v=14">
+<link rel="stylesheet" href="console-noir.css?v=15">
 </head>
 <body>
 <div class="ambiance" aria-hidden="true"><div class="balayage"></div>
@@ -2338,6 +2338,17 @@ function silhouette(m, noms) {
     el("figcaption", null, titre));
   return el("div", { class: "ax-silhouette" }, vue("face", "face"), vue("dos", "dos"));
 }
+/* Organisation (split) : choisie par Louis, jamais imposée ; on montre la fréquence réelle par muscle. */
+const SPLITS = [["ppl", "Push / Pull / Legs"], ["ul", "Upper / Lower"], ["full", "Full body"], ["perso", "Personnalisé"]];
+function splitEtFrequence(m) {
+  const split = lirePref("nexus-split", "");
+  const freq = Object.entries(m.seances_28j).map(([g, n]) => [g, n / 4]).sort((x, y) => y[1] - x[1]);
+  const noms = Object.fromEntries(REGIONS_MUSCLES.flatMap(([, gs]) => gs));
+  return el("div", { class: "ax-split" },
+    el("label", { class: "ax-choix" }, "Mon organisation ", el("select", { onchange: (e) => { garderPref("nexus-split", e.target.value); rendre(); } },
+      el("option", { value: "", selected: !split }, "Non précisée"), SPLITS.map(([v, n]) => el("option", { value: v, selected: v === split }, n)))),
+    el("span", { class: "ax-mu-note", style: "margin:0" }, "Fréquence réelle sur 4 semaines : " + (freq.length ? freq.slice(0, 6).map(([g, f]) => (noms[g] || g) + " " + nbFr(f.toFixed(1).replace(/\.0$/, "")) + "×/sem.").join(", ") : "aucune donnée")));
+}
 function carteMuscles(a, d) {
   const m = a.muscles;
   if (m === undefined) return carte("ares", "ares", "Groupes musculaires", el("div", { class: "nt-indispo" }, "Les groupes musculaires arrivent au prochain passage du tableau de bord."), piedCarte("Actualiser (R)", () => $("rafraichir").click(), "Hevy", "inconnu"));
@@ -2349,7 +2360,8 @@ function carteMuscles(a, d) {
   const autres = [...connus].filter((g) => !REGIONS_MUSCLES.some(([, gs]) => gs.some(([x]) => x === g)));
   if (autres.length) regions.push(["Autres", autres.map((g) => [g, g])]);
   return carte("ares", "ares", "Groupes musculaires",
-    el("p", { class: "ax-mu-note" }, "Séries de travail cette semaine (barre) et moyenne des " + m.semaines_moyenne + " semaines d'avant (trait). Muscle principal : 1 série, secondaire : 0,5."),
+    el("p", { class: "ax-mu-note" }, "Séries de travail cette semaine (barre) et moyenne des " + m.semaines_moyenne + " semaines d'avant (trait). Muscle principal : 1 série, secondaire : 0,5." + (m.derniere ? " « Dernière fois » est le temps écoulé, pas une mesure de récupération." : "")),
+    m.seances_28j ? splitEtFrequence(m) : null,
     regions.length ? el("div", { class: "ax-mu-corps" }, silhouette(m, Object.fromEntries(REGIONS_MUSCLES.flatMap(([, gs]) => gs))), el("div", { class: "ax-muscles" }, regions.map(([nom, gs]) => el("div", { class: "ax-region" },
       el("h3", null, nom),
       el("ul", null, gs.map(([g, lib]) => {
@@ -2357,7 +2369,8 @@ function carteMuscles(a, d) {
         return el("li", { class: "ax-mu" + (v === 0 ? " zero" : "") },
           el("span", { class: "nom" }, lib),
           el("span", { class: "barre", "aria-hidden": "true" }, el("i", { style: `width:${(v / max * 100).toFixed(1)}%` }), moy ? el("b", { style: `left:${(moy / max * 100).toFixed(1)}%` }) : null),
-          el("span", { class: "num" }, nb(v), el("small", null, " / moy. " + nb(moy))));
+          el("span", { class: "num" }, nb(v), el("small", null, " / moy. " + nb(moy))),
+          m.derniere ? el("span", { class: "ax-mu-freq" }, m.derniere[g] ? "dernière fois " + quandJour(m.derniere[g]) + " · " + (m.seances_28j[g] || 0) + " séance" + ((m.seances_28j[g] || 0) > 1 ? "s" : "") + " sur 28 j" : "pas sollicité dans l'historique lu") : null);
       })))))) : el("div", { class: "nt-vide" }, "Aucune série ces 5 dernières semaines."),
     m.series_sans_muscle ? el("p", { class: "ax-mu-note" }, m.series_sans_muscle + " série(s) d'exercices sans groupe musculaire connu cette semaine.") : null,
     piedCarte("Actualiser (R)", () => $("rafraichir").click(), "Hevy, modèles d'exercices " + sync(d)));
@@ -2399,8 +2412,108 @@ function vueAres(d) {
   return el("div", { class: "ax" },
     el("div", { class: "ax-grille" }, semaine, tendance),
     el("div", { class: "ax-grille", style: "margin-top:18px" }, records, seances),
-    el("div", { style: "margin-top:18px" }, carteMuscles(a, d)));
+    el("div", { style: "margin-top:18px" }, carteMuscles(a, d)),
+    a.calendrier ? el("div", { style: "margin-top:18px", id: "ax-regularite" }, carteRegularite(a, d)) : null,
+    a.exercices ? el("div", { style: "margin-top:18px", id: "ax-exercices" }, carteExercices(a, d)) : null);
 }
+/* Régularité (heatmap) : un carré par jour. Plein = entraînement, vide = pas de séance notée dans Hevy,
+   pointillés = avant la période lue (donnée indisponible, pas un jour de repos). */
+let vueRegularite = "annee";
+function carteRegularite(a, d) {
+  const c = a.calendrier, parJour = new Map(c.jours.map((j) => [j.date, j]));
+  const auj = new Date(jourParis(new Date()) + "T12:00:00");
+  const lundiDe = (x) => { const l = new Date(x); l.setDate(l.getDate() - ((l.getDay() + 6) % 7)); return l; };
+  const debut = new Date(auj); debut.setDate(debut.getDate() - (vueRegularite === "annee" ? 364 : 34));
+  debut.setTime(lundiDe(debut).getTime());
+  const maxVol = Math.max(1, ...c.jours.map((j) => j.volume));
+  const cell = 12, pas = 15, semaines = [];
+  for (let x = new Date(debut); x <= auj; x.setDate(x.getDate() + 1)) {
+    const iso = jourParis(x), k = Math.floor((x - debut) / (7 * 864e5)), jd = (x.getDay() + 6) % 7;
+    (semaines[k] ||= []).push({ iso, jd });
+  }
+  const g = s("svg", { viewBox: `0 0 ${semaines.length * pas + 30} ${7 * pas + 18}`, class: "ax-heat", role: "img", "aria-label": "Calendrier des entraînements" });
+  ["L", "", "M", "", "V", "", "D"].forEach((t, i) => t && g.append(s("text", { x: 0, y: 18 + i * pas + 9, class: "ax-heat-l" }, t)));
+  let moisPrec = -1;
+  semaines.forEach((sem, k) => sem.forEach(({ iso, jd }) => {
+    const j = parJour.get(iso), x = 22 + k * pas, y = 18 + jd * pas;
+    const m = +iso.slice(5, 7);
+    if (jd === 0 && m !== moisPrec) { moisPrec = m; g.append(s("text", { x, y: 10, class: "ax-heat-l" }, fmtMoisCourt(iso))); }
+    const indispo = c.depuis && iso < c.depuis;
+    const r = s("rect", { x, y, width: cell, height: cell, rx: 2.5, class: "ax-jour" + (j ? " fait" : indispo ? " indispo" : ""),
+      style: j ? `fill-opacity:${(0.35 + 0.65 * j.volume / maxVol).toFixed(2)}` : "" });
+    r.append(s("title", null, fmtJourLong.format(new Date(iso + "T12:00:00")) + " : " + (j ? j.seances + " séance" + (j.seances > 1 ? "s" : "") + ", " + j.minutes + " min, " + kg(j.volume) + " kg" : indispo ? "donnée non lue" : "pas de séance")));
+    g.append(r);
+  }));
+  const borne = jourParis(debut), dans = c.jours.filter((j) => j.date >= borne);
+  const nbSem = Math.ceil((auj - debut) / (7 * 864e5));
+  const parSem = new Map();
+  for (const j of c.jours) { const kk = jourParis(lundiDe(new Date(j.date + "T12:00:00"))); parSem.set(kk, (parSem.get(kk) || 0) + j.seances); }
+  const auBut = [...parSem.entries()].filter(([l, n]) => l >= borne && n >= a.objectif).length;
+  // Semaines d'affilée à l'objectif, en remontant ; la semaine en cours ne casse pas la série tant qu'elle n'est pas finie.
+  let serie = 0;
+  for (let l = lundiDe(auj), k = 0; k < 60; k++, l.setDate(l.getDate() - 7)) {
+    const n = parSem.get(jourParis(l)) || 0;
+    if (n >= a.objectif) serie++; else if (k > 0) break;
+  }
+  const changer = (v) => { vueRegularite = v; $("ax-regularite").replaceChildren(carteRegularite(a, d)); };
+  return carte("ares", "chronos", "Régularité",
+    el("div", { class: "fr-filtres" }, segment([["annee", "12 mois"], ["mois", "5 semaines"]], vueRegularite, changer, "Période"),
+      el("span", { class: "fr-legende" }, el("span", null, el("i", { class: "ax-l fait" }), "séance"), el("span", null, el("i", { class: "ax-l" }), "pas de séance"), c.depuis ? el("span", null, el("i", { class: "ax-l indispo" }), "non lu") : null)),
+    el("div", { class: "ax-heat-cadre" }, g),
+    el("div", { class: "ax-stats" },
+      el("div", null, el("b", null, String(dans.length)), el("span", null, "jours d'entraînement")),
+      el("div", null, el("b", null, String(dans.reduce((t, j) => t + j.seances, 0))), el("span", null, "séances")),
+      el("div", null, el("b", null, auBut + " / " + nbSem), el("span", null, "semaines à l'objectif (" + a.objectif + ")")),
+      el("div", null, el("b", null, String(serie)), el("span", null, "semaines d'affilée à l'objectif"))),
+    c.depuis ? el("p", { class: "ax-mu-note" }, "Historique lu depuis le " + fmtJourLong.format(new Date(c.depuis + "T12:00:00")) + ". Avant, les cases en pointillés ne veulent pas dire repos : la donnée n'a pas été lue.") : null,
+    piedCarte("Actualiser (R)", () => $("rafraichir").click(), "Hevy " + sync(d)));
+}
+const fmtMoisCourt = (iso) => new Intl.DateTimeFormat("fr-FR", { month: "short" }).format(new Date(iso + "T12:00:00")).replace(".", "");
+/* Fiche exercice : charges réellement soulevées et 1RM estimé (Epley : charge × (1 + reps / 30)), séparés. */
+let exerciceChoisi = null, periodeExo = "90";
+function carteExercices(a, d) {
+  const fs = a.exercices;
+  if (!fs.length) return carte("ares", "taches", "Exercices", el("div", { class: "nt-vide" }, "Aucun exercice avec charge pour l'instant."));
+  const f = fs.find((x) => x.exercice === exerciceChoisi) || fs[0];
+  const changer = (k, v) => { if (k === "exo") exerciceChoisi = v; else periodeExo = v; $("ax-exercices").replaceChildren(carteExercices(a, d)); };
+  const limite = periodeExo === "tout" ? "" : jourParis(new Date(Date.now() - +periodeExo * 864e5));
+  const pts = f.historique.filter((p) => p.date >= limite);
+  const W = 640, H = 190, pg = 40, pd = 12, ph = 14, pb = 26;
+  const vals = pts.flatMap((p) => [p.un_rm, p.charge_max]);
+  const lo = Math.floor(Math.min(...vals) * 0.95), hi = Math.ceil(Math.max(...vals) * 1.03);
+  const t0 = pts.length ? +new Date(pts[0].date) : 0, t1 = pts.length ? +new Date(pts[pts.length - 1].date) : 1;
+  const X = (p) => pg + (t1 === t0 ? (W - pg - pd) / 2 : (+new Date(p.date) - t0) / (t1 - t0) * (W - pg - pd));
+  const Y = (v) => ph + (hi === lo ? (H - ph - pb) / 2 : (1 - (v - lo) / (hi - lo)) * (H - ph - pb));
+  const g = s("svg", { viewBox: `0 0 ${W} ${H}`, class: "ax-exo-graphe", role: "img", "aria-label": "Évolution de " + f.exercice });
+  if (pts.length) {
+    [lo, (lo + hi) / 2, hi].forEach((v) => { g.append(s("line", { x1: pg, x2: W - pd, y1: Y(v), y2: Y(v), class: "ax-grille-l" })); g.append(s("text", { x: pg - 6, y: Y(v) + 4, "text-anchor": "end", class: "ax-heat-l" }, Math.round(v) + "")); });
+    const ligne = (cle, cls) => s("polyline", { points: pts.map((p) => X(p).toFixed(1) + "," + Y(p[cle]).toFixed(1)).join(" "), class: cls });
+    g.append(ligne("un_rm", "ax-l-estime"), ligne("charge_max", "ax-l-reel"));
+    pts.forEach((p) => { const c = s("circle", { cx: X(p), cy: Y(p.charge_max), r: 3, class: "ax-pt-reel" }); c.append(s("title", null, p.date + " : " + p.charge_max + " kg max, meilleure série " + p.meilleure.charge + " × " + p.meilleure.reps + ", 1RM estimé " + nbFr(p.un_rm) + " kg")); g.append(c); });
+    g.append(s("text", { x: pg, y: H - 6, class: "ax-heat-l" }, fmtJour.format(new Date(pts[0].date + "T12:00:00"))), s("text", { x: W - pd, y: H - 6, "text-anchor": "end", class: "ax-heat-l" }, fmtJour.format(new Date(pts[pts.length - 1].date + "T12:00:00"))));
+  }
+  const tend = { hausse: ["en hausse", "positif"], baisse: ["en baisse", "negatif"], stable: ["stable", ""] };
+  const dern = f.historique[f.historique.length - 1];
+  return carte("ares", "taches", "Exercices",
+    el("div", { class: "fr-filtres" },
+      el("label", { class: "ax-choix" }, "Exercice ", el("select", { onchange: (e) => changer("exo", e.target.value) }, fs.map((x) => el("option", { value: x.exercice, selected: x === f }, x.exercice + " (" + x.historique.length + ")")))),
+      segment([["30", "30 j"], ["60", "60 j"], ["90", "90 j"], ["tout", "Tout"]], periodeExo, (v) => changer("p", v), "Période")),
+    el("div", { class: "ax-exo" },
+      el("div", null, pts.length ? g : el("div", { class: "nt-vide" }, "Pas de séance sur cette période."),
+        el("div", { class: "legende-bilan" }, el("span", null, el("i", { style: "background:var(--nt-ares)" }), "Charge max réellement soulevée"), el("span", null, el("i", { class: "trait" }), "1RM estimé (Epley)"))),
+      el("ul", { class: "ax-exo-chiffres" },
+        el("li", null, el("span", null, "Charge max réalisée"), el("b", null, nbFr(f.charge_max_realisee) + " kg")),
+        el("li", null, el("span", null, "1RM estimé record"), el("b", null, nbFr(f.un_rm_record) + " kg")),
+        el("li", null, el("span", null, "Dernière fois"), el("b", null, quandJour(f.derniere))),
+        el("li", null, el("span", null, "Dernière séance"), el("b", null, dern.series + " séries · " + dern.reps + " reps · " + kg(dern.volume) + " kg")),
+        el("li", null, el("span", null, "Séances 30 / 60 / 90 j"), el("b", null, f.frequence["30"] + " / " + f.frequence["60"] + " / " + f.frequence["90"])),
+        el("li", null, el("span", null, "Force (1RM estimé)"), f.tendance_force ? el("b", { class: tend[f.tendance_force][1] }, tend[f.tendance_force][0]) : el("b", { class: "nd" }, "historique trop court")),
+        el("li", null, el("span", null, "Volume par séance"), f.tendance_volume ? el("b", { class: tend[f.tendance_volume][1] }, tend[f.tendance_volume][0]) : el("b", { class: "nd" }, "historique trop court")))),
+    el("p", { class: "ax-mu-note" }, "Tendance : moyenne des 3 dernières séances face aux 3 précédentes, ±2 % = stable (6 séances minimum). 1RM estimé = charge × (1 + répétitions / 30). Aucun programme n'est proposé."),
+    piedCarte("Actualiser (R)", () => $("rafraichir").click(), "Hevy " + sync(d)));
+}
+const nbFr = (x) => String(x).replace(".", ",");
+function quandJour(iso) { const n = -joursEntre(iso); return n === 0 ? "aujourd'hui" : n === 1 ? "hier" : "il y a " + n + " j"; }
 
 /* ---------- JARVIS : la voix ----------
    Écoute : reconnaissance vocale du navigateur. Réflexion : Claude, appelé directement depuis la page
