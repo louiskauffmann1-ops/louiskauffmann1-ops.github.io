@@ -649,7 +649,7 @@ kbd {
 }
 </style>
 <link rel="stylesheet" href="noir-tech.css?v=2">
-<link rel="stylesheet" href="console-noir.css?v=16">
+<link rel="stylesheet" href="console-noir.css?v=17">
 </head>
 <body>
 <div class="ambiance" aria-hidden="true"><div class="balayage"></div>
@@ -1222,7 +1222,8 @@ function vueNexus(d) {
   if (mode === "soir") return el("div", { class: "nx-mode-soir" }, invitation, tete, choixMode, attention,
     el("div", { class: "nx-grille" }, carteBilanJour(d), carteDemain(d), taches, carteEntrainement(d), carteBudget(d), carteSysteme(sante)));
   return el("div", null, invitation, tete, choixMode, attention,
-    el("div", { class: "nx-grille" }, agenda, el("div", { class: "nx-colonne" }, taches, mails), carteBudget(d), carteSysteme(sante), carteActualites(d), carteEntrainement(d)));
+    el("div", { class: "nx-grille" }, agenda, el("div", { class: "nx-colonne" }, taches, mails), carteBudget(d), carteSysteme(sante), carteActualites(d), carteEntrainement(d),
+      reboursEpingles().length ? carteRebours(true) : null));
 }
 /* Modes de l'accueil : même données, ordre et cartes adaptés au moment de la journée. Auto suit l'heure de Paris. */
 const MODES_ACCUEIL = [
@@ -2099,7 +2100,116 @@ function vueChronos(d) {
       el("div", { class: "s7" }, panneauPlanifier(d)),
       el("div", { class: "s5", id: "nouvel-evenement" }, panneau("Nouvel événement", el("span", { class: "meta" }, "AGENDA GOOGLE"), "", formEvenement({}))),
       el("div", { class: "s12", id: "semaine" }, vueSemaine(d)),
+      el("div", { class: "s7", id: "focus-sessions" }, carteFocus(d)),
+      el("div", { class: "s5", id: "comptes-rebours" }, carteRebours()),
       el("div", { class: "s12", id: "frise" }, carteFrise(d))));
+}
+/* Sessions focus (spec 6.13) : chronomètre avec pause, reprise, fin et annulation, liées à une tâche si on veut.
+   Le temps enregistré exclut les pauses ; une session n'est jamais comptée comme « productive ». Gardé sur cet appareil. */
+const lireJson = (k, d) => { try { return JSON.parse(localStorage.getItem(k) || "null") ?? d; } catch { return d; } };
+const garderJson = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} };
+const sessionFocus = () => lireJson("nexus-session-focus", null);
+function tempsEffectif(sf, maintenant = Date.now()) {
+  const pauses = sf.pauses.reduce((t, p) => t + ((p.fin || maintenant) - p.debut), 0);
+  return Math.max(0, maintenant - sf.debut - pauses);
+}
+function finirSession(issue) {
+  const sf = sessionFocus(); if (!sf) return;
+  const maintenant = Date.now();
+  if (sf.pauses.length && !sf.pauses[sf.pauses.length - 1].fin) sf.pauses[sf.pauses.length - 1].fin = maintenant;
+  if (issue !== "annulee") {
+    const h = lireJson("nexus-focus-historique", []);
+    h.unshift({ debut: sf.debut, fin: maintenant, prevue: sf.duree, effective: Math.round(tempsEffectif(sf, maintenant) / 60000), tache: sf.tache || "", issue });
+    garderJson("nexus-focus-historique", h.slice(0, 100));
+  }
+  localStorage.removeItem("nexus-session-focus");
+  avis(issue === "annulee" ? "Session annulée, rien n'est enregistré." : "Session enregistrée : " + Math.round(tempsEffectif(sf, maintenant) / 60000) + " min.");
+  majFocus();
+}
+function demarrerSession(duree, tache) {
+  garderJson("nexus-session-focus", { debut: Date.now(), duree, tache, pauses: [] });
+  majFocus();
+}
+function basculerPause() {
+  const sf = sessionFocus(); if (!sf) return;
+  const der = sf.pauses[sf.pauses.length - 1];
+  if (der && !der.fin) der.fin = Date.now(); else sf.pauses.push({ debut: Date.now(), fin: null });
+  garderJson("nexus-session-focus", sf); majFocus();
+}
+function majFocus() { suivreFocus(); const z = $("focus-sessions"); if (z && donnees) z.replaceChildren(carteFocus(donnees)); majPastilleFocus(); }
+function majPastilleFocus() {
+  const sf = sessionFocus(), z = document.querySelector("#focus-sessions .cf-temps");
+  if (!sf) return;
+  const reste = sf.duree * 60000 - tempsEffectif(sf);
+  if (reste <= 0) { finirSession("terminee"); if (notifsActives && notifsActives() && navigator.serviceWorker) navigator.serviceWorker.ready.then((r) => r.showNotification("Session focus terminée", { body: sf.tache || "Pause méritée.", icon: "icone-192.png" })).catch(() => {}); return; }
+  if (z) { const m = Math.floor(reste / 60000), s2 = Math.floor(reste / 1000) % 60; z.textContent = String(m).padStart(2, "0") + ":" + String(s2).padStart(2, "0"); }
+}
+// Le chronomètre ne tourne que pendant une session (pas de minuterie permanente).
+let minuterieFocus = null;
+function suivreFocus() {
+  if (sessionFocus() && !minuterieFocus) minuterieFocus = setInterval(majPastilleFocus, 1000);
+  if (!sessionFocus() && minuterieFocus) { clearInterval(minuterieFocus); minuterieFocus = null; }
+}
+setTimeout(suivreFocus, 0);
+function carteFocus(d) {
+  const sf = sessionFocus(), h = lireJson("nexus-focus-historique", []);
+  const lundi = new Date(); lundi.setHours(0, 0, 0, 0); lundi.setDate(lundi.getDate() - ((lundi.getDay() + 6) % 7));
+  const semaine = h.filter((x) => x.debut >= +lundi).reduce((t, x) => t + x.effective, 0);
+  let corps;
+  if (sf) {
+    const enPause = sf.pauses.length && !sf.pauses[sf.pauses.length - 1].fin;
+    corps = el("div", { class: "cf-encours" + (enPause ? " pause" : "") },
+      el("div", { class: "cf-temps", "aria-live": "off" }, "--:--"),
+      el("div", { class: "cf-sous" }, (enPause ? "En pause · " : "") + sf.duree + " min prévues" + (sf.tache ? " · " + sf.tache : "")),
+      el("div", { class: "cf-actions" },
+        el("button", { class: "nt-btn", type: "button", onclick: basculerPause }, enPause ? "Reprendre" : "Pause"),
+        el("button", { class: "nt-btn", type: "button", onclick: () => finirSession("arretee") }, "Terminer"),
+        el("button", { class: "nt-lien", type: "button", onclick: () => finirSession("annulee") }, "Annuler")));
+  } else {
+    const duree = el("select", { "aria-label": "Durée" }, [25, 50, 90].map((m) => el("option", { value: m }, m + " min")), el("option", { value: "autre" }, "Autre…"));
+    const autre = el("input", { type: "number", min: 5, max: 240, value: 45, hidden: true, "aria-label": "Durée en minutes", class: "cf-autre" });
+    duree.onchange = () => { autre.hidden = duree.value !== "autre"; };
+    const tache = el("select", { "aria-label": "Tâche liée" }, el("option", { value: "" }, "Sans tâche"), d.hermes.taches.map((t) => el("option", { value: t.titre }, t.titre.slice(0, 60))));
+    corps = el("form", { class: "cf-form", onsubmit: (e) => { e.preventDefault(); const m = duree.value === "autre" ? Math.max(5, Math.min(240, +autre.value || 45)) : +duree.value; demarrerSession(m, tache.value); } },
+      duree, autre, tache, el("button", { class: "nt-btn", type: "submit" }, "Démarrer"));
+  }
+  const issues = { terminee: "terminée", arretee: "arrêtée avant la fin" };
+  const r = carte("chronos", "chronos", "Sessions focus", corps,
+    el("div", { class: "nx-ligne" }, el("span", null, "Temps enregistré cette semaine"), el("span", { class: "num" }, Math.floor(semaine / 60) + " h " + String(semaine % 60).padStart(2, "0"))),
+    h.length ? el("ul", { class: "nt-liste cf-histo" }, h.slice(0, 5).map((x) => el("li", null, el("div", { class: "principal" },
+      el("span", { class: "titre" }, x.effective + " min" + (x.tache ? " · " + x.tache : "")),
+      el("span", { class: "sous" }, new Intl.DateTimeFormat("fr-FR", { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: FUSEAU }).format(new Date(x.debut)) + " · " + x.prevue + " min prévues, " + issues[x.issue])))))
+      : el("div", { class: "nt-vide" }, "Aucune session pour l'instant."),
+    el("p", { class: "ax-mu-note", style: "margin:8px 0 0" }, "Temps enregistré = durée moins les pauses. Une session lancée n'est pas comptée comme du travail productif. Gardé sur cet appareil."));
+  if (sf) requestAnimationFrame(majPastilleFocus);
+  return r;
+}
+/* Comptes à rebours (spec 6.17) : échéances, voyages, jalons ; épinglables sur l'accueil. Gardés sur cet appareil. */
+const TYPES_REBOURS = [["projet", "Projet"], ["evenement", "Événement"], ["vacances", "Vacances"], ["jalon", "Jalon"], ["objectif", "Objectif"], ["finance", "Finance"]];
+const lireRebours = () => lireJson("nexus-rebours", []);
+const reboursEpingles = () => lireRebours().filter((x) => x.accueil && x.date >= jourParis(new Date()));
+function carteRebours(accueil = false) {
+  const tous = lireRebours().sort((a, b) => a.date.localeCompare(b.date));
+  const liste = accueil ? reboursEpingles() : tous;
+  const changer = (f) => { const l = lireRebours(); f(l); garderJson("nexus-rebours", l); if (courant === "nexus") rendre(); else { const z = $("comptes-rebours"); if (z) z.replaceChildren(carteRebours()); } };
+  const titre = el("input", { type: "text", placeholder: "Titre (ex. Vacances au Japon)", maxlength: 80, required: true, "aria-label": "Titre" });
+  const date = el("input", { type: "date", required: true, "aria-label": "Date" });
+  const type = el("select", { "aria-label": "Type" }, TYPES_REBOURS.map(([v, n]) => el("option", { value: v }, n)));
+  const form = accueil ? null : el("form", { class: "cr-form", onsubmit: (e) => { e.preventDefault(); if (!titre.value.trim() || !date.value) return;
+    changer((l) => l.push({ id: "r" + Date.now().toString(36), titre: titre.value.trim(), date: date.value, type: type.value, accueil: true })); } },
+    titre, date, type, el("button", { class: "nt-btn", type: "submit" }, "Ajouter"));
+  const nom = Object.fromEntries(TYPES_REBOURS);
+  return carte("chronos", "chronos", "Comptes à rebours", form,
+    liste.length ? el("ul", { class: "cr-liste" }, liste.map((x) => {
+      const j = joursEntre(x.date);
+      return el("li", { class: j < 0 ? "passe" : "" },
+        el("span", { class: "cr-j" }, j < 0 ? "passé" : j === 0 ? "J" : "J-" + j),
+        el("span", { class: "cr-t" }, el("b", null, x.titre), el("small", null, nom[x.type] + " · " + fmtJourLong.format(new Date(x.date + "T12:00:00")))),
+        accueil ? null : el("span", { class: "cr-actions" },
+          el("button", { type: "button", class: "nt-lien", "aria-pressed": String(!!x.accueil), title: "Afficher sur l'accueil", onclick: () => changer((l) => { const y = l.find((z) => z.id === x.id); y.accueil = !y.accueil; }) }, x.accueil ? "Sur l'accueil" : "Épingler"),
+          el("button", { type: "button", class: "nt-lien", "aria-label": "Supprimer " + x.titre, onclick: () => changer((l) => l.splice(l.findIndex((z) => z.id === x.id), 1)) }, "✕")));
+    })) : el("div", { class: "nt-vide" }, accueil ? "" : "Aucun compte à rebours.", el("span", { class: "sous" }, accueil ? "" : "Ajoute une échéance, un voyage ou un jalon.")),
+    accueil ? piedCarte("Gérer", () => { aller("chronos"); setTimeout(() => $("comptes-rebours")?.scrollIntoView({ block: "center" }), 60); }, "Sur cet appareil", "inconnu") : null);
 }
 /* Frise de vie : ce qui a eu lieu et ce qui est prévu, tous modules confondus, jour par jour.
    Seulement des faits connus : tâches bouclées, séances Hevy, rendez-vous, échéances, point budget.
