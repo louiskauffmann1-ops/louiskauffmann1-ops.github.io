@@ -456,3 +456,20 @@ button.pl-cat:hover { border-color: var(--pl-vert); }
   .pl-imports li > .pl-puce { grid-column: 2; justify-self: start; }
   .pl-suggestion { bottom: calc(150px + env(safe-area-inset-bottom, 0px)); }
 }
+
+/* Récurrents et abonnements */
+.pl-recs { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.pl-rec { padding: 12px 14px; border: 1px solid var(--pl-ligne, var(--nt-bord)); border-radius: 12px; display: grid; gap: 6px; }
+.pl-rec.resiliee { opacity: .6; }
+.pl-rec-tete { display: flex; justify-content: space-between; gap: 12px; align-items: baseline; }
+.pl-rec-tete small { color: var(--pl-doux, var(--nt-texte-3)); font-weight: 400; }
+.pl-rec-infos { display: flex; flex-wrap: wrap; gap: 6px 8px; align-items: center; font-size: 12.5px; }
+.pl-rec-pourquoi { margin: 0; font-size: 12px; }
+.pl-rec-actions { display: flex; flex-wrap: wrap; gap: 4px 14px; }
+.pl-rec-actions .pl-lien { min-height: 32px; }
+.pl-ech { list-style: none; margin: 0; padding: 0; display: grid; }
+.pl-ech li { display: grid; grid-template-columns: 54px minmax(0, 1fr) auto; gap: 12px; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--pl-ligne, var(--nt-bord-doux)); font-size: 13.5px; }
+.pl-ech-date { font-family: var(--nt-mono, monospace); color: var(--pl-doux, var(--nt-texte-3)); }
+.pl-ech small { color: var(--pl-doux, var(--nt-texte-3)); }
+@media (max-width: 760px) { .pl-rec-actions .pl-lien { min-height: 44px; } }
+html.prive .pl-rec-tete .pl-montant, html.prive .pl-ech b, html.prive .pl-rec-infos > span.pl-doux { filter: blur(7px); }

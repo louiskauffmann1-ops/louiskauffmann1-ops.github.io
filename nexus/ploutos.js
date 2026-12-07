@@ -34,6 +34,7 @@ const I = {
   epargne: '<path d="M12 21c-4.4 0-8-3.1-8-7 0-3.1 2.3-5.7 5.5-6.6"/><path d="M12 21c4.4 0 8-3.1 8-7s-3.6-7-8-7"/><path d="M12 3v4M10 5h4"/>',
   comptes: '<rect x="2.5" y="5" width="19" height="14" rx="3"/><path d="M2.5 10h19M6.5 15h4"/>',
   reglages: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>',
+  recurrents: '<path d="M17 2l4 4-4 4"/><path d="M3 11V9a3 3 0 0 1 3-3h15"/><path d="M7 22l-4-4 4-4"/><path d="M21 13v2a3 3 0 0 1-3 3H3"/>',
   alerte: '<path d="M12 3 2 20h20z"/><path d="M12 10v4M12 17h.01"/>', fleche: '<path d="m9 6 6 6-6 6"/>',
 };
 /* Statuts en toutes lettres (contrat C17, C21) : jamais une coche seule. */
@@ -117,8 +118,8 @@ async function faire(action, { redessiner = true } = {}) {
 /* ---------------------------------------------------------------- Structure */
 // Fintech Premium : barre latérale sur ordinateur, pastilles en haut sur téléphone (la barre NEXUS occupe le bas).
 // Budgets arrivera avec P3 ; Importer et Paramètres sont des boutons à part.
-const ONGLETS = [["apercu", "Vue globale", "apercu"], ["operations", "Opérations", "operations"], ["epargne", "Épargne", "epargne"], ["comptes", "Comptes", "comptes"]];
-const TITRES = { apercu: "Vue globale", operations: "Opérations", epargne: "Épargne", comptes: "Comptes", importer: "Importer des relevés", reglages: "Paramètres" };
+const ONGLETS = [["apercu", "Vue globale", "apercu"], ["operations", "Opérations", "operations"], ["recurrents", "Récurrents", "recurrents"], ["epargne", "Épargne", "epargne"], ["comptes", "Comptes", "comptes"]];
+const TITRES = { apercu: "Vue globale", operations: "Opérations", recurrents: "Récurrents et abonnements", epargne: "Épargne", comptes: "Comptes", importer: "Importer des relevés", reglages: "Paramètres" };
 const MOIS_NOMS = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre"];
 function vue() {
   if (!P.racine) {
@@ -158,7 +159,7 @@ function dessiner() {
     case "cle": corps = vueCle(); break;
     case "ancienne-cle": corps = vueAncienneCle(); break;
     case "erreur": corps = carte("Coffre indisponible", null, el("p", null, P.erreur || "Erreur inconnue."), el("button", { class: "pl-btn", type: "button", onclick: () => location.reload() }, "Recharger")); break;
-    default: corps = ({ apercu: vueApercu, operations: vueOperations, epargne: vueEpargne, comptes: vueComptes, importer: vueImporter, reglages: vueReglages }[P.onglet] || vueApercu)();
+    default: corps = ({ apercu: vueApercu, operations: vueOperations, recurrents: vueRecurrents, epargne: vueEpargne, comptes: vueComptes, importer: vueImporter, reglages: vueReglages }[P.onglet] || vueApercu)();
   }
   const recherche = pret ? el("label", { class: "pl-cherche-haut" }, ICONE(I.recherche),
     el("input", { type: "search", placeholder: "Rechercher une opération", "aria-label": "Rechercher une opération", value: P.onglet === "operations" ? P.filtres.q : "",
@@ -948,6 +949,50 @@ function vueEpargne() {
     el("p", { class: "pl-doux pl-note" }, "Objectifs d'épargne : prévus avec les budgets (étape suivante)."));
 }
 
+/* ---------------------------------------------------------------- Récurrents et abonnements (spec 7.12, 7.13, 7.19)
+   Détection statistique (moteur M.recurrentes), sans IA. Les dates à venir sont estimées et le disent. */
+const FREQ_COURTE = { hebdomadaire: "/ sem.", mensuelle: "/ mois", bimestrielle: "/ 2 mois", trimestrielle: "/ trim.", semestrielle: "/ 6 mois", annuelle: "/ an" };
+function vueRecurrents() {
+  const etat = E(), auj = aujourdhui();
+  const rs = M.recurrentes(etat, auj);
+  const abos = rs.filter((r) => r.abonnement), autres = rs.filter((r) => !r.abonnement);
+  const actifs = abos.filter((r) => r.statut !== "resiliee" && !r.enRetard);
+  const coutAbos = actifs.reduce((t, r) => t + r.coutAnnuel, 0);
+  const depRec = rs.filter((r) => r.sens === "debit" && r.statut !== "resiliee" && !r.enRetard).reduce((t, r) => t + r.coutAnnuel, 0);
+  const choisir = async (r, statut) => { await faire({ type: "recurrence", cle: r.cle, statut }); avis(statut ? "Noté : " + r.tiers : "Remis en détection : " + r.tiers); };
+  const ligne = (r) => el("li", { class: "pl-rec" + (r.statut === "resiliee" ? " resiliee" : "") },
+    el("div", { class: "pl-rec-tete" },
+      el("b", null, r.tiers),
+      el("span", { class: "pl-montant" + (r.sens === "credit" ? " positif" : "") }, (r.sens === "credit" ? "+" : "") + euros(r.montantRetenu), el("small", null, (r.abonnement ? " " : " en moyenne ") + FREQ_COURTE[r.frequence]))),
+    el("div", { class: "pl-rec-infos" },
+      puce(r.confiance === "forte" ? "Confiance forte" : "Confiance moyenne", r.confiance === "forte" ? "vert" : "miel", r.justification),
+      r.statut === "confirmee" || r.statut === "abonnement" ? puce("Confirmé", "vert") : r.statut === "resiliee" ? puce("Résiliation déclarée", "corail") : puce("Détecté", ""),
+      r.hausse ? puce("Hausse : +" + euros(r.variation), "corail", "Dernier montant comparé au précédent") : null,
+      r.enRetard ? puce("Pas vu depuis " + r.derniere, "miel", "La dernière occurrence attendue n'est pas arrivée") : null,
+      el("span", { class: "pl-doux" }, "dernière " + r.derniere + " · prochaine estimée " + r.prochaine + " · " + euros(r.coutAnnuel) + " par an · " + r.occurrences + " fois" + (r.categorie && M.categorie(etat, r.categorie) ? " · " + M.categorie(etat, r.categorie).nom : ""))),
+    el("p", { class: "pl-doux pl-rec-pourquoi" }, "Pourquoi : " + r.justification),
+    el("div", { class: "pl-rec-actions" },
+      el("button", { type: "button", class: "pl-lien", onclick: () => justifier(r.tiers + " · récurrence", r.ids, r.justification) }, "Voir les opérations"),
+      r.statut !== "confirmee" && !r.abonnement ? el("button", { type: "button", class: "pl-lien", onclick: () => choisir(r, "confirmee") }, "Confirmer") : null,
+      r.sens === "debit" && !r.abonnement ? el("button", { type: "button", class: "pl-lien", onclick: () => choisir(r, "abonnement") }, "C'est un abonnement") : null,
+      r.abonnement && r.statut !== "resiliee" ? el("button", { type: "button", class: "pl-lien", onclick: () => choisir(r, "resiliee") }, "J'ai résilié") : null,
+      r.statut ? el("button", { type: "button", class: "pl-lien", onclick: () => choisir(r, null) }, "Annuler mon choix") : null,
+      el("button", { type: "button", class: "pl-lien danger", onclick: () => choisir(r, "ignoree") }, "Pas une récurrence")));
+  const ech = M.echeances(etat, auj, 45);
+  return el("div", { class: "pl-pile" },
+    el("section", { class: "pl-hero" }, el("div", { class: "pl-hero-gauche" },
+      el("div", { class: "pl-hero-tete" }, el("span", null, "Abonnements actifs, coût annuel"), puce("Estimé", "miel", "Prix actuel × nombre d'échéances par an")),
+      el("div", { class: "pl-hero-montant" }, euros(coutAbos, { rond: true })),
+      el("p", { class: "pl-doux" }, actifs.length + " abonnement" + (actifs.length > 1 ? "s" : "") + " · toutes dépenses récurrentes : " + euros(depRec, { rond: true }) + " par an"))),
+    carte("Calendrier financier · 45 jours", puce("Dates estimées", "miel", "Calculées à partir de l'intervalle habituel ; une date confirmée viendra d'un relevé"),
+      ech.length ? el("ul", { class: "pl-ech" }, ech.map((x) => el("li", null, el("span", { class: "pl-ech-date" }, x.date.slice(8, 10) + "/" + x.date.slice(5, 7)),
+        el("span", null, x.tiers, x.abonnement ? el("small", null, " · abonnement") : null), el("b", { class: "pl-montant" + (x.montant > 0 ? " positif" : "") }, (x.montant > 0 ? "+" : "") + euros(x.montant)))))
+        : el("p", { class: "pl-doux" }, "Aucune échéance récurrente prévue.")),
+    carte("Abonnements", el("span", { class: "pl-doux" }, abos.length + " suivis"), abos.length ? el("ul", { class: "pl-recs" }, abos.map(ligne)) : el("p", { class: "pl-doux" }, "Aucun abonnement détecté. Marque une dépense récurrente comme abonnement ci-dessous.")),
+    carte("Autres dépenses et revenus récurrents", el("span", { class: "pl-doux" }, autres.length + " détectés"), autres.length ? el("ul", { class: "pl-recs" }, autres.map(ligne)) : el("p", { class: "pl-doux" }, "Rien de régulier sur les 13 derniers mois.")),
+    el("p", { class: "pl-doux pl-note" }, "Règle de détection : même tiers, au moins 3 opérations sur 13 mois, intervalle médian proche d'une semaine, d'un mois, d'un trimestre, d'un semestre ou d'un an, et au moins 60 % des intervalles réguliers. Aucun abonnement n'est résilié par PLOUTOS."));
+}
+
 /* ---------------------------------------------------------------- Importer */
 let xlsxPromesse = null;
 function chargerXlsx() {
@@ -1226,5 +1271,10 @@ function resume() {
   return { depenses: r.depenses.valeur, revenus: r.revenus.valeur, aValider: Object.values(P.etat.operations).filter((o) => o.aValider).length };
 }
 
-window.Ploutos = { vue, ouvrir, resume, _etat: () => P };
+/** Échéances estimées pour CHRONOS (frise), seulement si le coffre est ouvert sur cet appareil. */
+function echeances(horizon = 45) {
+  if (P.phase !== "pret" || !P.etat) return null;
+  return M.echeances(P.etat, aujourdhui(), horizon);
+}
+window.Ploutos = { vue, ouvrir, resume, echeances, _etat: () => P };
 })();
