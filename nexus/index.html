@@ -649,7 +649,7 @@ kbd {
 }
 </style>
 <link rel="stylesheet" href="noir-tech.css?v=2">
-<link rel="stylesheet" href="console-noir.css?v=2">
+<link rel="stylesheet" href="console-noir.css?v=3">
 </head>
 <body>
 <div class="ambiance" aria-hidden="true"><div class="balayage"></div>
@@ -1696,36 +1696,74 @@ function vueHermes(d) {
 }
 
 /* --- CHRONOS --- */
+/* CHRONOS en NOIR TECH : le cadran 24 h et la journée heure par heure côte à côte (rendez-vous,
+   créneaux libres, échéances du jour), puis la planification, la création d'événement et la semaine. */
 function horloge24(evenements) {
   const g = s("svg", { viewBox: "-20 -20 340 340", role: "img", "aria-label": "La journée sur 24 heures" });
   const cx = 150, cy = 150;
-  g.append(s("circle", { cx, cy, r: 132, fill: "none", stroke: "rgba(127,152,171,.25)", "stroke-width": 1 }));
-  g.append(s("circle", { cx, cy, r: 98, fill: "none", stroke: "rgba(127,152,171,.12)", "stroke-width": 26 }));
+  g.append(s("circle", { cx, cy, r: 132, fill: "none", stroke: "var(--nt-bord)", "stroke-width": 1 }));
+  g.append(s("circle", { cx, cy, r: 98, fill: "none", stroke: "var(--nt-surface)", "stroke-width": 26 }));
   for (let i = 0; i < 96; i++) {
-    const pleine = i % 4 === 0, [x0, y0] = point(cx, cy, 132, i * 3.75), [x1, y1] = point(cx, cy, pleine ? 122 : 127, i * 3.75);
-    g.append(s("line", { x1: x0, y1: y0, x2: x1, y2: y1, stroke: pleine ? "var(--m)" : "rgba(127,152,171,.35)", "stroke-width": pleine ? 1.4 : .8 }));
+    const pleine = i % 4 === 0, [x0, y0] = point(cx, cy, 132, i * 3.75), [x1, y1] = point(cx, cy, pleine ? 123 : 128, i * 3.75);
+    g.append(s("line", { x1: x0, y1: y0, x2: x1, y2: y1, stroke: pleine ? "var(--nt-titane)" : "var(--nt-bord)", "stroke-width": pleine ? 1.2 : .8 }));
   }
   for (let hh = 0; hh < 24; hh += 3) {
     const [x, y] = point(cx, cy, 145, hh * 15);
     g.append(s("text", { x, y: y + 3.5, "text-anchor": "middle" }, String(hh).padStart(2, "0")));
   }
-  g.append(s("path", { d: arc(cx, cy, 98, 22 * 15, 360 + 7 * 15 - 0.01), fill: "none", stroke: "rgba(0,0,0,.4)", "stroke-width": 26 }));
+  // La nuit (22 h à 7 h) en plus sombre.
+  g.append(s("path", { d: arc(cx, cy, 98, 22 * 15, 360 + 7 * 15 - 0.01), fill: "none", stroke: "var(--nt-noir)", "stroke-width": 26 }));
   for (const e of evenements.filter((x) => !x.journee_entiere && x.debut)) {
     const h0 = heureParis(new Date(e.debut));
     const h1 = jourParis(new Date(e.fin)) > jourParis(new Date(e.debut)) ? 24 : Math.max(h0 + .25, heureParis(new Date(e.fin)));
-    g.append(s("path", { d: arc(cx, cy, 98, h0 * 15, h1 * 15), fill: "none", stroke: "var(--m)", "stroke-width": 22, opacity: .85, style: "filter:drop-shadow(0 0 5px var(--m))" }, s("title", null, e.horaire + " " + e.titre)));
+    g.append(s("path", { d: arc(cx, cy, 98, h0 * 15, h1 * 15), fill: "none", stroke: "var(--nt-chronos)", "stroke-width": 22 }, s("title", null, e.horaire + " " + e.titre)));
   }
   const [xa, ya] = point(cx, cy, 136, heureParis(new Date()) * 15);
-  g.append(s("line", { x1: cx, y1: cy, x2: xa, y2: ya, stroke: "var(--texte)", "stroke-width": 1.5 }));
-  g.append(s("circle", { cx: xa, cy: ya, r: 4, fill: "var(--texte)" }));
-  g.append(s("circle", { cx, cy, r: 62, fill: "var(--fond)", stroke: "var(--m)", "stroke-width": 1, "stroke-dasharray": "2 4" }));
-  g.append(s("text", { x: cx, y: cy + 4, "text-anchor": "middle", style: "font:700 26px var(--titre);fill:var(--texte)" }, fmtHeure.format(new Date())));
-  g.append(s("text", { x: cx, y: cy + 22, "text-anchor": "middle", style: "font:500 8px var(--mono);letter-spacing:2px;fill:var(--m)" }, "AUJOURD'HUI"));
+  g.append(s("line", { x1: cx, y1: cy, x2: xa, y2: ya, stroke: "var(--nt-argent)", "stroke-width": 1.5 }));
+  g.append(s("circle", { cx: xa, cy: ya, r: 4, fill: "var(--nt-argent)" }));
+  g.append(s("circle", { cx, cy, r: 62, fill: "var(--nt-noir)", stroke: "var(--nt-bord)", "stroke-width": 1 }));
+  g.append(s("text", { x: cx, y: cy + 6, "text-anchor": "middle", style: "font:300 30px var(--nt-police);fill:var(--nt-texte)" }, fmtHeure.format(new Date())));
+  g.append(s("text", { x: cx, y: cy + 24, "text-anchor": "middle", style: "font:500 9px var(--nt-police);letter-spacing:1.5px;fill:var(--nt-texte-3)" }, "PARIS"));
   return el("div", { class: "horloge-24" }, g);
 }
 function ligneEvenement(e) {
   return el("div", { class: "rangee" }, el("span", { class: "horaire" }, e.horaire),
     el("span", { class: "principal" }, e.titre, e.lieu ? el("span", { class: "secondaire" }, e.lieu) : null), el("span"));
+}
+/* La journée heure par heure : rendez-vous en ambre, créneaux libres en pointillés, trait de l'heure actuelle. */
+function journee(d) {
+  const c = d.chronos, auj = jourParis(new Date());
+  const evts = c.aujourdhui.filter((e) => !e.journee_entiere && e.debut);
+  const h = (x) => jourParis(x) < auj ? 0 : jourParis(x) > auj ? 24 : heureParis(x);
+  // Les heures déjà passées n'occupent pas l'écran : on commence une heure avant maintenant (7 h au plus tôt).
+  let debut = Math.max(7, Math.min(Math.floor(heureParis(new Date())) - 1, 21)), fin = 22;
+  for (const e of evts) if (h(new Date(e.fin || e.debut)) > debut) debut = Math.min(debut, Math.floor(h(new Date(e.debut))));
+  for (const e of evts) fin = Math.max(fin, Math.ceil(h(new Date(e.fin || e.debut))));
+  const PX = 52, haut = (x) => (x - debut) * PX;
+  const zone = el("div", { class: "cx-jour", style: `height:${(fin - debut) * PX}px` });
+  for (let x = debut; x <= fin; x++) zone.append(el("div", { class: "cx-heure", style: `top:${haut(x)}px` }, el("span", null, String(x).padStart(2, "0") + ":00")));
+  for (const [a, b] of creneauxLibres(d)) {
+    const ha = h(a), hb = h(b);
+    if (hb - ha < .5) continue;
+    zone.append(el("div", { class: "cx-libre", style: `top:${haut(ha)}px;height:${(hb - ha) * PX}px`, title: "Créneau libre" },
+      "Libre · " + fmtHeure.format(a) + " – " + fmtHeure.format(b)));
+  }
+  for (const e of evts) {
+    const a = h(new Date(e.debut)), b = Math.max(a + .5, h(new Date(e.fin || e.debut)));
+    zone.append(el("div", { class: "cx-evt", style: `top:${haut(a)}px;height:${(b - a) * PX - 3}px` },
+      el("b", null, e.titre), el("span", null, e.horaire + (e.lieu ? " · " + e.lieu : ""))));
+  }
+  const maintenant = heureParis(new Date());
+  if (maintenant >= debut && maintenant <= fin) zone.append(el("div", { class: "cx-maintenant", style: `top:${haut(maintenant)}px` }, el("span", null, fmtHeure.format(new Date()))));
+  const journees = c.aujourdhui.filter((e) => e.journee_entiere);
+  const echeances = d.hermes.taches.filter((t) => t.retard || t.echeance === auj);
+  return carte("chronos", "chronos", "Aujourd'hui",
+    journees.length || echeances.length ? el("div", { class: "cx-bandeau" },
+      journees.map((e) => el("span", { class: "cx-puce", style: "--t:var(--nt-chronos)" }, "Toute la journée · " + e.titre)),
+      echeances.map((t) => el("span", { class: "cx-puce", style: `--t:${t.retard ? "var(--nt-erreur)" : "var(--nt-hermes)"}` }, (t.retard ? "En retard · " : "Échéance · ") + t.titre))) : null,
+    evts.length ? null : el("div", { class: "nt-vide", style: "padding:6px 0 12px" }, "Aucun rendez-vous aujourd'hui."),
+    zone,
+    el("div", { class: "nt-carte-pied" }, el("span"), el("span", { class: "nt-etat " + (fraicheur().etat === "ok" ? "ok" : "alerte") }, el("span", { class: "signe" }, fraicheur().etat === "ok" ? "●" : "◐"), "Google Agenda " + sync(d))));
 }
 /* Vue semaine unifiée : du lundi au dimanche, l'agenda, les tâches à échéance, le point budget
    et les séances de sport déjà faites, chacun dans la couleur de son module. */
@@ -1878,15 +1916,22 @@ function panneauPlanifier(d) {
       el("div", null, el("h3", { class: "sous-titre" }, "Créneaux libres aujourd'hui", el("span", { class: "duree-plan" }, "Réserver ", choixDuree)), colCreneaux)));
 }
 function vueChronos(d) {
-  const c = d.chronos;
-  return el("div", { class: "grille" },
-    el("div", { class: "s5" }, panneau("Cadran 24 h", el("span", { class: "meta" }, String(c.heures_occupees).replace(".", ",") + " H OCCUPÉES"), "", horloge24(c.aujourdhui))),
-    el("div", { class: "s7 pile" }, panneau("Aujourd'hui", el("span", { class: "compte" }, String(c.aujourdhui.length)), "",
-      liste(c.aujourdhui, "Rien dans l'agenda aujourd'hui.", ligneEvenement)),
-      (c.conflits || []).length ? panneau("Conflits", null, "alerte", liste(c.conflits, "", (x) => el("div", { class: "rangee" }, el("span", { class: "losange plein" }), el("span", null, x), el("span")))) : null),
-    el("div", { class: "s7" }, panneauPlanifier(d)),
-    el("div", { class: "s5", id: "nouvel-evenement" }, panneau("Nouvel événement", el("span", { class: "meta" }, "AGENDA GOOGLE"), "", formEvenement({}))),
-    el("div", { class: "s12", id: "semaine" }, vueSemaine(d)));
+  const c = d.chronos, prochain = prochainEvenement(d);
+  const libres = creneauxLibres(d).reduce((t, [a, b]) => t + (b - a) / 36e5, 0);
+  const fmtH = (x) => { const m = Math.round(x * 60); return Math.floor(m / 60) + " h" + (m % 60 ? " " + String(m % 60).padStart(2, "0") : ""); };
+  let dans = "";
+  if (prochain) { const [n, u] = rebours(prochain.t); dans = u === "MIN" ? "dans " + n + " min" : u === "JOURS" ? "dans " + n + " jours" : "dans " + n.replace("h", " h "); }
+  const cadran = carte("chronos", "chronos", "Cadran 24 h", horloge24(c.aujourdhui),
+    el("div", { class: "nx-ligne" }, el("span", null, "Prochain"), el("span", null, prochain ? prochain.titre + " · " + dans : "rien dans les 7 jours")),
+    el("div", { class: "nx-ligne" }, el("span", null, "Occupé aujourd'hui"), el("span", { class: "num" }, fmtH(c.heures_occupees))),
+    el("div", { class: "nx-ligne" }, el("span", null, "Libre d'ici 21 h"), el("span", { class: "num" }, fmtH(libres))),
+    (c.conflits || []).length ? el("div", { class: "nt-attention", style: "margin-top:10px" }, el("span", { class: "titre" }, icone("alerte", ""), "Conflit"), el("ul", { class: "texte" }, c.conflits.map((x) => el("li", null, x)))) : null);
+  return el("div", { class: "cx" },
+    el("div", { class: "cx-grille" }, cadran, journee(d)),
+    el("div", { class: "grille", style: "margin-top:18px" },
+      el("div", { class: "s7" }, panneauPlanifier(d)),
+      el("div", { class: "s5", id: "nouvel-evenement" }, panneau("Nouvel événement", el("span", { class: "meta" }, "AGENDA GOOGLE"), "", formEvenement({}))),
+      el("div", { class: "s12", id: "semaine" }, vueSemaine(d))));
 }
 
 /* --- PLOUTOS : module chargé à la demande (ploutos-moteur.js, ploutos-coffre.js, ploutos.js, ploutos.css) --- */

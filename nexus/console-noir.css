@@ -230,3 +230,25 @@ button.case:hover::after { background: color-mix(in srgb, var(--m) 50%, transpar
 .hx-colonne .principal { font-size: 13.5px; }
 .hx-colonne .secondaire { font-size: 11.5px; }
 .hx-colonne .case { width: 18px; height: 18px; }
+
+/* ---------- CHRONOS (.cx-*) ---------- */
+.cx-grille { display: grid; grid-template-columns: minmax(300px, 5fr) minmax(0, 7fr); gap: 18px; align-items: start; }
+.horloge-24 svg { max-width: 340px; }
+.horloge-24 text { font-family: var(--nt-mono); fill: var(--nt-texte-3); }
+.cx-jour { position: relative; margin: 4px 0 8px 52px; }
+.cx-heure { position: absolute; left: -52px; right: 0; border-top: 1px solid var(--nt-bord-doux); }
+.cx-heure span { position: absolute; left: 0; top: -8px; font: 400 11px/1 var(--nt-mono); color: var(--nt-texte-3); }
+.cx-libre { position: absolute; left: 6px; right: 6px; border: 1px dashed var(--nt-bord); border-radius: 8px; padding: 4px 10px; font-size: 11.5px; color: var(--nt-texte-3); overflow: hidden; }
+.cx-evt { position: absolute; left: 6px; right: 6px; display: grid; align-content: start; gap: 2px; padding: 6px 10px; overflow: hidden;
+  border-radius: 8px; border-left: 3px solid var(--nt-chronos); background: color-mix(in srgb, var(--nt-chronos) 14%, var(--nt-graphite)); }
+.cx-evt b { font-size: 13.5px; font-weight: 600; }
+.cx-evt span { font: 400 11.5px/1.3 var(--nt-mono); color: var(--nt-texte-2); }
+.cx-maintenant { position: absolute; left: -6px; right: 0; height: 0; border-top: 1.5px solid var(--nt-erreur); z-index: 2; }
+.cx-maintenant::before { content: ""; position: absolute; left: -4px; top: -5px; width: 8px; height: 8px; border-radius: 50%; background: var(--nt-erreur); }
+.cx-maintenant span { position: absolute; right: 0; top: -18px; font: 500 10.5px/1 var(--nt-mono); color: var(--nt-erreur); }
+.cx-bandeau { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
+.cx-puce { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px; font-size: 12px; border: 1px solid color-mix(in srgb, var(--t) 40%, transparent); color: var(--nt-texte); background: color-mix(in srgb, var(--t) 10%, transparent); }
+.jour { border-color: var(--nt-bord-doux); }
+.jour.aujourdhui { border-color: var(--nt-chronos); box-shadow: none; }
+.horaire { font-family: var(--nt-mono); }
+@media (max-width: 1100px) { .cx-grille { grid-template-columns: minmax(0, 1fr); } }

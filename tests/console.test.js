@@ -122,6 +122,10 @@ test("console : ouverture, raccourcis et fraîcheur", { skip: !playwright && "Pl
     // S : vue semaine de CHRONOS.
     await page.keyboard.press("s");
     await attendre(page, () => location.hash === "#chronos");
+    // CHRONOS : la journée heure par heure, avec le rendez-vous, les créneaux libres et l'échéance en retard.
+    assert.equal(await page.locator(".cx-evt").count(), 1);
+    assert.ok(await page.locator(".cx-libre").count() >= 1);
+    assert.match(await page.innerText(".cx-bandeau"), /En retard · Tâche en retard/);
 
     // HERMÈS : V change la vue des tâches (Toutes → Aujourd'hui → Échéances), filtres de la boîte.
     await page.keyboard.press("2");
