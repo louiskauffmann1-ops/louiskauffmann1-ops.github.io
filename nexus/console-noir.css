@@ -470,3 +470,27 @@ html.prive .ax-silhouette { filter: blur(7px); }
 html.prive :is(.ax-heat, .ax-exo-graphe, .ax-exo-chiffres b, .ax-stats b) { filter: blur(7px); }
 .fr-item.estime { background: transparent; border: 1px dotted var(--nt-bord); border-left: 2px dotted var(--m); }
 html.prive .fr-item[style*="ploutos"] .fr-texte span { filter: blur(7px); }
+
+/* ---------- CHRONOS : sessions focus, comptes à rebours ---------- */
+.cf-form, .cr-form { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+.cf-form select, .cf-form input, .cr-form input, .cr-form select { background: var(--nt-surface); color: var(--nt-texte); border: 1px solid var(--nt-bord); border-radius: 8px; padding: 8px 10px; font: inherit; min-height: 40px; }
+.cf-form select:last-of-type { flex: 1; min-width: 160px; }
+.cr-form input[type="text"] { flex: 1; min-width: 180px; }
+.cf-autre { width: 90px; }
+.cf-encours { text-align: center; padding: 6px 0 14px; }
+.cf-temps { font: 600 56px/1 var(--nt-mono); letter-spacing: -.02em; color: var(--nt-texte); }
+.cf-encours.pause .cf-temps { color: var(--nt-texte-3); }
+.cf-sous { font-size: 13px; color: var(--nt-texte-2); margin: 8px 0 12px; }
+.cf-actions { display: flex; justify-content: center; gap: 10px; flex-wrap: wrap; }
+.cf-histo { margin-top: 8px; }
+.cr-liste { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.cr-liste li { display: grid; grid-template-columns: 64px minmax(0, 1fr) auto; gap: 12px; align-items: center; padding: 8px 10px; border-radius: 10px; background: var(--nt-surface); }
+.cr-liste li.passe { opacity: .55; }
+.cr-j { font: 600 18px var(--nt-mono); color: var(--nt-chronos); text-align: center; }
+.cr-t b { display: block; font-weight: 500; font-size: 14px; }
+.cr-t small { color: var(--nt-texte-3); font-size: 12px; }
+.cr-actions { display: inline-flex; gap: 10px; }
+@media (max-width: 760px) { .cr-liste li { grid-template-columns: 56px minmax(0, 1fr); } .cr-actions { grid-column: 1 / -1; justify-content: flex-end; } .cf-temps { font-size: 48px; } }
+.cf-actions .nt-lien, .cr-actions .nt-lien { background: none; border: 0; color: var(--nt-texte-2); font: inherit; font-size: 13px; cursor: pointer; padding: 6px 4px; min-height: 36px; }
+.cf-actions .nt-lien:hover, .cr-actions .nt-lien:hover { color: var(--nt-texte); }
+.cr-actions .nt-lien[aria-pressed="true"] { color: var(--nt-chronos); }

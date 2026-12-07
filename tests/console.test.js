@@ -530,3 +530,51 @@ test("PLOUTOS : récurrents, abonnements et échéances estimées dans la frise"
     s.close();
   }
 });
+
+test("CHRONOS : session focus (pause exclue, annulation) et comptes à rebours épinglés", { skip: !playwright && "Playwright absent" }, async () => {
+  const s = await serveur();
+  const navigateur = await playwright.chromium.launch();
+  try {
+    const page = await navigateur.newPage({ viewport: { width: 1440, height: 900 } });
+    const erreurs = [];
+    page.on("pageerror", (e) => erreurs.push(e.message));
+    await page.clock.install({ time: new Date(MAINTENANT) });
+    await page.addInitScript((x) => { window.NEXUS_DEMO = x; sessionStorage.setItem("nexus-demarre", "1"); }, donnees());
+    await page.goto(`http://127.0.0.1:${s.address().port}/index.html`);
+    await page.waitForSelector("#appli:not([hidden])");
+    await page.keyboard.press("3");
+    await page.waitForSelector("#focus-sessions .cf-form");
+    await page.selectOption("#focus-sessions .cf-form select >> nth=1", "Tâche sans date");
+    await page.click('#focus-sessions button:has-text("Démarrer")');
+    await page.click('#focus-sessions button:has-text("Pause")');
+    assert.match(await page.innerText("#focus-sessions"), /En pause/);
+    await page.click('#focus-sessions button:has-text("Reprendre")');
+    // Session commencée il y a 17 min, dont 5 min de pause : 12 min effectives, 13 min restantes.
+    await page.evaluate(() => { const sf = JSON.parse(localStorage.getItem("nexus-session-focus")), n = Date.now();
+      sf.debut = n - 17 * 60000; sf.pauses = [{ debut: n - 7 * 60000, fin: n - 2 * 60000 }]; localStorage.setItem("nexus-session-focus", JSON.stringify(sf)); majFocus(); });
+    assert.match(await page.innerText("#focus-sessions .cf-temps"), /^1[23]:\d\d$/, "25 − 12 min effectives");
+    await page.click('#focus-sessions button:has-text("Terminer")');
+    const h = await page.evaluate(() => JSON.parse(localStorage.getItem("nexus-focus-historique")));
+    assert.equal(h.length, 1);
+    assert.equal(h[0].effective, 12);
+    assert.equal(h[0].tache, "Tâche sans date");
+    assert.match(await page.innerText("#focus-sessions"), /0 h 12/);
+    // Une session annulée n'est pas enregistrée.
+    await page.click('#focus-sessions button:has-text("Démarrer")');
+    await page.click('#focus-sessions button:has-text("Annuler")');
+    assert.equal((await page.evaluate(() => JSON.parse(localStorage.getItem("nexus-focus-historique")))).length, 1);
+
+    // Compte à rebours, épinglé sur l'accueil par défaut.
+    await page.fill('#comptes-rebours input[type="text"]', "Vacances fictives");
+    await page.fill('#comptes-rebours input[type="date"]', "2026-12-20");
+    await page.click('#comptes-rebours button:has-text("Ajouter")');
+    assert.match(await page.innerText("#comptes-rebours"), /J-13\s*Vacances fictives/);
+    await page.keyboard.press("1");
+    await attendre(page, () => location.hash === "#nexus");
+    assert.match(await page.innerText("#vue"), /Comptes à rebours[\s\S]*J-13/);
+    assert.deepEqual(erreurs, []);
+  } finally {
+    await navigateur.close();
+    s.close();
+  }
+});
