@@ -473,3 +473,16 @@ button.pl-cat:hover { border-color: var(--pl-vert); }
 .pl-ech small { color: var(--pl-doux, var(--nt-texte-3)); }
 @media (max-width: 760px) { .pl-rec-actions .pl-lien { min-height: 44px; } }
 html.prive .pl-rec-tete .pl-montant, html.prive .pl-ech b, html.prive .pl-rec-infos > span.pl-doux { filter: blur(7px); }
+
+/* Objectifs d'épargne (7.15) */
+.pl-objs { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.pl-obj { padding: 12px 0; border-top: 1px solid var(--pl-ligne); display: grid; gap: 8px; }
+.pl-obj:first-child { border-top: 0; }
+.pl-obj-tete { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+.pl-obj-tete small { color: var(--pl-doux); font-weight: 400; }
+.pl-obj-barre { height: 8px; border-radius: 99px; background: var(--pl-ardoise); overflow: hidden; }
+.pl-obj-barre span { display: block; height: 100%; background: var(--pl-lilas); border-radius: inherit; }
+.pl-obj.atteint .pl-obj-barre span { background: var(--pl-vert); }
+.pl-obj-infos { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; font-size: 12.5px; color: var(--pl-doux); }
+.pl-obj-hist summary { cursor: pointer; font-size: 12.5px; color: var(--pl-doux); }
+.pl-obj-hist ul { margin: 6px 0 0; padding-left: 18px; font-size: 12.5px; }

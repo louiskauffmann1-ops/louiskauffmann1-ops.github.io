@@ -932,7 +932,7 @@ function vueEpargne() {
   const annee = M.indicateurs(etat, M.opsPeriode(etat, ops, auj.slice(0, 4) + "-01-01", auj.slice(0, 4) + "-12-31"));
   const soldes = comptes.map((c) => ({ c, s: M.solde(etat, c.id, auj) }));
   const total = soldes.reduce((t, x) => t + (x.s && x.s.montant || 0), 0);
-  if (!comptes.length) return carte("Épargne", null, el("p", { class: "pl-doux" }, "Aucun compte d'épargne suivi."));
+  if (!comptes.length) return el("div", { class: "pl-pile" }, carte("Épargne", null, el("p", { class: "pl-doux" }, "Aucun compte d'épargne suivi.")), carteObjectifs(etat, auj));
   return el("div", { class: "pl-pile" },
     el("section", { class: "pl-hero" }, el("div", { class: "pl-hero-gauche" },
       el("div", { class: "pl-hero-tete" }, el("span", null, "Épargne"), soldes[0] && soldes[0].s ? puceStatut(soldes[0].s.statut, soldes[0].s.date) : null),
@@ -946,7 +946,63 @@ function vueEpargne() {
     carte("Mis de côté, mois par mois", el("span", { class: "pl-doux" }, "versements − retraits + intérêts"), graphiqueMois(mois, { series: [["misDeCote", "Mis de côté", "var(--pl-lilas)"]] })),
     carte("Mouvements de l'épargne", el("button", { type: "button", class: "pl-lien", onclick: () => aller("operations", { compte: comptes[0].id, periode: "tout", cible: "" }) }, "Tout voir"),
       el("div", { class: "pl-recentes" }, opsEp.sort((a, b) => b.dateValeur.localeCompare(a.dateValeur)).slice(0, 8).map(ligneCompacte))),
-    el("p", { class: "pl-doux pl-note" }, "Objectifs d'épargne : prévus avec les budgets (étape suivante)."));
+    carteObjectifs(etat, auj));
+}
+
+/* Objectifs d'épargne (spec 7.15) : cible, échéance, montant affecté, progression, reste, effort mensuel, historique. */
+function carteObjectifs(etat, auj) {
+  const ob = M.objectifs(etat, auj);
+  const comptes = etat.config.comptes;
+  const nomCompte = (id) => (comptes.find((c) => c.id === id) || {}).nom || "Sans compte";
+  const lignes = ob.liste.map((o) => {
+    const alerte = ob.alertes.find((a) => a.objectifs.includes(o.id));
+    return el("li", { class: "pl-obj" + (o.atteint ? " atteint" : ""), "data-objectif": o.id },
+      el("div", { class: "pl-obj-tete" }, el("b", null, o.nom),
+        el("span", { class: "pl-montant" }, euros(o.affecte), el("small", null, " / " + euros(o.cible)))),
+      el("div", { class: "pl-obj-barre", role: "progressbar", "aria-valuemin": "0", "aria-valuemax": "100", "aria-valuenow": String(Math.round(o.progression * 100)), "aria-label": "Progression de " + o.nom },
+        el("span", { style: "width:" + (o.progression * 100).toFixed(1) + "%" })),
+      el("div", { class: "pl-obj-infos" },
+        el("span", null, Math.round(o.progression * 100) + " %"),
+        o.atteint ? puce("Atteint", "vert") : el("span", null, "reste " + euros(o.reste)),
+        o.echeance ? el("span", null, "échéance " + dateCourte(o.echeance)) : el("span", null, "sans échéance"),
+        o.effortMensuel ? el("span", null, "effort théorique " + euros(o.effortMensuel) + " / mois sur " + o.moisRestants + " mois") : null,
+        o.depasse ? puce("Échéance passée", "corail") : null,
+        el("span", null, o.compte ? "sur " + nomCompte(o.compte) : "non rattaché à un compte"),
+        alerte ? puce("Capital affecté deux fois", "corail", "La somme affectée sur ce compte dépasse son solde de " + euros(alerte.exces)) : null),
+      (o.historique || []).length > 1 ? el("details", { class: "pl-obj-hist" }, el("summary", null, "Historique (" + o.historique.length + ")"),
+        el("ul", null, [...o.historique].reverse().map((h) => el("li", null, dateCourte(h.t.slice(0, 10)) + " : " + euros(h.affecte) + " affectés sur " + euros(h.cible))))) : null,
+      el("div", { class: "pl-boutons" },
+        el("button", { type: "button", class: "pl-lien", onclick: () => editerObjectif(o) }, "Modifier"),
+        el("button", { type: "button", class: "pl-lien danger", onclick: () => confirmer("Supprimer l'objectif", "« " + o.nom + " » sera retiré. Aucune opération ni solde n'est touché. L'action reste dans le journal.", "Supprimer",
+          async () => { await faire({ type: "objectif-supprimer", objectifId: o.id }); avis("Objectif supprimé."); }) }, "Supprimer")));
+  });
+  return carte("Objectifs d'épargne", el("button", { type: "button", class: "pl-btn", onclick: () => editerObjectif(null) }, ICONE(I.plus), "Nouvel objectif"),
+    ob.liste.length ? el("ul", { class: "pl-objs" }, lignes) : el("p", { class: "pl-doux" }, "Aucun objectif. Crée-en un : montant cible, échéance, et ce que tu y as déjà mis de côté."),
+    ob.liste.length ? el("p", { class: "pl-doux" }, "Total affecté : " + euros(ob.totalAffecte) + (ob.totalEpargne != null ? " · épargne suivie : " + euros(ob.totalEpargne) : " · épargne suivie : non disponible (aucun solde)")) : null,
+    ob.horsCompte ? el("div", { class: "pl-encart corail" }, el("b", null, "Les objectifs dépassent l'épargne de " + euros(ob.horsCompte) + "."), el("span", null, " Le même argent est compté dans plusieurs objectifs, ou une partie est ailleurs (non suivie). Rien n'est corrigé automatiquement.")) : null,
+    ob.alertes.map((a) => el("div", { class: "pl-encart corail" }, el("b", null, nomCompte(a.compte) + " : " + euros(a.somme) + " affectés pour un solde de " + euros(a.solde) + "."),
+      el("span", null, " " + euros(a.exces) + " sont affectés à plusieurs objectifs en même temps."))),
+    el("p", { class: "pl-doux pl-note" }, "Effort mensuel théorique = reste ÷ mois restants jusqu'à l'échéance (mois en cours compris). Le montant affecté est celui que tu indiques."));
+}
+function editerObjectif(o) {
+  const etat = E();
+  const nom = el("input", { type: "text", maxlength: 60, value: o ? o.nom : "", placeholder: "ex. Voyage, fonds d'urgence", "aria-label": "Nom" });
+  const cible = el("input", { type: "text", inputmode: "decimal", value: o ? String(o.cible / 100).replace(".", ",") : "", placeholder: "ex. 3 000", "aria-label": "Montant cible" });
+  const affecte = el("input", { type: "text", inputmode: "decimal", value: o ? String(o.affecte / 100).replace(".", ",") : "0", "aria-label": "Montant affecté" });
+  const echeance = el("input", { type: "date", value: o && o.echeance || "", "aria-label": "Échéance" });
+  const compte = el("select", { "aria-label": "Compte" }, el("option", { value: "" }, "Aucun"),
+    etat.config.comptes.map((c) => el("option", { value: c.id, selected: o ? o.compte === c.id : c.type === "epargne" && !etat.config.comptes.some((x) => x.type === "epargne" && x.id < c.id) }, c.nom)));
+  dialogue(o ? "Modifier l'objectif" : "Nouvel objectif d'épargne", el("div", { class: "pl-form" },
+    el("label", null, "Nom", nom), el("label", null, "Montant cible (€)", cible), el("label", null, "Déjà affecté (€)", affecte),
+    el("label", null, "Échéance (facultative)", echeance), el("label", null, "Argent placé sur", compte),
+    el("p", { class: "pl-doux" }, "Si plusieurs objectifs utilisent le même compte, PLOUTOS signale quand leur total dépasse le solde.")), [
+    ["Annuler", (f) => f()],
+    ["Enregistrer", async (f) => {
+      const c = M.centimes(cible.value), a = M.centimes(affecte.value || "0");
+      if (!nom.value.trim() || c == null || c <= 0 || a == null || a < 0) return avis("Nom, montant cible ou montant affecté invalide.", true);
+      f(); await faire({ type: "objectif", objectif: { id: o ? o.id : "o" + Date.now().toString(36), nom: nom.value.trim(), cible: c, affecte: a, echeance: echeance.value || null, compte: compte.value || null } });
+      avis(o ? "Objectif modifié." : "Objectif créé.");
+    }, true]]);
 }
 
 /* ---------------------------------------------------------------- Récurrents et abonnements (spec 7.12, 7.13, 7.19)
