@@ -831,3 +831,53 @@ test("PLOUTOS : prévision de trésorerie (paliers, flux programmé, hypothèses
     s.close();
   }
 });
+
+test("CHRONOS : routines (prévue, faite, reportée, annulée, bilan prévu / réalisé)", { skip: !playwright && "Playwright absent" }, async () => {
+  const s = await serveur();
+  const navigateur = await playwright.chromium.launch();
+  try {
+    const page = await navigateur.newPage({ viewport: { width: 1440, height: 900 } });
+    const erreurs = [];
+    page.on("pageerror", (e) => erreurs.push(e.message));
+    await page.clock.install({ time: new Date(MAINTENANT) });
+    // Lundi 7 décembre. Une routine quotidienne créée il y a 3 jours, faite 2 fois, une fois annulée.
+    await page.addInitScript((x) => { window.NEXUS_DEMO = x; sessionStorage.setItem("nexus-demarre", "1");
+      localStorage.setItem("nexus-routines", JSON.stringify([
+        { id: "r1", titre: "Lecture fictive", frequence: "quotidienne", debut: "2026-12-04" },
+        { id: "r2", titre: "Revue du week-end", frequence: "hebdomadaire", jours: [6, 7], debut: "2026-11-01" },
+        { id: "r3", titre: "Loyer fictif", frequence: "mensuelle", jourMois: 31, debut: "2026-11-01" }]));
+      localStorage.setItem("nexus-routines-journal", JSON.stringify({ "2026-12-04": { r1: { etat: "fait" } }, "2026-12-05": { r1: { etat: "annule" } }, "2026-12-06": { r1: { etat: "fait" } } })); }, donnees());
+    await page.goto(`http://127.0.0.1:${s.address().port}/index.html`);
+    await page.waitForSelector("#appli:not([hidden])");
+    await page.keyboard.press("3");
+    await page.waitForSelector("#routines");
+    const z = () => page.innerText("#routines");
+    assert.match(await z(), /Lecture fictive[\s\S]*À faire/);
+    assert.doesNotMatch(await z().then((t) => t.split("Gérer")[0]), /Revue du week-end|Loyer fictif/, "rien d'autre prévu un lundi 7");
+    await page.click("#routines summary");
+    // 4 jours : 1 annulée non comptée, aujourd'hui pas encore fait → 2 / 3.
+    assert.match(await page.innerText('#routines .rt-toutes li:has-text("Lecture fictive")'), /2 \/ 3 réalisées/);
+    await page.click('#routines [aria-label="Lecture fictive : fait"]');
+    assert.match(await page.innerText('#routines .rt-toutes li:has-text("Lecture fictive")'), /3 \/ 3 réalisées/);
+    await page.click('#routines [aria-label="Lecture fictive : fait"]');
+    await page.click('#routines button:has-text("Reporter à demain")');
+    assert.match(await z(), /Reportée au mar\. 8 déc\./);
+    // Demain : l'occurrence reportée s'ajoute à celle du jour.
+    const demain = await page.evaluate(() => occurrencesRoutines("2026-12-08").map((o) => o.r.id + (o.reportee ? "+report" : "")));
+    assert.deepEqual(demain.sort(), ["r1", "r1+report"]);
+    await page.click('#routines button:has-text("Rétablir")');
+    await page.click('#routines button:has-text("Annuler aujourd\'hui")');
+    assert.match(await z(), /Annulée aujourd'hui/);
+    // Mensuelle le 31 : tombe le 30 en novembre (mois plus court).
+    assert.equal(await page.evaluate(() => routinePrevue({ frequence: "mensuelle", jourMois: 31, debut: "2026-01-01" }, "2026-11-30")), true);
+    // Création d'une routine hebdomadaire.
+    await page.fill('#routines [aria-label="Nom de la routine"]', "Sport fictif");
+    await page.selectOption('#routines [aria-label="Fréquence"]', "hebdomadaire");
+    await page.click('#routines button:has-text("Créer")');
+    assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem("nexus-routines")).find((r) => r.titre === "Sport fictif").jours.join()), "1,2,3,4,5");
+    assert.deepEqual(erreurs, []);
+  } finally {
+    await navigateur.close();
+    s.close();
+  }
+});

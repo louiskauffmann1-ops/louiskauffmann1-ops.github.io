@@ -614,3 +614,38 @@ html.texte-grand .contenu { zoom: 1.12; }
   .wa-actions .nt-lien, .dl-boutons .nt-lien, .dl-form summary, .dl-liste summary { min-height: 44px; }
   .dl-liste dl { margin-left: 0; }
 }
+
+/* ---------- CHRONOS : routines (.rt-*) ---------- */
+.rt-liste, .rt-toutes { list-style: none; margin: 0; padding: 0; }
+.rt-ligne { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 12px; align-items: center; padding: 9px 0; border-top: 1px solid var(--nt-bord-doux); }
+.rt-ligne:first-child { border-top: 0; }
+.rt-coche { width: 26px; height: 26px; border-radius: 7px; border: 1.5px solid var(--nt-titane); background: none; color: var(--nt-carbon); cursor: pointer; font-weight: 700; display: grid; place-items: center; }
+.rt-ligne.fait .rt-coche { background: var(--nt-chronos); border-color: var(--nt-chronos); }
+.rt-coche:disabled { opacity: .35; cursor: default; }
+.rt-ligne.fait b, .rt-ligne.annule b, .rt-ligne.reporte b { color: var(--nt-texte-3); }
+.rt-ligne.fait b { text-decoration: line-through; }
+.rt-corps { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.rt-corps b { font-weight: 600; font-size: 14px; }
+.rt-corps small { font-size: 12px; color: var(--nt-texte-3); }
+.rt-actions { display: flex; gap: 14px; flex-wrap: wrap; justify-content: flex-end; }
+.rt-actions .nt-lien, .rt-toutes .nt-lien { font-size: 13px; padding: 6px 0; min-height: 32px; }
+.rt-gerer { margin-top: 12px; }
+.rt-gerer summary { cursor: pointer; font-size: 13px; color: var(--nt-texte-2); min-height: 32px; display: flex; align-items: center; }
+.rt-form { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 10px 0; }
+.rt-form input[type="text"] { flex: 1 1 220px; min-width: 0; }
+.rt-form input[type="number"] { width: 76px; }
+.rt-jours { display: inline-flex; gap: 8px; flex-wrap: wrap; font-size: 12.5px; color: var(--nt-texte-2); }
+.rt-jours label { display: inline-flex; align-items: center; gap: 3px; }
+.rt-jours[hidden], .rt-form input[hidden] { display: none; }
+.rt-toutes li { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 14px; align-items: center; padding: 8px 0; border-top: 1px solid var(--nt-bord-doux); }
+.rt-bilan { font: 500 12px var(--nt-mono); color: var(--nt-texte-2); }
+@media (max-width: 760px) {
+  .rt-ligne { grid-template-columns: auto minmax(0, 1fr); }
+  .rt-actions { grid-column: 2; justify-content: flex-start; }
+  .rt-coche { width: 44px; height: 44px; }
+  .rt-actions .nt-lien, .rt-toutes .nt-lien, .rt-gerer summary { min-height: 44px; }
+  .rt-toutes li { grid-template-columns: minmax(0, 1fr) auto; }
+}
+.rt-form select, .rt-form input:not([type="checkbox"]), .dl-form input, .dl-form textarea, .wa-delai select { background: var(--nt-surface); color: var(--nt-texte); border: 1px solid var(--nt-bord); border-radius: 8px; padding: 8px 10px; font: inherit; font-size: 13.5px; min-height: 40px; box-sizing: border-box; }
+.wa-delai select { min-height: 32px; padding: 3px 8px; }
+.rt-form input:focus-visible, .rt-form select:focus-visible, .dl-form input:focus-visible, .dl-form textarea:focus-visible { outline: 2px solid var(--nt-argent); outline-offset: 1px; }

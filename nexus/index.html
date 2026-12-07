@@ -649,7 +649,7 @@ kbd {
 }
 </style>
 <link rel="stylesheet" href="noir-tech.css?v=3">
-<link rel="stylesheet" href="console-noir.css?v=20">
+<link rel="stylesheet" href="console-noir.css?v=21">
 </head>
 <body>
 <div class="ambiance" aria-hidden="true"><div class="balayage"></div>
@@ -1258,6 +1258,7 @@ const WIDGETS = [
   { id: "actualites", nom: "Actualités", module: "PHÉMÈ", faire: (c) => carteActualites(c.d) },
   { id: "entrainement", nom: "Entraînement", module: "ARÈS", faire: (c) => carteEntrainement(c.d) },
   { id: "rebours", nom: "Comptes à rebours", module: "CHRONOS", faire: () => carteRebours(true) },
+  { id: "routines", nom: "Routines du jour", module: "CHRONOS", faire: () => lireRoutines().length ? el("div", { id: "routines" }, carteRoutines(true)) : null },
   { id: "focus", nom: "Sessions focus", module: "CHRONOS", faire: (c) => el("div", { id: "focus-sessions" }, carteFocus(c.d)) },
   { id: "bilan", nom: "Bilan du jour", module: "NEXUS", faire: (c) => carteBilanJour(c.d) },
   { id: "demain", nom: "Demain", module: "NEXUS", faire: (c) => carteDemain(c.d) },
@@ -2315,7 +2316,105 @@ function vueChronos(d) {
       el("div", { class: "s12", id: "semaine" }, vueSemaine(d)),
       el("div", { class: "s7", id: "focus-sessions" }, carteFocus(d)),
       el("div", { class: "s5", id: "comptes-rebours" }, carteRebours()),
+      el("div", { class: "s12", id: "routines" }, carteRoutines()),
       el("div", { class: "s12", id: "frise" }, carteFrise(d))));
+}
+/* Routines (spec 6.14) : quotidiennes, hebdomadaires, mensuelles ou tous les N jours. Chaque occurrence peut être
+   faite, annulée (exception) ou reportée à une autre date. Le prévu et le réalisé sont comptés séparément.
+   Gardé sur cet appareil (nexus-routines, nexus-routines-journal). */
+const FREQ_ROUTINES = [["quotidienne", "Chaque jour"], ["hebdomadaire", "Certains jours de la semaine"], ["mensuelle", "Chaque mois"], ["intervalle", "Tous les N jours"]];
+const JOURS_COURTS = ["lun", "mar", "mer", "jeu", "ven", "sam", "dim"];
+const lireRoutines = () => lireJson("nexus-routines", []);
+let routinesGerer = false;
+const lireJournalRoutines = () => lireJson("nexus-routines-journal", {});
+function jourSemaine(iso) { return (new Date(iso + "T12:00:00Z").getUTCDay() + 6) % 7 + 1; }
+function decalerJour(iso, n) { const x = new Date(iso + "T12:00:00Z"); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10); }
+function routinePrevue(r, iso) {
+  if (iso < r.debut) return false;
+  if (r.frequence === "quotidienne") return true;
+  if (r.frequence === "hebdomadaire") return (r.jours || []).includes(jourSemaine(iso));
+  if (r.frequence === "mensuelle") {
+    const dernier = new Date(Date.UTC(+iso.slice(0, 4), +iso.slice(5, 7), 0)).getUTCDate();
+    return +iso.slice(8, 10) === Math.min(r.jourMois || 1, dernier);
+  }
+  if (r.frequence === "intervalle") return Math.round((Date.parse(iso) - Date.parse(r.debut)) / 864e5) % Math.max(1, r.n || 1) === 0;
+  return false;
+}
+function descRoutine(r) {
+  return r.frequence === "quotidienne" ? "chaque jour" : r.frequence === "hebdomadaire" ? (r.jours || []).map((j) => JOURS_COURTS[j - 1]).join(", ")
+    : r.frequence === "mensuelle" ? "le " + (r.jourMois || 1) + " de chaque mois" : "tous les " + (r.n || 1) + " jours";
+}
+// Occurrences d'un jour : celles prévues ce jour-là, plus celles reportées vers lui. État : fait, annule, reporte ou a-faire.
+function occurrencesRoutines(iso, routines = lireRoutines(), journal = lireJournalRoutines()) {
+  const out = [];
+  for (const r of routines) {
+    const j = (journal[iso] || {})[r.id];
+    if (routinePrevue(r, iso)) out.push({ r, iso, origine: iso, etat: j ? j.etat : "a-faire", vers: j && j.vers });
+  }
+  for (const [jour, entrees] of Object.entries(journal)) for (const [rid, e] of Object.entries(entrees))
+    if (e.etat === "reporte" && e.vers === iso) { const r = routines.find((x) => x.id === rid); if (r) out.push({ r, iso, origine: jour, reportee: true, etat: (e.suite || "a-faire") }); }
+  return out;
+}
+function bilanRoutine(r, fin, jours = 28) {
+  let prevu = 0, fait = 0;
+  for (let k = 0; k < jours; k++) {
+    const iso = decalerJour(fin, -k);
+    for (const o of occurrencesRoutines(iso, [r])) {
+      if (o.etat === "annule" || o.etat === "reporte") continue;
+      prevu++; if (o.etat === "fait") fait++;
+    }
+  }
+  return { prevu, fait };
+}
+function carteRoutines(accueil = false) {
+  const auj = jourParis(new Date()), routines = lireRoutines();
+  const redessiner = () => { if (courant === "nexus") rendre(); else { const z = $("routines"); if (z) z.replaceChildren(carteRoutines()); } };
+  const noter = (o, etat, vers) => {
+    const j = lireJournalRoutines();
+    if (o.reportee) { const e = j[o.origine][o.r.id]; if (etat === "a-faire") delete e.suite; else e.suite = etat; }
+    else { j[o.iso] ||= {}; if (etat === "a-faire") delete j[o.iso][o.r.id]; else j[o.iso][o.r.id] = vers ? { etat, vers } : { etat }; }
+    garderJson("nexus-routines-journal", j); redessiner();
+  };
+  const occ = occurrencesRoutines(auj, routines);
+  const NOMS = { fait: "Fait", annule: "Annulée aujourd'hui", reporte: "Reportée", "a-faire": "À faire" };
+  const lignes = occ.length ? el("ul", { class: "rt-liste" }, occ.map((o) => el("li", { class: "rt-ligne " + o.etat },
+    el("button", { type: "button", class: "rt-coche", role: "checkbox", "aria-checked": String(o.etat === "fait"), "aria-label": o.r.titre + " : fait",
+      disabled: o.etat === "annule" || o.etat === "reporte", onclick: () => noter(o, o.etat === "fait" ? "a-faire" : "fait") }, o.etat === "fait" ? "✓" : ""),
+    el("span", { class: "rt-corps" }, el("b", null, o.r.titre), el("small", null, (o.reportee ? "reportée du " + fmtJour.format(new Date(o.origine + "T12:00:00")) : descRoutine(o.r)) + (o.r.heure ? " · " + o.r.heure : "") + " · " + NOMS[o.etat] + (o.etat === "reporte" ? " au " + fmtJour.format(new Date(o.vers + "T12:00:00")) : ""))),
+    accueil ? null : el("span", { class: "rt-actions" },
+      o.etat === "a-faire" && !o.reportee ? el("button", { type: "button", class: "nt-lien", onclick: () => noter(o, "reporte", decalerJour(auj, 1)) }, "Reporter à demain") : null,
+      o.etat === "a-faire" ? el("button", { type: "button", class: "nt-lien", onclick: () => noter(o, "annule") }, "Annuler aujourd'hui") : null,
+      o.etat === "annule" || o.etat === "reporte" ? el("button", { type: "button", class: "nt-lien", onclick: () => noter(o, "a-faire") }, "Rétablir") : null))))
+    : el("div", { class: "nt-vide" }, routines.length ? "Aucune routine prévue aujourd'hui." : "Aucune routine.", el("span", { class: "sous" }, routines.length || accueil ? "" : "Crée-en une ci-dessous : chaque jour, certains jours, chaque mois ou tous les N jours."));
+  if (accueil) return carte("chronos", "taches", "Routines du jour", lignes,
+    piedCarte("Gérer", () => { aller("chronos"); setTimeout(() => $("routines")?.scrollIntoView({ block: "start" }), 60); }, "Sur cet appareil", "inconnu"));
+  // Création
+  const titre = el("input", { type: "text", maxlength: 60, required: true, placeholder: "ex. Lecture 20 min, revue du dimanche", "aria-label": "Nom de la routine" });
+  const freq = el("select", { "aria-label": "Fréquence", onchange: () => majChamps() }, FREQ_ROUTINES.map(([v, n]) => el("option", { value: v }, n)));
+  const jours = el("span", { class: "rt-jours", role: "group", "aria-label": "Jours" }, JOURS_COURTS.map((n, i) => el("label", null, el("input", { type: "checkbox", value: i + 1, checked: i < 5 }), n)));
+  const jourMois = el("input", { type: "number", min: 1, max: 31, value: 1, "aria-label": "Jour du mois" });
+  const n = el("input", { type: "number", min: 2, max: 60, value: 2, "aria-label": "Nombre de jours" });
+  const heure = el("input", { type: "time", "aria-label": "Heure (facultative)" });
+  const majChamps = () => { jours.hidden = freq.value !== "hebdomadaire"; jourMois.hidden = freq.value !== "mensuelle"; n.hidden = freq.value !== "intervalle"; };
+  majChamps();
+  const form = el("form", { class: "rt-form", onsubmit: (e) => {
+    e.preventDefault(); if (!titre.value.trim()) return;
+    const r = { id: "rt" + Date.now().toString(36), titre: titre.value.trim(), frequence: freq.value, debut: auj, heure: heure.value || null };
+    if (r.frequence === "hebdomadaire") { r.jours = [...jours.querySelectorAll("input:checked")].map((x) => +x.value); if (!r.jours.length) return avis("Choisis au moins un jour.", true); }
+    if (r.frequence === "mensuelle") r.jourMois = Math.min(31, Math.max(1, +jourMois.value || 1));
+    if (r.frequence === "intervalle") r.n = Math.max(2, +n.value || 2);
+    garderJson("nexus-routines", [...lireRoutines(), r]); redessiner(); avis("Routine créée : " + r.titre + ".");
+  } }, titre, freq, jours, jourMois, n, heure, el("button", { class: "nt-btn", type: "submit" }, "Créer"));
+  const toutes = routines.length ? el("ul", { class: "rt-toutes" }, routines.map((r) => {
+    const b = bilanRoutine(r, auj);
+    return el("li", null, el("span", { class: "rt-corps" }, el("b", null, r.titre), el("small", null, descRoutine(r) + (r.heure ? " · " + r.heure : "") + " · depuis le " + fmtJour.format(new Date(r.debut + "T12:00:00")))),
+      el("span", { class: "rt-bilan", title: "Réalisé sur prévu, 28 derniers jours (annulées et reportées non comptées)" }, b.prevu ? b.fait + " / " + b.prevu + " réalisées" : "rien de prévu encore"),
+      el("button", { type: "button", class: "nt-lien", "aria-label": "Supprimer " + r.titre, onclick: () => { garderJson("nexus-routines", lireRoutines().filter((x) => x.id !== r.id)); redessiner(); avis("Routine supprimée."); } }, "Supprimer"));
+  })) : null;
+  return carte("chronos", "taches", "Routines", lignes,
+    el("details", { class: "rt-gerer", open: !routines.length || routinesGerer, ontoggle: (e) => { routinesGerer = e.target.open; } }, el("summary", null, "Gérer les routines (" + routines.length + ")"), form, toutes,
+      el("p", { class: "hx-note" }, "Prévu et réalisé sont comptés à part : une occurrence annulée ou reportée ne compte pas comme manquée. Le bilan couvre les 28 derniers jours.")),
+    piedInfo(occ.length ? occ.filter((o) => o.etat === "fait").length + " / " + occ.filter((o) => o.etat !== "annule" && o.etat !== "reporte").length + " faites aujourd'hui" : "Aujourd'hui", "Sur cet appareil", "inconnu"));
 }
 /* Sessions focus (spec 6.13) : chronomètre avec pause, reprise, fin et annulation, liées à une tâche si on veut.
    Le temps enregistré exclut les pauses ; une session n'est jamais comptée comme « productive ». Gardé sur cet appareil. */
