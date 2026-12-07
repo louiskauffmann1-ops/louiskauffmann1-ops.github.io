@@ -649,7 +649,7 @@ kbd {
 }
 </style>
 <link rel="stylesheet" href="noir-tech.css?v=2">
-<link rel="stylesheet" href="console-noir.css?v=8">
+<link rel="stylesheet" href="console-noir.css?v=9">
 </head>
 <body>
 <div class="ambiance" aria-hidden="true"><div class="balayage"></div>
@@ -678,7 +678,8 @@ kbd {
 </section>
 
 <div class="avis" id="avis" role="status" hidden></div>
-<button class="fab" id="fab" type="button" aria-label="Ajouter une tâche ou un événement"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
+<div class="nt-reseau" id="hors-ligne" role="status" hidden></div>
+<button class="fab" id="fab" type="button" aria-label="Ajouter ou agir vite"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
 <div class="tirer" id="tirer" aria-hidden="true">RELÂCHE POUR ACTUALISER</div>
 <div class="demarrage" id="demarrage" hidden><pre id="journal-demarrage"></pre></div>
 
@@ -1056,6 +1057,7 @@ function rendre() {
   construireRail();
   etat();
   majSante();
+  if (typeof majConnexion === "function" && !navigator.onLine) majConnexion();
   majPastilleEtTitre();
   const m = MODULES.find((x) => x.id === courant);
   const vue = el("div", { class: "vue" });
@@ -1560,6 +1562,7 @@ function agirMailChoisi(action) {
 }
 async function lancerTache(inputs, workflow = "tache.yml") {
   if (DEMO) return;
+  if (!navigator.onLine) throw new Error("Hors connexion : l'action n'est pas partie. Réessaie quand le réseau sera revenu.");
   const a = donnees.actions;
   if (!a) throw new Error("Pour agir depuis la console, ajoute le jeton NEXUS_ACTIONS_TOKEN (étape 8 du guide).");
   const r = await fetch(`https://api.github.com/repos/${a.depot}/actions/workflows/${workflow}/dispatches`, {
@@ -2828,11 +2831,19 @@ function preparerTactile() {
     if (tire > 90) $("rafraichir").click();
     yTirer = null;
   });
-  $("fab").onclick = () => feuille("Ajouter", [
-    { texte: "Nouvelle tâche", faire: nouvelleTache },
-    { texte: "Nouvel événement", faire: nouvelEvenement },
-    { texte: "Planifier la journée", faire: () => { aller("chronos"); setTimeout(() => document.querySelector(".grille-plan")?.scrollIntoView({ block: "center" }), 60); } },
-  ]);
+  // Bouton + : actions rapides, à portée de pouce (créer, puis réglages du moment).
+  $("fab").onclick = () => {
+    const mode = lirePref("nexus-mode", "auto"), prive = document.documentElement.classList.contains("prive");
+    const suivant = { auto: "matin", matin: "journee", journee: "soir", soir: "auto" }[mode] || "auto";
+    feuille("Actions rapides", [
+      { texte: "Nouvelle tâche", faire: nouvelleTache },
+      { texte: "Nouvel événement", faire: nouvelEvenement },
+      { texte: "Planifier la journée", faire: () => { aller("chronos"); setTimeout(() => document.querySelector(".grille-plan")?.scrollIntoView({ block: "center" }), 60); } },
+      { texte: "Accueil : mode " + MODES_ACCUEIL.find((m) => m.id === suivant).nom.toLowerCase(), faire: () => { if (courant !== "nexus") aller("nexus"); choisirMode(suivant); } },
+      { texte: prive ? "Quitter le mode discret" : "Mode discret", faire: basculerDiscret },
+      { texte: "Actualiser les données", faire: () => $("rafraichir").click() },
+    ]);
+  };
 }
 function ouvrirAide() { $("aide-clavier").hidden = false; $("aide-fermer").focus(); }
 function fermerAide() { $("aide-clavier").hidden = true; }
@@ -3016,7 +3027,17 @@ async function recharger() {
   try { const p = await telecharger(); donnees = appliquerFaites(await dechiffrer(p, cle)); paquetCourant = p; rendre(); return true; }
   catch { location.reload(); return false; }
 }
-$("rafraichir").onclick = async () => { if (await recharger()) demanderPassage(true); };
+$("rafraichir").onclick = async () => { if (!navigator.onLine) return avis("Hors connexion : tu vois les données gardées sur l'appareil.", true); if (await recharger()) demanderPassage(true); };
+/* Connectivité : bandeau discret quand le réseau tombe ; les données affichées restent celles gardées sur l'appareil. */
+function majConnexion() {
+  const hors = !navigator.onLine;
+  document.documentElement.classList.toggle("sans-reseau", hors);
+  $("hors-ligne").hidden = !hors;
+  $("hors-ligne").textContent = hors ? "Hors connexion · données de " + (donnees ? quand(donnees.maj) : "la dernière visite") + " gardées sur l'appareil. Les actions reprendront avec le réseau." : "";
+}
+addEventListener("offline", () => { majConnexion(); });
+addEventListener("online", () => { majConnexion(); avis("Connexion retrouvée."); if (donnees && !DEMO) recharger(); });
+majConnexion();
 $("verrouiller").onclick = async () => { await oublierCle(); location.reload(); };
 addEventListener("hashchange", () => aller(location.hash.slice(1), true));
 document.addEventListener("visibilitychange", async () => { if (!document.hidden && cle && await recharger()) demanderPassage(false); });
