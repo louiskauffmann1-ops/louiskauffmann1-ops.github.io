@@ -34,6 +34,7 @@ const I = {
   epargne: '<path d="M12 21c-4.4 0-8-3.1-8-7 0-3.1 2.3-5.7 5.5-6.6"/><path d="M12 21c4.4 0 8-3.1 8-7s-3.6-7-8-7"/><path d="M12 3v4M10 5h4"/>',
   comptes: '<rect x="2.5" y="5" width="19" height="14" rx="3"/><path d="M2.5 10h19M6.5 15h4"/>',
   reglages: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>',
+  prevision: '<path d="M3 17l5-5 4 3 4-6"/><path d="M16 9l5-3" stroke-dasharray="2 2.5"/><path d="M3 21h18"/>',
   recurrents: '<path d="M17 2l4 4-4 4"/><path d="M3 11V9a3 3 0 0 1 3-3h15"/><path d="M7 22l-4-4 4-4"/><path d="M21 13v2a3 3 0 0 1-3 3H3"/>',
   alerte: '<path d="M12 3 2 20h20z"/><path d="M12 10v4M12 17h.01"/>', fleche: '<path d="m9 6 6 6-6 6"/>',
 };
@@ -118,8 +119,8 @@ async function faire(action, { redessiner = true } = {}) {
 /* ---------------------------------------------------------------- Structure */
 // Fintech Premium : barre latérale sur ordinateur, pastilles en haut sur téléphone (la barre NEXUS occupe le bas).
 // Budgets arrivera avec P3 ; Importer et Paramètres sont des boutons à part.
-const ONGLETS = [["apercu", "Vue globale", "apercu"], ["operations", "Opérations", "operations"], ["recurrents", "Récurrents", "recurrents"], ["epargne", "Épargne", "epargne"], ["comptes", "Comptes", "comptes"]];
-const TITRES = { apercu: "Vue globale", operations: "Opérations", recurrents: "Récurrents et abonnements", epargne: "Épargne", comptes: "Comptes", importer: "Importer des relevés", reglages: "Paramètres" };
+const ONGLETS = [["apercu", "Vue globale", "apercu"], ["operations", "Opérations", "operations"], ["recurrents", "Récurrents", "recurrents"], ["prevision", "Prévision", "prevision"], ["epargne", "Épargne", "epargne"], ["comptes", "Comptes", "comptes"]];
+const TITRES = { apercu: "Vue globale", operations: "Opérations", recurrents: "Récurrents et abonnements", prevision: "Prévision de trésorerie", epargne: "Épargne", comptes: "Comptes", importer: "Importer des relevés", reglages: "Paramètres" };
 const MOIS_NOMS = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre"];
 function vue() {
   if (!P.racine) {
@@ -159,7 +160,7 @@ function dessiner() {
     case "cle": corps = vueCle(); break;
     case "ancienne-cle": corps = vueAncienneCle(); break;
     case "erreur": corps = carte("Coffre indisponible", null, el("p", null, P.erreur || "Erreur inconnue."), el("button", { class: "pl-btn", type: "button", onclick: () => location.reload() }, "Recharger")); break;
-    default: corps = ({ apercu: vueApercu, operations: vueOperations, recurrents: vueRecurrents, epargne: vueEpargne, comptes: vueComptes, importer: vueImporter, reglages: vueReglages }[P.onglet] || vueApercu)();
+    default: corps = ({ apercu: vueApercu, operations: vueOperations, recurrents: vueRecurrents, prevision: vuePrevision, epargne: vueEpargne, comptes: vueComptes, importer: vueImporter, reglages: vueReglages }[P.onglet] || vueApercu)();
   }
   const recherche = pret ? el("label", { class: "pl-cherche-haut" }, ICONE(I.recherche),
     el("input", { type: "search", placeholder: "Rechercher une opération", "aria-label": "Rechercher une opération", value: P.onglet === "operations" ? P.filtres.q : "",
@@ -1047,6 +1048,79 @@ function vueRecurrents() {
     carte("Abonnements", el("span", { class: "pl-doux" }, abos.length + " suivis"), abos.length ? el("ul", { class: "pl-recs" }, abos.map(ligne)) : el("p", { class: "pl-doux" }, "Aucun abonnement détecté. Marque une dépense récurrente comme abonnement ci-dessous.")),
     carte("Autres dépenses et revenus récurrents", el("span", { class: "pl-doux" }, autres.length + " détectés"), autres.length ? el("ul", { class: "pl-recs" }, autres.map(ligne)) : el("p", { class: "pl-doux" }, "Rien de régulier sur les 13 derniers mois.")),
     el("p", { class: "pl-doux pl-note" }, "Règle de détection : même tiers, au moins 3 opérations sur 13 mois, intervalle médian proche d'une semaine, d'un mois, d'un trimestre, d'un semestre ou d'un an, et au moins 60 % des intervalles réguliers. Aucun abonnement n'est résilié par PLOUTOS."));
+}
+
+/* ---------------------------------------------------------------- Prévision de trésorerie (spec 7.11) */
+const NATURES_FLUX = { confirme: ["Confirmé", "vert", "Montant et date saisis par toi"], attendu: ["Attendu", "lilas", "Récurrence confirmée, abonnement ou confiance forte : date estimée"],
+  estime: ["Estimé", "miel", "Récurrence détectée avec une confiance moyenne : montant et date estimés"], hypothese: ["Hypothèse", "", "Calculé selon tes hypothèses, pas une opération attendue"] };
+function courbePrevision(courbe) {
+  const pts = courbe.filter((p) => p.montant != null);
+  if (pts.length < 2) return null;
+  const W = 720, H = 180, G = 8, vals = pts.map((p) => p.montant), min = Math.min(0, ...vals), max = Math.max(0, ...vals), e = max - min || 1;
+  const X = (i) => G + i / (pts.length - 1) * (W - 2 * G), Y = (v) => H - G - (v - min) / e * (H - 2 * G);
+  const ligne = pts.map((p, i) => (i ? "L" : "M") + X(i).toFixed(1) + " " + Y(p.montant).toFixed(1)).join(" ");
+  const bas = pts.reduce((m, p, i) => (p.montant < pts[m].montant ? i : m), 0);
+  return s("svg", { viewBox: `0 0 ${W} ${H}`, class: "pl-prev-courbe", role: "img",
+    "aria-label": `Solde prévu des comptes courants : de ${euros(pts[0].montant)} aujourd'hui à ${euros(pts.at(-1).montant)} le ${dateCourte(pts.at(-1).date)}, au plus bas ${euros(pts[bas].montant)} le ${dateCourte(pts[bas].date)}` },
+    s("line", { x1: G, x2: W - G, y1: Y(0), y2: Y(0), stroke: "var(--pl-corail)", "stroke-dasharray": "4 4", "stroke-width": 1, opacity: min < 0 ? 1 : .35 }),
+    [30, 60].filter((j) => j < pts.length).map((j) => s("line", { x1: X(j), x2: X(j), y1: G, y2: H - G, stroke: "var(--pl-ligne)", "stroke-width": 1 })),
+    s("path", { d: ligne, fill: "none", stroke: "var(--pl-vert)", "stroke-width": 2, "stroke-linejoin": "round" }),
+    s("circle", { cx: X(bas), cy: Y(pts[bas].montant), r: 4, fill: pts[bas].montant < 0 ? "var(--pl-corail)" : "var(--pl-miel)" }));
+}
+function vuePrevision() {
+  const etat = E(), auj = aujourdhui();
+  const pv = M.prevision(etat, auj, 90);
+  const hyp = pv.hypotheses;
+  const nomsComptes = pv.comptes.map((x) => x.compte.nom + " " + (x.solde && x.solde.montant != null ? euros(x.solde.montant) : "non disponible")).join(" · ");
+  if (pv.depart == null) return el("div", { class: "pl-pile" }, carte("Prévision de trésorerie", null,
+    el("p", { class: "pl-doux" }, "Non disponible : aucun solde connu sur les comptes courants. Importe un relevé ou saisis un solde dans Comptes."),
+    el("button", { type: "button", class: "pl-btn", onclick: () => aller("comptes") }, "Aller aux comptes")));
+  const changerHyp = async (h) => { await faire({ type: "hypotheses", hypotheses: h }); avis("Hypothèses mises à jour."); };
+  const libelle = el("input", { type: "text", maxlength: 60, placeholder: "ex. Loyer de janvier, prime", "aria-label": "Libellé" });
+  const date = el("input", { type: "date", min: auj, "aria-label": "Date" });
+  const montant = el("input", { type: "text", inputmode: "decimal", placeholder: "Montant", "aria-label": "Montant (€)" });
+  const sens = el("select", { "aria-label": "Sens" }, el("option", { value: "-1" }, "Dépense"), el("option", { value: "1" }, "Rentrée"));
+  const ajouter = async (e) => {
+    e.preventDefault();
+    const v = M.centimes(montant.value);
+    if (!libelle.value.trim() || !date.value || v == null || v <= 0) return avis("Libellé, date ou montant invalide.", true);
+    await faire({ type: "programme", programme: { id: "p" + Date.now().toString(36), libelle: libelle.value.trim(), date: date.value, montant: Number(sens.value) * v } });
+    avis("Flux programmé ajouté.");
+  };
+  const montantMensuel = el("input", { type: "text", inputmode: "decimal", value: hyp.montantMensuel != null ? String(hyp.montantMensuel / 100).replace(".", ",") : "", placeholder: "ex. 600", "aria-label": "Dépenses courantes par mois (€)" });
+  const b = pv.baseHypothese;
+  return el("div", { class: "pl-pile" },
+    el("section", { class: "pl-hero" }, el("div", { class: "pl-hero-gauche" },
+      el("div", { class: "pl-hero-tete" }, el("span", null, "Comptes courants aujourd'hui"), puceStatut(pv.statut)),
+      el("div", { class: "pl-hero-montant" + (pv.depart < 0 ? " negatif" : "") }, euros(pv.depart)),
+      el("p", { class: "pl-doux" }, nomsComptes + (pv.complet ? "" : " · un compte sans solde n'est pas compté"))),
+      el("div", { class: "pl-kpis trois" }, pv.paliers.map((p) => el("div", { class: "pl-kpi" },
+        el("span", { class: "pl-kpi-nom" }, "Dans " + p.jours + " jours · " + dateCourte(p.date)),
+        el("b", { class: "pl-montant" + (p.solde < 0 ? " negatif" : "") }, euros(p.solde)),
+        el("span", { class: "pl-doux pl-prev-detail" }, ["confirme", "attendu", "estime", "hypothese"].filter((k) => p[k]).map((k) => NATURES_FLUX[k][0].toLowerCase() + " " + euros(p[k], { signe: true })).join(" · ") || "aucun flux prévu"))))),
+    carte("Solde prévu, jour par jour", el("span", { class: "pl-doux" }, pv.minimum ? "au plus bas " + euros(pv.minimum.montant) + " le " + dateCourte(pv.minimum.date) : ""),
+      courbePrevision(pv.courbe),
+      pv.minimum && pv.minimum.montant < 0 ? el("div", { class: "pl-encart corail" }, el("b", null, "Découvert prévu le " + dateCourte(pv.minimum.date) + "."), el("span", null, " Selon ces flux et hypothèses, le solde passerait sous zéro.")) : null,
+      el("div", { class: "pl-prev-legende" }, Object.entries(NATURES_FLUX).map(([k, [n, ton, aide]]) => el("span", null, puce(n, ton, aide), " ", aide)))),
+    carte("Flux à venir · 90 jours", el("span", { class: "pl-doux" }, pv.flux.filter((f) => f.nature !== "hypothese").length + " opérations prévues"),
+      pv.flux.filter((f) => f.nature !== "hypothese").length ? el("ul", { class: "pl-ech" }, pv.flux.filter((f) => f.nature !== "hypothese").map((f) => el("li", null,
+        el("span", { class: "pl-ech-date" }, f.date.slice(8, 10) + "/" + f.date.slice(5, 7)),
+        el("span", null, f.libelle, " ", puce(NATURES_FLUX[f.nature][0], NATURES_FLUX[f.nature][1], NATURES_FLUX[f.nature][2]),
+          f.nature === "confirme" ? el("button", { type: "button", class: "pl-lien danger", "aria-label": "Retirer " + f.libelle, onclick: async () => { await faire({ type: "programme", programme: { id: f.id, libelle: f.libelle }, supprimer: true }); avis("Flux retiré."); } }, "Retirer") : null),
+        el("b", { class: "pl-montant" + (f.montant > 0 ? " positif" : "") }, (f.montant > 0 ? "+" : "") + euros(f.montant)))))
+        : el("p", { class: "pl-doux" }, "Aucun flux connu ou détecté dans les 90 jours."),
+      el("form", { class: "pl-prev-form", onsubmit: ajouter }, el("span", { class: "pl-doux" }, "Programmer un flux connu :"), libelle, date, sens, montant, el("button", { type: "submit", class: "pl-btn" }, ICONE(I.plus), "Ajouter"))),
+    carte("Hypothèses", puce("Configurables", ""),
+      el("fieldset", { class: "pl-prev-hyp" }, el("legend", null, "Dépenses courantes (hors récurrences)"),
+        el("label", { class: "pl-bascule" }, el("input", { type: "radio", name: "pl-dc", checked: hyp.depensesCourantes === "moyenne", onchange: () => changerHyp({ depensesCourantes: "moyenne" }) }),
+          "Moyenne des 90 derniers jours" + (b && b.type === "moyenne" ? " : " + euros(Math.round(b.total / 90 * 30)) + " par mois (" + b.nombre + " dépenses)" : "")),
+        b && b.type === "moyenne" && b.ids.length ? el("button", { type: "button", class: "pl-lien", onclick: () => justifier("Dépenses courantes · 90 jours", b.ids, "Dépenses des 90 derniers jours, hors récurrences détectées. Moyenne = total ÷ 90 × 7, retirée chaque semaine.") }, "Justifier") : null,
+        el("label", { class: "pl-bascule" }, el("input", { type: "radio", name: "pl-dc", checked: hyp.depensesCourantes === "montant", onchange: () => montantMensuel.focus() }), "Montant fixe par mois ", montantMensuel,
+          el("button", { type: "button", class: "pl-lien", onclick: () => { const v = M.centimes(montantMensuel.value); if (v == null || v < 0) return avis("Montant invalide.", true); changerHyp({ depensesCourantes: "montant", montantMensuel: v }); } }, "Appliquer")),
+        el("label", { class: "pl-bascule" }, el("input", { type: "radio", name: "pl-dc", checked: hyp.depensesCourantes === "aucune", onchange: () => changerHyp({ depensesCourantes: "aucune" }) }), "Ne pas en tenir compte")),
+      el("label", { class: "pl-bascule" }, el("input", { type: "checkbox", checked: !!hyp.epargneObjectifs, onchange: (e) => changerHyp({ epargneObjectifs: e.target.checked }) }),
+        "Retirer chaque mois l'effort d'épargne des objectifs (le 1er du mois)")),
+    el("p", { class: "pl-doux pl-note" }, "Départ = somme des soldes connus des comptes courants. Les dates des récurrences sont estimées à partir de leur intervalle habituel. Les crédits apparaissent ici dès qu'ils sont détectés comme récurrents. Aucune donnée n'est inventée : sans solde, la prévision est indisponible."));
 }
 
 /* ---------------------------------------------------------------- Importer */

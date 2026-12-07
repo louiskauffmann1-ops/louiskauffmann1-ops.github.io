@@ -486,3 +486,17 @@ html.prive .pl-rec-tete .pl-montant, html.prive .pl-ech b, html.prive .pl-rec-in
 .pl-obj-infos { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; font-size: 12.5px; color: var(--pl-doux); }
 .pl-obj-hist summary { cursor: pointer; font-size: 12.5px; color: var(--pl-doux); }
 .pl-obj-hist ul { margin: 6px 0 0; padding-left: 18px; font-size: 12.5px; }
+
+/* Prévision de trésorerie (7.11) */
+.pl-kpis.trois { grid-template-columns: repeat(3, minmax(0, 1fr)); align-content: start; }
+.pl-kpis.trois .pl-montant { font-size: 20px; white-space: nowrap; }
+.pl-prev-detail { display: block; font-size: 11.5px; line-height: 1.4; margin-top: 4px; }
+.pl-prev-courbe { width: 100%; height: auto; display: block; margin: 6px 0 10px; }
+.pl-prev-legende { display: grid; gap: 6px; font-size: 12.5px; color: var(--pl-doux); }
+.pl-prev-form { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--pl-ligne); }
+.pl-prev-form input[type="text"] { flex: 1 1 160px; min-width: 0; }
+.pl-prev-form input[inputmode="decimal"] { flex: 0 1 110px; }
+.pl-prev-hyp { border: 0; padding: 0; margin: 0 0 12px; display: grid; gap: 8px; }
+.pl-prev-hyp legend { font-weight: 600; margin-bottom: 6px; }
+.pl-prev-hyp input[inputmode="decimal"] { width: 110px; margin: 0 6px; }
+@media (max-width: 760px) { .pl-kpis.trois { grid-template-columns: minmax(0, 1fr); } }
