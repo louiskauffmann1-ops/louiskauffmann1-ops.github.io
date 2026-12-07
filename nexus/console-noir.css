@@ -390,3 +390,17 @@ html.sans-reseau #rafraichir { opacity: .5; }
   .fr-filtres .hx-segment { max-width: 100%; overflow-x: auto; }
 }
 html.prive .fr-item.fait[style*="ares"] .fr-texte span { filter: blur(7px); }
+
+/* ---------- Étape 5 : matrice d'Eisenhower (HERMÈS, vue Priorités) ---------- */
+.hx-matrice { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.hx-quadrant { min-width: 0; border: 1px solid var(--nt-bord-doux); border-radius: 10px; background: var(--nt-noir); padding: 8px 10px; border-top: 2px solid var(--t); min-height: 120px; }
+.hx-quadrant .hx-colonne-tete small { display: block; font-weight: 400; color: var(--nt-texte-3); font-size: 11.5px; margin-top: 1px; }
+.hx-mx { display: grid; grid-template-columns: 30px minmax(0, 1fr); align-items: center; }
+.hx-etoile { width: 30px; height: 30px; border: 0; background: none; color: var(--nt-texte-3); font-size: 16px; line-height: 1; cursor: pointer; border-radius: 8px; }
+.hx-etoile:hover, .hx-etoile:focus-visible { color: var(--nt-texte); background: var(--nt-surface); }
+.hx-etoile.oui { color: var(--nt-alerte); }
+@media (max-width: 760px) {
+  .hx-matrice { grid-template-columns: minmax(0, 1fr); }
+  .hx-mx { grid-template-columns: 44px minmax(0, 1fr); }
+  .hx-etoile { width: 44px; height: 44px; }
+}

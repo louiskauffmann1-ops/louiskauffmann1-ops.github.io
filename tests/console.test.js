@@ -127,7 +127,7 @@ test("console : ouverture, raccourcis et fraîcheur", { skip: !playwright && "Pl
     assert.ok(await page.locator(".cx-libre").count() >= 1);
     assert.match(await page.innerText(".cx-bandeau"), /En retard · Tâche en retard/);
 
-    // HERMÈS : V change la vue des tâches (Toutes → Aujourd'hui → Échéances), filtres de la boîte.
+    // HERMÈS : V change la vue des tâches (Toutes → Aujourd'hui → Échéances → Priorités), filtres de la boîte.
     await page.keyboard.press("2");
     await attendre(page, () => location.hash === "#hermes");
     const vue = () => page.evaluate(() => document.querySelector('.hx-segment [aria-selected="true"]')?.textContent);
@@ -138,6 +138,14 @@ test("console : ouverture, raccourcis et fraîcheur", { skip: !playwright && "Pl
     assert.equal(await page.locator(".hx .rangee.tache").count(), 1, "aujourd'hui : seulement la tâche en retard");
     await page.keyboard.press("v");
     assert.equal(await page.locator(".hx-colonne").count(), 4);
+    // Priorités (Eisenhower) : la tâche en retard est urgente ; I sur la tâche choisie la rend importante.
+    await page.keyboard.press("v");
+    assert.match(await vue(), /^Priorités/);
+    assert.equal(await page.locator('[data-quadrant="expedier"] .rangee.tache').count(), 1);
+    assert.equal(await page.locator('[data-quadrant="plus-tard"] .rangee.tache').count(), 1);
+    await page.click('[data-quadrant="expedier"] .hx-etoile');
+    await page.waitForSelector('[data-quadrant="faire"] .rangee.tache');
+    assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem("nexus-importantes")).t1.v), true);
     await page.keyboard.press("v");
     assert.match(await vue(), /^Toutes/);
     await page.getByRole("tab", { name: /Non lus/ }).click();

@@ -649,7 +649,7 @@ kbd {
 }
 </style>
 <link rel="stylesheet" href="noir-tech.css?v=2">
-<link rel="stylesheet" href="console-noir.css?v=11">
+<link rel="stylesheet" href="console-noir.css?v=12">
 </head>
 <body>
 <div class="ambiance" aria-hidden="true"><div class="balayage"></div>
@@ -750,7 +750,8 @@ kbd {
         <dt><kbd>D</kbd></dt><dd>Mode discret : masque montants, mails et chiffres à l'écran</dd>
         <dt><kbd>N</kbd></dt><dd>Nouvelle tâche (dans Ctrl+K, tape son titre puis choisis « Nouvelle tâche »)</dd>
         <dt><kbd>S</kbd></dt><dd>Vue semaine (agenda, échéances, budget, sport)</dd>
-        <dt><kbd>V</kbd></dt><dd>HERMÈS : vue des tâches suivante (Toutes, Aujourd'hui, Échéances)</dd>
+        <dt><kbd>V</kbd></dt><dd>HERMÈS : vue des tâches suivante (Toutes, Aujourd'hui, Échéances, Priorités)</dd>
+        <dt><kbd>I</kbd></dt><dd>Marquer la tâche choisie importante (ou plus)</dd>
         <dt><kbd>R</kbd></dt><dd>Actualiser les données</dd>
         <dt><kbd>H</kbd></dt><dd>Santé du système : workflows, briefing, flux, notifications</dd>
         <dt><kbd>?</kbd></dt><dd>Cette aide</dd>
@@ -1747,7 +1748,46 @@ async function cocher(t, bouton) {
 /* HERMÈS en NOIR TECH : tes tâches à gauche (trois vues sur la même liste : Toutes, Aujourd'hui, Échéances),
    la boîte de réception à droite avec des filtres par libellé, puis le résumé du briefing et le bilan.
    Touche V : vue suivante. Pas d'IA ici en dehors de ce qui existait (brouillon B, tri du briefing). */
-const VUES_TACHES = [["toutes", "Toutes"], ["aujourdhui", "Aujourd'hui"], ["echeances", "Échéances"]];
+const VUES_TACHES = [["toutes", "Toutes"], ["aujourdhui", "Aujourd'hui"], ["echeances", "Échéances"], ["priorites", "Priorités"]];
+/* Matrice d'Eisenhower : « importante » est choisi par Louis (étoile, touche I), « urgente » vient de l'échéance
+   (en retard, aujourd'hui ou demain). Le choix part dans etat/taches.json ; en attendant, il est gardé sur l'appareil. */
+function lireImportantes() { try { return JSON.parse(localStorage.getItem("nexus-importantes") || "{}"); } catch { return {}; } }
+function garderImportantes(x) { try { localStorage.setItem("nexus-importantes", JSON.stringify(x)); } catch {} }
+function estImportante(t) {
+  const o = lireImportantes()[t.id];
+  return o && Date.now() - o.t < 864e5 ? o.v : !!t.importante;
+}
+const estUrgente = (t) => t.retard || (t.echeance && joursEntre(t.echeance) <= 1);
+async function basculerImportante(t) {
+  const vers = !estImportante(t);
+  const envoyer = (v) => lancerTache({ email_id: t.id, action: v ? "importante" : "normale" });
+  const garder = (v) => { const x = lireImportantes(); x[t.id] = { v, t: Date.now() }; garderImportantes(x); };
+  try { await envoyer(vers); } catch (e) { return avis(e instanceof TypeError ? "Pas de connexion. Réessaie." : e.message, true); }
+  garder(vers);
+  proposerAnnulation((vers ? "Importante : " : "Plus importante : ") + t.titre, async () => { await envoyer(!vers); garder(!vers); rendre(); });
+  rendre();
+}
+function etoile(t) {
+  const oui = estImportante(t);
+  return el("button", { class: "hx-etoile" + (oui ? " oui" : ""), type: "button", "aria-pressed": String(oui), title: (oui ? "Retirer l'importance" : "Marquer importante") + " (I)",
+    "aria-label": (oui ? "Retirer l'importance : " : "Marquer importante : ") + t.titre, onclick: () => basculerImportante(t) }, oui ? "★" : "☆");
+}
+function matriceTaches(taches) {
+  const cases = [
+    ["faire", "Faire maintenant", "Importante et urgente", (t) => estImportante(t) && estUrgente(t), "var(--nt-erreur)"],
+    ["planifier", "Planifier", "Importante, pas urgente", (t) => estImportante(t) && !estUrgente(t), "var(--nt-hermes)"],
+    ["expedier", "Expédier", "Urgente, peu importante", (t) => !estImportante(t) && estUrgente(t), "var(--nt-alerte)"],
+    ["plus-tard", "Plus tard ou laisser", "Ni urgente ni importante", (t) => !estImportante(t) && !estUrgente(t), "var(--nt-titane)"],
+  ];
+  return el("div", null,
+    el("div", { class: "hx-matrice" }, cases.map(([k, nom, sous, test, teinte]) => {
+      const ts = taches.filter(test);
+      return el("div", { class: "hx-quadrant", "data-quadrant": k, style: `--t:${teinte}` },
+        el("div", { class: "hx-colonne-tete" }, el("span", null, nom, el("small", null, sous)), el("span", { class: "n" }, String(ts.length))),
+        ts.length ? el("ul", { class: "liste" }, ts.map((t) => el("li", { class: "hx-mx" }, etoile(t), ligneTache(t)))) : el("div", { class: "hx-vide" }, "Rien"));
+    })),
+    el("p", { class: "hx-note" }, "Urgente : en retard, pour aujourd'hui ou pour demain. Importante : c'est toi qui choisis, avec l'étoile ou la touche I sur la tâche choisie."));
+}
 let vueTaches = "toutes", filtreMails = "tous";
 function colonneTache(t) {
   if (t.retard) return "retard";
@@ -1778,6 +1818,8 @@ function vueHermes(d) {
     corpsTaches = el("div", { class: "hx-colonnes" }, cols.map(([k, nom, teinte]) => el("div", { class: "hx-colonne", style: `--t:${teinte}` },
       el("div", { class: "hx-colonne-tete" }, el("span", null, nom), el("span", { class: "n" }, String(par[k].length))),
       par[k].length ? el("ul", { class: "liste" }, par[k].map((t) => el("li", null, ligneTache(t)))) : el("div", { class: "hx-vide" }, "Rien"))));
+  } else if (vueTaches === "priorites") {
+    corpsTaches = h.taches.length ? matriceTaches(h.taches) : el("div", { class: "nt-vide" }, "Aucune tâche ouverte.");
   } else if (vueTaches === "aujourdhui") {
     const reste = h.taches.length - duJour.length;
     corpsTaches = duJour.length ? liste(duJour, "", ligneTache)
@@ -2851,6 +2893,7 @@ function feuilleTache(t) {
     { texte: "+1 jour", faire: () => repousser(t, 1) },
     { texte: "+1 semaine", faire: () => repousser(t, 7) },
     { texte: "Modifier le titre ou l'échéance", faire: () => ouvrirEdition(t) },
+    { texte: estImportante(t) ? "☆  Retirer l'importance" : "★  Marquer importante", faire: () => basculerImportante(t) },
     { texte: "Planifier aujourd'hui (CHRONOS)", faire: () => { tachePlanifiee = t.id; aller("chronos"); setTimeout(() => document.querySelector(".grille-plan")?.scrollIntoView({ block: "center" }), 60); } },
     t.lien ? { texte: "Ouvrir le mail", lien: t.lien } : null,
   ]);
@@ -3016,6 +3059,7 @@ function preparerClavier() {
     else if (listes && (k === "k" || k === "K" || k === "ArrowUp" && selection.index >= 0)) choisirLigne(selection.index < 0 ? 0 : selection.index - 1);
     else if (listes && (k === "x" || k === "X")) cocherChoisie();
     else if (listes && (k === "p" || k === "P")) { const t = tacheChoisie(); t ? repousser(t, ev.shiftKey ? 7 : 1) : avis("Choisis d'abord une tâche avec J ou K.", true); }
+    else if (listes && (k === "i" || k === "I")) { const t = tacheChoisie(); t ? basculerImportante(t) : avis("Choisis d'abord une tâche avec J ou K.", true); }
     else if (listes && (k === "m" || k === "M")) { const t = tacheChoisie(); t ? ouvrirEdition(t) : avis("Choisis d'abord une tâche avec J ou K.", true); }
     else if (listes && (k === "b" || k === "B")) agirMailChoisi("brouillon");
     else if (listes && (k === "c" || k === "C")) agirMailChoisi("agenda");
