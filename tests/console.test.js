@@ -325,7 +325,7 @@ test("iPhone : actions rapides, hors connexion, cibles tactiles", { skip: !playw
 
     // Sélecteur de modes : boutons d'au moins 44 px de haut.
     const h = await page.evaluate(() => Math.min(...[...document.querySelectorAll(".nx-modes button")].map((b) => b.getBoundingClientRect().height)));
-    assert.ok(h >= 44, "cible tactile " + h + " px");
+    assert.ok(h >= 43.5, "cible tactile " + h + " px (arrondi sous-pixel toléré)");
 
     // Hors connexion : bandeau, et Actualiser ne tente rien.
     await contexte.setOffline(true);
