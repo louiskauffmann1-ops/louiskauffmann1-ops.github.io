@@ -649,7 +649,7 @@ kbd {
 }
 </style>
 <link rel="stylesheet" href="noir-tech.css?v=3">
-<link rel="stylesheet" href="console-noir.css?v=21">
+<link rel="stylesheet" href="console-noir.css?v=22">
 </head>
 <body>
 <div class="ambiance" aria-hidden="true"><div class="balayage"></div>
@@ -2317,7 +2317,87 @@ function vueChronos(d) {
       el("div", { class: "s7", id: "focus-sessions" }, carteFocus(d)),
       el("div", { class: "s5", id: "comptes-rebours" }, carteRebours()),
       el("div", { class: "s12", id: "routines" }, carteRoutines()),
+      el("div", { class: "s12", id: "budget-temps" }, carteBudgetTemps(d)),
       el("div", { class: "s12", id: "frise" }, carteFrise(d))));
+}
+/* Budget temps (spec 6.12) : les 168 heures de la semaine réparties en catégories personnalisables.
+   Cible = choisie ici. Planifié = événements de l'agenda de la semaine (lundi à dimanche), classés par mots-clés du titre.
+   Mesuré = seulement là où une source existe : séances Hevy (ARÈS) et sessions focus. Ailleurs : « non mesuré », jamais 0. */
+const BUDGET_TEMPS_DEFAUT = { focus: "travail", categories: [
+  { id: "sommeil", nom: "Sommeil", cible: 56, mots: "" },
+  { id: "travail", nom: "Travail", cible: 35, mots: "travail, reunion, client, call, boulot" },
+  { id: "sport", nom: "Sport", cible: 5, mots: "sport, salle, muscu, course, footing, yoga" },
+  { id: "apprentissage", nom: "Apprentissage", cible: 6, mots: "cours, ecole, bachelor, formation, examen" },
+  { id: "projets", nom: "Projets", cible: 5, mots: "projet" },
+  { id: "quotidien", nom: "Vie quotidienne", cible: 14, mots: "courses, menage, medecin, dentiste, banque" },
+  { id: "deplacements", nom: "Déplacements", cible: 5, mots: "train, vol, trajet, aeroport" },
+  { id: "loisirs", nom: "Loisirs", cible: 8, mots: "cine, concert, diner, resto, apero, match" },
+  { id: "libre", nom: "Temps libre", cible: 34, mots: "" },
+] };
+const lireBudgetTemps = () => { const b = lireJson("nexus-budget-temps", null); return b && Array.isArray(b.categories) ? b : JSON.parse(JSON.stringify(BUDGET_TEMPS_DEFAUT)); };
+let budgetTempsEdition = false;
+function classerEvenement(titre, categories) {
+  const t = sansAccent(titre);
+  for (const c of categories) for (const m of (c.mots || "").split(",").map((x) => sansAccent(x.trim())).filter(Boolean)) if (t.includes(m)) return c.id;
+  return null;
+}
+function calculBudgetTemps(d, b) {
+  const sem = d.chronos.semaine, lundi = sem && sem.lundi;
+  const planifie = {}, nonClasses = [];
+  for (const e of (sem && sem.evenements) || []) {
+    const c = classerEvenement(e.titre, b.categories);
+    if (c) planifie[c] = (planifie[c] || 0) + e.minutes; else nonClasses.push(e);
+  }
+  const mesure = {};
+  if (d.ares && !d.ares.erreur && d.ares.semaine && d.ares.semaine.minutes != null && b.categories.some((c) => c.id === "sport")) mesure.sport = { minutes: d.ares.semaine.minutes, source: "Hevy" };
+  if (lundi && b.focus && b.categories.some((c) => c.id === b.focus)) {
+    const m = lireJson("nexus-focus-historique", []).filter((s) => jourParis(new Date(s.debut)) >= lundi).reduce((t2, s) => t2 + (s.effective || 0), 0);
+    mesure[b.focus] = { minutes: (mesure[b.focus] ? mesure[b.focus].minutes : 0) + m, source: (mesure[b.focus] ? mesure[b.focus].source + " + " : "") + "sessions focus" };
+  }
+  return { sem, planifie, nonClasses, mesure, totalCible: b.categories.reduce((t2, c) => t2 + (+c.cible || 0), 0),
+    totalPlanifie: Object.values(planifie).reduce((t2, x) => t2 + x, 0) + nonClasses.reduce((t2, e) => t2 + e.minutes, 0) };
+}
+function carteBudgetTemps(d) {
+  const b = lireBudgetTemps(), r = calculBudgetTemps(d, b);
+  const redessiner = () => { const z = $("budget-temps"); if (z) z.replaceChildren(carteBudgetTemps(d)); };
+  const garder = (x) => { garderJson("nexus-budget-temps", x); redessiner(); };
+  const h = (min) => { const hh = Math.floor(min / 60), mm = Math.round(min % 60); return hh + " h" + (mm ? " " + String(mm).padStart(2, "0") : ""); };
+  const echelle = Math.max(1, ...b.categories.map((c) => Math.max(+c.cible || 0, (r.planifie[c.id] || 0) / 60)));
+  const lignes = el("div", { class: "bt-table", role: "table", "aria-label": "Budget temps de la semaine" },
+    el("div", { class: "bt-ligne bt-entete", role: "row" }, ["Catégorie", "Cible", "Planifié", "Mesuré", "Pointillé : cible · barre : planifié"].map((x, i) => el("span", { role: "columnheader", class: i && i < 4 ? "num" : i === 4 ? "bt-legende" : null }, x))),
+    b.categories.map((c) => {
+      const p = r.planifie[c.id] || 0, m = r.mesure[c.id];
+      return el("div", { class: "bt-ligne", role: "row" },
+        el("span", { role: "cell", class: "bt-nom" }, c.nom),
+        el("span", { role: "cell", class: "num" }, (+c.cible || 0) + " h"),
+        el("span", { role: "cell", class: "num" }, r.sem && !r.sem.erreur ? h(p) : "—"),
+        el("span", { role: "cell", class: "num" + (m ? "" : " bt-nm") }, m ? h(m.minutes) : "non mesuré", m ? el("small", null, m.source) : null),
+        el("span", { role: "cell", class: "bt-barres", "aria-hidden": "true" },
+          el("span", { class: "bt-cible", style: "width:" + ((+c.cible || 0) / echelle * 100).toFixed(1) + "%" }),
+          el("span", { class: "bt-plan", style: "width:" + (p / 60 / echelle * 100).toFixed(1) + "%" })));
+    }));
+  const reste = 168 - r.totalCible;
+  const edition = budgetTempsEdition ? el("div", { class: "bt-edition" },
+    b.categories.map((c, i) => el("div", { class: "bt-edit-ligne" },
+      el("input", { type: "text", value: c.nom, maxlength: 30, "aria-label": "Nom de la catégorie", onchange: (e) => { b.categories[i].nom = e.target.value.trim() || c.nom; garder(b); } }),
+      el("input", { type: "number", min: 0, max: 168, step: 0.5, value: c.cible, "aria-label": "Cible en heures pour " + c.nom, onchange: (e) => { b.categories[i].cible = Math.max(0, Math.min(168, +e.target.value || 0)); garder(b); } }),
+      el("input", { type: "text", value: c.mots, placeholder: "mots-clés du titre, séparés par des virgules", "aria-label": "Mots-clés pour " + c.nom, onchange: (e) => { b.categories[i].mots = e.target.value; garder(b); } }),
+      el("button", { type: "button", class: "nt-lien", "aria-label": "Retirer " + c.nom, onclick: () => { b.categories.splice(i, 1); garder(b); } }, "✕"))),
+    el("div", { class: "bt-edit-pied" },
+      el("button", { type: "button", class: "nt-lien", onclick: () => { b.categories.push({ id: "c" + Date.now().toString(36), nom: "Nouvelle catégorie", cible: 0, mots: "" }); garder(b); } }, "+ Ajouter une catégorie"),
+      el("label", null, "Les sessions focus comptent pour ", el("select", { "aria-label": "Catégorie des sessions focus", onchange: (e) => { b.focus = e.target.value; garder(b); } },
+        el("option", { value: "" }, "aucune catégorie"), b.categories.map((c) => el("option", { value: c.id, selected: b.focus === c.id }, c.nom)))),
+      el("button", { type: "button", class: "nt-lien", onclick: () => { localStorage.removeItem("nexus-budget-temps"); redessiner(); } }, "Revenir aux catégories d'exemple"))) : null;
+  return carte("chronos", "chronos", "Budget temps · 168 h",
+    el("p", { class: "hx-note bt-resume" }, "Cibles : " + r.totalCible + " h sur 168" + (reste > 0 ? " (" + reste + " h non attribuées)" : reste < 0 ? " · dépasse de " + -reste + " h" : "") +
+      (r.sem && !r.sem.erreur ? " · planifié cette semaine : " + h(r.totalPlanifie) + " dans l'agenda" : " · agenda de la semaine non disponible")),
+    lignes,
+    r.nonClasses.length ? el("details", { class: "bt-nc" }, el("summary", null, "Non classé : " + h(r.nonClasses.reduce((t2, e) => t2 + e.minutes, 0)) + " (" + r.nonClasses.length + " événement" + (r.nonClasses.length > 1 ? "s" : "") + ")"),
+      el("ul", null, r.nonClasses.map((e) => el("li", null, e.titre + " · " + h(e.minutes)))), el("p", { class: "hx-note" }, "Ajoute un mot de leur titre à une catégorie pour les classer.")) : null,
+    edition,
+    el("div", { class: "nt-carte-pied" },
+      el("button", { type: "button", class: "nt-lien nx-lien", "aria-expanded": String(budgetTempsEdition), onclick: () => { budgetTempsEdition = !budgetTempsEdition; redessiner(); } }, budgetTempsEdition ? "Terminer" : "Personnaliser les catégories"),
+      el("span", { class: "nt-etat " + (r.sem && !r.sem.erreur ? "ok" : "inconnu") }, el("span", { class: "signe" }, r.sem && !r.sem.erreur ? "●" : "○"), "Google Agenda " + sync(d) + " · cibles sur cet appareil")));
 }
 /* Routines (spec 6.14) : quotidiennes, hebdomadaires, mensuelles ou tous les N jours. Chaque occurrence peut être
    faite, annulée (exception) ou reportée à une autre date. Le prévu et le réalisé sont comptés séparément.

@@ -881,3 +881,44 @@ test("CHRONOS : routines (prévue, faite, reportée, annulée, bilan prévu / r�
     s.close();
   }
 });
+
+test("CHRONOS : budget temps (cible, planifié par mots-clés, mesuré seulement avec une source)", { skip: !playwright && "Playwright absent" }, async () => {
+  const s = await serveur();
+  const navigateur = await playwright.chromium.launch();
+  try {
+    const page = await navigateur.newPage({ viewport: { width: 1440, height: 900 } });
+    const erreurs = [];
+    page.on("pageerror", (e) => erreurs.push(e.message));
+    await page.clock.install({ time: new Date(MAINTENANT) });
+    const d = donnees();
+    d.chronos.semaine = { lundi: "2026-12-07", evenements: [
+      { titre: "École – bachelor", debut: "2026-12-07T09:30:00+01:00", minutes: 480 },
+      { titre: "Séance de sport", debut: "2026-12-08T18:00:00+01:00", minutes: 90 },
+      { titre: "Rendez-vous mystère", debut: "2026-12-09T12:00:00+01:00", minutes: 60 }] };
+    d.ares = { objectif: 4, semaine: { seances: 1, volume: 5000, minutes: 75 }, semaines: [], records: [], dernieres: [] };
+    await page.addInitScript((x) => { window.NEXUS_DEMO = x; sessionStorage.setItem("nexus-demarre", "1");
+      localStorage.setItem("nexus-focus-historique", JSON.stringify([{ debut: Date.parse("2026-12-07T10:00:00Z"), fin: Date.parse("2026-12-07T10:50:00Z"), prevue: 50, effective: 45, tache: "", issue: "terminee" },
+        { debut: Date.parse("2026-12-04T10:00:00Z"), fin: 0, prevue: 25, effective: 25, tache: "", issue: "terminee" }])); }, d);
+    await page.goto(`http://127.0.0.1:${s.address().port}/index.html`);
+    await page.waitForSelector("#appli:not([hidden])");
+    await page.keyboard.press("3");
+    await page.waitForSelector("#budget-temps");
+    const ligne = (n) => page.innerText(`#budget-temps .bt-ligne:has(.bt-nom:text-is("${n}"))`);
+    assert.match(await ligne("Apprentissage"), /6 h\s+8 h\s+non mesuré/);
+    assert.match(await ligne("Sport"), /1 h 30\s+1 h 15\s+Hevy/);
+    assert.match(await ligne("Travail"), /0 h\s+0 h 45\s+sessions focus/, "seule la session de cette semaine compte");
+    assert.match(await ligne("Sommeil"), /56 h\s+0 h\s+non mesuré/);
+    assert.match(await page.innerText("#budget-temps"), /Non classé : 1 h \(1 événement\)/);
+    assert.match(await page.innerText("#budget-temps"), /Cibles : 168 h sur 168/);
+    // Ajouter un mot-clé classe l'événement.
+    await page.click('#budget-temps button:has-text("Personnaliser les catégories")');
+    await page.fill('#budget-temps [aria-label="Mots-clés pour Loisirs"]', "mystere");
+    await page.press('#budget-temps [aria-label="Mots-clés pour Loisirs"]', "Tab");
+    assert.match(await ligne("Loisirs"), /8 h\s+1 h/);
+    assert.doesNotMatch(await page.innerText("#budget-temps"), /Non classé/);
+    assert.deepEqual(erreurs, []);
+  } finally {
+    await navigateur.close();
+    s.close();
+  }
+});
