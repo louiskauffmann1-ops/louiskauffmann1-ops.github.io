@@ -286,3 +286,13 @@ html .pl-hero-montant { font-weight: 600; }
 .px-flux .principal { font-size: 14px; }
 .px-flux a.rangee:hover .principal { color: var(--nt-texte); text-decoration: underline; text-decoration-color: var(--nt-pheme); text-underline-offset: 3px; }
 .px .hx-barre { gap: 10px; }
+
+/* ---------- ARÈS (.ax-*) ---------- */
+.ax-grille { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 18px; align-items: start; }
+.ax-record { grid-template-columns: minmax(0, 1fr) auto auto; gap: 14px; }
+.ax-valeur { display: grid; justify-items: end; gap: 2px; }
+.ax-valeur b { font: 600 17px/1.1 var(--nt-mono); }
+.ax-valeur span { font: 400 11px/1 var(--nt-mono); color: var(--nt-texte-3); }
+.ax-valeur .positif { color: var(--nt-ok); } .ax-valeur .negatif { color: var(--nt-erreur); }
+@media (max-width: 1100px) { .ax-grille { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 760px) { .ax-record svg { display: none; } .ax-record { grid-template-columns: minmax(0, 1fr) auto; } }

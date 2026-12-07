@@ -153,6 +153,13 @@ test("console : ouverture, raccourcis et fraîcheur", { skip: !playwright && "Pl
     await page.getByRole("tab", { name: "Toutes", exact: true }).click();
     assert.equal(await page.locator(".px-flux").count(), 1);
 
+    // ARÈS sans Hevy : « non connecté », aucun chiffre inventé.
+    await page.keyboard.press("6");
+    await attendre(page, () => location.hash === "#ares");
+    const ares = await page.innerText("#vue");
+    assert.match(ares, /Hevy n'est pas connecté/);
+    assert.doesNotMatch(ares, /\b0\s*\/\s*\d|0 séance|0,0 t/);
+
     // 1 : retour à NEXUS ; un raccourci tapé dans un champ ne déclenche rien.
     await page.keyboard.press("1");
     await attendre(page, () => location.hash === "#nexus");
