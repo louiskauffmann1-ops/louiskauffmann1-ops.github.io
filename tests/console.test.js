@@ -82,6 +82,15 @@ test("console : ouverture, raccourcis et fraîcheur", { skip: !playwright && "Pl
     // Pastille de fraîcheur : données de 5 h en pleine journée = à surveiller.
     await page.waitForSelector("#puce-synchro.vieux");
 
+    // Accueil NOIR TECH : six cartes, bandeau Attention (données en retard), aucun faux zéro ni score global.
+    assert.equal(await page.locator("#vue .nt-carte").count(), 7);
+    const accueil = await page.innerText("#vue");
+    assert.match(accueil, /Attention/);
+    assert.match(accueil, /non disponible/, "budget sans PLOUTOS ouvert : non disponible, pas 0 €");
+    assert.doesNotMatch(accueil, /(^|[^0-9\s\u00a0\u202f])\s*0,00\s*€/m);
+    assert.doesNotMatch(accueil, /\d+\s*%/, "pas de pourcentage global");
+    assert.doesNotMatch(accueil, /\b0\s*\/\s*\d+\s*séances/, "Hevy absent : pas de 0 séance");
+
     // H : santé du système, avec la fraîcheur en tête.
     await page.keyboard.press("h");
     await page.waitForSelector("#fenetre-sante:not([hidden])");

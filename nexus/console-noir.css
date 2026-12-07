@@ -1,0 +1,207 @@
+/* Console NEXUS en NOIR TECH (étape 3 de la refonte, décembre 2026).
+   Chargé après le style d'origine de index.html : on remplace les couleurs, les polices et les effets
+   HUD (lueurs, grille, balayage, coins coupés) par les jetons de noir-tech.css, sans toucher au
+   fonctionnement. Les modules gardent leur structure ; l'accueil a sa propre mise en page (.nx-*). */
+
+:root, :root[data-theme="clair"] {
+  --fond: var(--nt-carbon);
+  --ligne: var(--nt-bord-doux);
+  --ligne-forte: var(--nt-bord);
+  --texte: var(--nt-texte);
+  --doux: var(--nt-texte-2);
+  --tres-doux: var(--nt-texte-3);
+  --alerte: var(--nt-erreur);
+  --ambre: var(--nt-alerte);
+  --nexus: var(--nt-argent);
+  --hermes: var(--nt-hermes);
+  --chronos: var(--nt-chronos);
+  --ploutos: var(--nt-ploutos);
+  --pheme: var(--nt-pheme);
+  --ares: var(--nt-ares);
+  --titre: var(--nt-police);
+  --corps: var(--nt-police);
+  --mono: var(--nt-mono);
+  --surface-cmd: var(--nt-graphite);
+  --surface-haute: var(--nt-graphite);
+  --voile: rgba(0, 0, 0, .55);
+}
+:root[data-theme="clair"] { --voile: rgba(20, 24, 30, .3); --nexus: #4b5561; }
+body { font: 400 15px/1.5 var(--nt-police); letter-spacing: -.005em; }
+
+/* Ambiance : plus de grille ni de balayage, seulement le reflet argenté de la maquette. */
+.ambiance::before {
+  background: radial-gradient(900px 520px at 80% -10%, rgba(213, 218, 225, .07), transparent 62%),
+    radial-gradient(700px 420px at 0% 110%, rgba(135, 145, 158, .04), transparent 60%);
+}
+.ambiance::after, .balayage { display: none; }
+.vagues { position: absolute; top: 0; right: 0; width: 72%; height: 360px; opacity: .8; color: var(--nt-argent); }
+:root[data-theme="clair"] .vagues { opacity: .35; color: var(--nt-titane); }
+
+/* Barre latérale */
+.rail { background: color-mix(in srgb, var(--nt-noir) 86%, transparent); border-right-color: var(--nt-bord-doux); }
+.rail-tete .logo, .rail .logo { color: var(--nt-argent); }
+.onglet .anneau { border: 0; background: none; box-shadow: none !important; border-radius: 8px; }
+.onglet .anneau::after { display: none; }
+.onglet span.nom { font: 600 10px/1 var(--nt-police); letter-spacing: .1em; }
+.onglet:hover, .onglet[aria-current="page"] { color: var(--nt-texte); }
+.onglet .badge { background: var(--nt-erreur); font-family: var(--nt-mono); }
+.onglet.bientot { opacity: .6; }
+@media (min-width: 761px) {
+  .rail { padding: 22px 14px 16px; }
+  .rail-tete { gap: 12px; padding: 4px 10px 26px; }
+  .rail-tete .logo { width: 28px; height: 28px; }
+  .rail-tete span { font: 600 19px/1 var(--nt-police); letter-spacing: .22em; color: var(--nt-texte); }
+  .rail-modules { gap: 4px; }
+  .onglet { grid-template-columns: 22px minmax(0, 1fr) auto; gap: 14px; padding: 9px 12px; border-radius: var(--nt-r-ctrl); color: var(--nt-texte-2); border: 1px solid transparent; }
+  .onglet .anneau { width: 22px; height: 22px; }
+  .onglet svg { width: 19px; height: 19px; }
+  .onglet span.nom { font-size: 13px; font-weight: 500; letter-spacing: .06em; }
+  .onglet .sous { font-size: 11.5px; color: var(--nt-texte-3); }
+  .onglet:hover { background: color-mix(in srgb, var(--nt-surface) 60%, transparent); }
+  .onglet[aria-current="page"] { background: var(--nt-surface); border-color: var(--nt-bord); box-shadow: none; }
+  .onglet[aria-current="page"] .anneau { color: var(--c); }
+  .onglet kbd { opacity: 0; transition: opacity var(--nt-duree); }
+  .onglet:hover kbd, .onglet[aria-current="page"] kbd { opacity: 1; }
+  .onglet .anneau { position: relative; }
+  .onglet .badge { top: -7px; right: -9px; min-width: 16px; height: 16px; padding: 0 4px; font-size: 9.5px; line-height: 16px; border-radius: 8px; }
+  .rail-bas { border-top-color: var(--nt-bord-doux); }
+  .rail-bouton { border-radius: 8px; color: var(--nt-texte-2); font-family: var(--nt-police); }
+  .rail-bouton:hover { background: color-mix(in srgb, var(--nt-surface) 60%, transparent); }
+  .rail-bouton[aria-pressed="true"] { color: var(--nt-texte); }
+  .contenu { padding-left: 36px; padding-right: max(36px, env(safe-area-inset-right, 0px)); }
+  .recherche { width: min(640px, 48vw); }
+}
+
+/* Bandeau du haut : recherche large (Ctrl K), état de synchro discret. */
+.bandeau { background: linear-gradient(var(--nt-carbon) 70%, transparent); padding: 18px 0 14px; }
+.marque { display: none; }
+.puce-etat { border-radius: 999px; border-color: var(--nt-bord-doux); font: 500 11px/1.2 var(--nt-mono); letter-spacing: .02em; text-transform: none; padding: 4px 10px; }
+.puce-etat i { box-shadow: none; background: var(--nt-ok); }
+.puce-etat.vieux i { box-shadow: none; background: var(--nt-alerte); }
+.puces-etat .optionnel { display: none; }
+.commandes { align-items: center; }
+.bandeau { flex-wrap: nowrap; }
+.bandeau .commandes { margin-left: 0; flex: 1; justify-content: flex-end; }
+.bandeau .recherche { margin-right: auto; }
+.recherche { border-radius: var(--nt-r-ctrl); border-color: var(--nt-bord); background: color-mix(in srgb, var(--nt-graphite) 80%, transparent); padding: 10px 14px; font: 400 14px/1 var(--nt-police); }
+.recherche:hover { border-color: var(--nt-titane); }
+
+/* Boutons */
+.cmd { clip-path: none; border-radius: var(--nt-r-ctrl); border-color: var(--nt-bord); background: var(--nt-graphite); font: 500 12.5px/1 var(--nt-police); letter-spacing: .01em; padding: 8px 12px; }
+.cmd:hover { border-color: var(--nt-titane); color: var(--nt-texte); }
+kbd { border-radius: 5px; border-color: var(--nt-bord); border-bottom-width: 1px; font-family: var(--nt-mono); }
+
+/* En-tête des modules */
+.tete-module { border-bottom-color: var(--nt-bord-doux); }
+.tete-module::after { box-shadow: none; height: 2px; width: 56px; border-radius: 2px; }
+.tete-module h1 { font: 600 clamp(28px, 4vw, 40px)/1 var(--nt-police); letter-spacing: -.02em; color: var(--nt-texte); text-shadow: none; }
+.tete-module .epithete { font: 400 13px/1.4 var(--nt-police); letter-spacing: 0; text-transform: none; }
+.tete-module .code { font-family: var(--nt-mono); }
+
+/* Panneaux = cartes NOIR TECH : coins arrondis, filet de couleur du module en haut. */
+.panneau {
+  clip-path: none; border-radius: var(--nt-r-panneau); border-color: var(--nt-bord-doux);
+  background: linear-gradient(180deg, color-mix(in srgb, var(--nt-graphite) 92%, transparent), color-mix(in srgb, var(--nt-noir) 92%, transparent));
+  box-shadow: var(--nt-ombre-1); padding: 18px 20px 18px;
+}
+.panneau::before { left: 20px; width: 56px; height: 2px; box-shadow: none; border-radius: 0 0 2px 2px; }
+.panneau::after { display: none; }
+.panneau.alerte { background: color-mix(in srgb, var(--nt-erreur) 7%, var(--nt-noir)); border-color: color-mix(in srgb, var(--nt-erreur) 35%, transparent); }
+.p-titre h2 { font: 600 15px/1.2 var(--nt-police); letter-spacing: -.005em; color: var(--nt-texte); text-transform: none; }
+.p-titre .meta { font: 500 10.5px/1 var(--nt-police); letter-spacing: .1em; color: var(--nt-texte-3); text-transform: uppercase; }
+.p-titre .compte { border-radius: 6px; border-color: var(--nt-bord); }
+:root[data-theme="clair"] .panneau { background: var(--nt-graphite); box-shadow: 0 1px 2px rgba(20, 24, 30, .06); }
+
+/* Listes, marqueurs, jauges */
+.losange.plein, .barre i, .barre.rouge i, .barre.ambre i, .voyant.ok, .voyant.alerte, .voyant.panne, .rangee.faite .case::after { box-shadow: none; }
+.case { border-radius: 5px; border-color: var(--nt-titane); }
+.case::after { border-radius: 3px; background: transparent; }
+button.case:hover::after { background: color-mix(in srgb, var(--m) 50%, transparent); }
+.rangee.choisie { background: color-mix(in srgb, var(--nt-surface) 85%, transparent); box-shadow: inset 2px 0 0 var(--nt-argent); border-radius: 6px; }
+.etiquette { border-radius: 5px; font-family: var(--nt-mono); }
+.jauge .lib, .chiffre span, .sous-titre, .legende-bilan, .jour h4, .palette-groupe, .j-reglages label, .j-msg b { font-family: var(--nt-police); letter-spacing: .08em; }
+.chiffre b { font: 600 24px/1.1 var(--nt-police); letter-spacing: -.02em; }
+.jauge text { font-family: var(--nt-police); }
+.filtre { border-radius: 999px; font: 500 12px/1 var(--nt-police); letter-spacing: .02em; }
+.jour, .telescripteur, .hors-ligne .msg { border-radius: 10px; background: color-mix(in srgb, var(--nt-graphite) 80%, transparent); }
+.evt { border-radius: 0 6px 6px 0; }
+.hors-ligne .msg b, .fenetre-tete b, .aide h2, .bandeau-focus b { font-family: var(--nt-police); letter-spacing: .1em; color: var(--nt-texte); }
+.bandeau-focus { border-radius: var(--nt-r-ctrl); border: 1px solid var(--nt-bord); background: var(--nt-graphite); }
+.avis { border-radius: var(--nt-r-ctrl); background: var(--nt-surface); border-color: var(--nt-ok); box-shadow: var(--nt-ombre-2); }
+.avis.erreur { background: var(--nt-surface); border-color: var(--nt-erreur); }
+.nouvelle-tache input, .edition-tache input, .form-evenement input, .form-evenement select, .j-reglages select, .j-saisie input { border-radius: 8px; border-color: var(--nt-bord); background: var(--nt-noir); font-family: var(--nt-police); }
+.action-mail { border-radius: 7px; border-color: var(--nt-bord); }
+
+/* Fenêtres superposées : verre. */
+.voile { -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); }
+.fenetre { border-radius: 16px; background: var(--nt-verre); -webkit-backdrop-filter: var(--nt-flou); backdrop-filter: var(--nt-flou); border-color: var(--nt-bord); box-shadow: var(--nt-ombre-2); overflow: hidden; }
+:root[data-theme="clair"] .fenetre { background: rgba(255, 255, 255, .9); }
+.palette-saisie svg { stroke: var(--nt-titane); }
+.palette-choix { border-radius: 8px; }
+.palette-choix[aria-selected="true"] { background: var(--nt-surface); box-shadow: inset 2px 0 0 var(--c, var(--nt-argent)); }
+
+/* Verrou et démarrage */
+.verrou .logo-verrou { width: 72px; height: 72px; color: var(--nt-argent); margin-bottom: 6px; }
+.verrou .marque { display: block; font: 600 24px/1 var(--nt-police); letter-spacing: .3em; color: var(--nt-texte); }
+.verrou input { border-radius: var(--nt-r-ctrl); background: var(--nt-graphite); font-family: var(--nt-mono); }
+.verrou input:focus { border-color: var(--nt-titane); box-shadow: 0 0 0 3px rgba(213, 218, 225, .12); }
+.verrou .cmd { background: var(--nt-argent); color: var(--nt-carbon); border-color: var(--nt-argent); font-weight: 600; }
+.verrou .cmd:hover { color: var(--nt-carbon); }
+.demarrage pre { color: var(--nt-texte-2); font-family: var(--nt-mono); }
+
+/* Téléphone : barre d'onglets en verre, arrondie. */
+@media (max-width: 760px) {
+  .rail { left: 10px; right: 10px; bottom: calc(10px + env(safe-area-inset-bottom, 0px)); padding: 6px; border: 1px solid var(--nt-bord); border-radius: 18px;
+    background: var(--nt-verre); -webkit-backdrop-filter: var(--nt-flou); backdrop-filter: var(--nt-flou); box-shadow: var(--nt-ombre-2); }
+  .onglet { flex: 1; border-radius: 12px; padding: 4px 0; }
+  .onglet[aria-current="page"] { background: var(--nt-surface); }
+  .onglet .anneau { width: 28px; height: 28px; }
+  .onglet span.nom { font-size: 9.5px; letter-spacing: .06em; }
+  .recherche { flex: 1; }
+  .fab { border-color: var(--nt-bord); background: var(--nt-argent); color: var(--nt-carbon); box-shadow: var(--nt-ombre-2); bottom: calc(92px + env(safe-area-inset-bottom, 0px)); }
+}
+
+/* ---------- Accueil NEXUS (.nx-*) : comme le Design Lab ---------- */
+.nx-tete { display: flex; align-items: flex-end; gap: 24px; margin: 6px 0 22px; }
+.nx-tete .jour-j { font-size: 15px; color: var(--nt-texte-2); }
+.nx-tete h1 { margin: 4px 0 6px; font: 600 clamp(30px, 3.4vw, 42px)/1.1 var(--nt-police); letter-spacing: -.025em; }
+.nx-tete .resume { margin: 0; font-size: 15px; color: var(--nt-texte-2); max-width: 70ch; }
+.nx-horloge { margin-left: auto; text-align: right; flex: none; }
+.nx-horloge .h { font: 300 clamp(34px, 3.6vw, 48px)/1 var(--nt-police); letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+.nx-horloge .l { font-size: 13px; color: var(--nt-texte-3); margin-top: 6px; }
+.nx-attention { margin-bottom: 18px; }
+.nx-attention ul { margin: 0; padding: 0; list-style: none; }
+.nx-attention li + li { margin-top: 4px; }
+.nx-grille { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px; align-items: stretch; }
+.nx-colonne { display: flex; flex-direction: column; gap: 18px; min-width: 0; }
+.nx-grille .nt-carte { min-height: 0; }
+.nx-grille .nouvelle-tache { grid-template-columns: minmax(0, 1fr) auto; margin-bottom: 4px; }
+.nx-grille .nouvelle-tache input[type="text"] { grid-column: 1 / -1; }
+.nx-grille .nouvelle-tache input[type="date"] { width: auto; }
+.nx-grille .liste > li + li { border-top-color: var(--nt-bord-doux); }
+.nx-grille .rangee { padding: 9px 8px; }
+.nx-grand { font: 600 30px/1.1 var(--nt-police); letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+.nx-ligne { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; font-size: 13px; padding: 7px 0; border-top: 1px solid var(--nt-bord-doux); }
+.nx-ligne > span:first-child { color: var(--nt-texte-2); }
+.nx-ligne .num { font-family: var(--nt-mono); font-variant-numeric: tabular-nums; }
+.nx-anneau { display: grid; grid-template-columns: 112px minmax(0, 1fr); gap: 18px; align-items: center; }
+.nx-anneau svg { width: 112px; height: 112px; }
+.nx-anneau .ch b { display: block; font: 600 18px/1.2 var(--nt-mono); }
+.nx-anneau .ch span { font-size: 12px; color: var(--nt-texte-3); }
+.nx-anneau .ch > div + div { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--nt-bord-doux); }
+.nx-titre-sante { display: flex; align-items: baseline; gap: 8px; margin-bottom: 4px; }
+.nx-titre-sante .nx-grand { font-size: 32px; }
+.nx-titre-sante span { color: var(--nt-texte-2); }
+.nx-news a { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px; padding: 9px 0; border-top: 1px solid var(--nt-bord-doux); }
+.nx-news a:first-child { border-top: 0; }
+.nx-news a:hover .t { color: var(--nt-pheme); }
+.nx-news .t { font-size: 14px; line-height: 1.35; }
+.nx-news .s { display: block; font-size: 12px; color: var(--nt-texte-3); margin-top: 2px; }
+.nx-news .q { font: 400 11px/1.3 var(--nt-mono); color: var(--nt-texte-3); white-space: nowrap; }
+.nx-lien { background: none; border: 0; padding: 0; cursor: pointer; font: inherit; }
+@media (max-width: 1100px) { .nx-grille { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 760px) {
+  .nx-grille { grid-template-columns: minmax(0, 1fr); gap: 14px; }
+  .nx-horloge { display: none; }
+  .nx-tete { margin-bottom: 16px; }
+}
