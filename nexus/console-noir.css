@@ -45,7 +45,8 @@ body { font: 400 15px/1.5 var(--nt-police); letter-spacing: -.005em; }
 .onglet span.nom { font: 600 10px/1 var(--nt-police); letter-spacing: .1em; }
 .onglet:hover, .onglet[aria-current="page"] { color: var(--nt-texte); }
 .onglet .badge { background: var(--nt-erreur); font-family: var(--nt-mono); }
-.onglet.bientot { opacity: .6; }
+.onglet.bientot { opacity: 1; }
+.onglet.bientot .anneau, .onglet.bientot svg { opacity: .55; }
 @media (min-width: 761px) {
   .rail { padding: 22px 14px 16px; }
   .rail-tete { gap: 12px; padding: 4px 10px 26px; }
@@ -525,3 +526,48 @@ html.prive .fr-item[style*="ploutos"] .fr-texte span { filter: blur(7px); }
 .px-b-actions { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 6px; }
 @media (max-width: 1100px) { .px-biblio-liste { grid-template-columns: minmax(0, 1fr); } .px-regle-form { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 760px) { .px-garder { width: 44px; height: 44px; } }
+
+/* ---------- Accessibilité (§3.7) ---------- */
+button.nt-lien { background: none; border: 0; cursor: pointer; font-family: inherit; }
+button.nt-lien:disabled { opacity: .4; cursor: default; }
+.nt-saut { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); clip-path: inset(50%); white-space: nowrap; }
+.nt-saut:focus { position: fixed; left: 12px; top: 12px; z-index: 1000; width: auto; height: auto; clip: auto; clip-path: none; overflow: visible; background: var(--nt-texte); color: var(--nt-carbon); padding: 10px 16px; border-radius: 8px; font-weight: 600; text-decoration: none; }
+#vue:focus { outline: none; }
+html.texte-grand .contenu { zoom: 1.12; }
+@media (prefers-contrast: more) {
+  html { --nt-texte-2: var(--nt-texte); --nt-texte-3: var(--nt-texte); }
+  .nt-carte { border-color: var(--nt-texte-3); }
+}
+@media (forced-colors: active) { .nt-carte, .nt-btn, .hx-segment button { border: 1px solid CanvasText; } }
+
+/* ---------- Widget Studio (accueil personnalisable, §4.3 / §4.6) ---------- */
+.nx-perso-btn { margin-left: auto; font-size: 13px; padding: 8px 4px; min-height: 36px; }
+.nx-perso-marque { color: var(--nt-texte-3); }
+.nx-studio { margin-bottom: 18px; }
+.nx-studio-aide { margin: 0 0 12px; font-size: 13px; color: var(--nt-texte-2); }
+.nx-studio-liste { list-style: none; margin: 0; padding: 0; }
+.nx-studio-liste li { display: grid; grid-template-columns: 28px minmax(0, 1fr) auto auto auto auto; gap: 10px; align-items: center; padding: 8px 0; border-top: 1px solid var(--nt-bord-doux); }
+.nx-studio-liste li:first-child { border-top: 0; }
+.nx-studio-rang { font: 500 12px var(--nt-mono); color: var(--nt-texte-3); text-align: center; }
+.nx-studio-nom { font-size: 14px; }
+.nx-studio-nom small { display: block; font-size: 11.5px; color: var(--nt-texte-3); letter-spacing: .06em; }
+.nx-studio-b { color: var(--nt-texte-2); font-size: 13px; min-width: 36px; min-height: 36px; justify-content: center; border-radius: 6px; }
+.nx-studio-b:hover:not(:disabled) { background: var(--nt-surface); color: var(--nt-texte); }
+.nx-studio-ajout { margin-top: 14px; }
+.nx-studio-sous { display: block; font-size: 12px; color: var(--nt-texte-3); margin-bottom: 8px; }
+.nx-studio-puces { display: flex; flex-wrap: wrap; gap: 8px; }
+.nx-studio-puce { border: 1px solid var(--nt-bord) !important; border-radius: 999px; padding: 6px 12px; min-height: 36px; font-size: 13px; }
+.nx-studio-puce:hover { border-color: var(--nt-texte-3) !important; color: var(--nt-texte); }
+.nx-studio-pied { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-top: 16px; flex-wrap: wrap; }
+.nx-perso .nx-widget { min-width: 0; display: flex; }
+.nx-perso .nx-widget > * { flex: 1; min-width: 0; }
+.nx-perso .nx-widget.etendu { grid-column: span 2; }
+.nx-prochain .t { font-size: 17px; font-weight: 600; }
+.nx-prochain .q { font-size: 13px; color: var(--nt-texte-2); margin-top: 4px; }
+.nx-prochain .r { font: 500 13px var(--nt-mono); color: var(--nt-chronos); margin-top: 10px; }
+@media (max-width: 760px) {
+  .nx-perso .nx-widget.etendu { grid-column: auto; }
+  .nx-perso-btn, .nx-studio-b, .nx-studio-puce { min-height: 44px; min-width: 44px; }
+  .nx-studio-liste li { grid-template-columns: 22px minmax(0, 1fr) auto auto auto; }
+  .nx-studio-liste li .hx-segment { grid-column: 2 / -1; grid-row: 2; justify-self: start; }
+}

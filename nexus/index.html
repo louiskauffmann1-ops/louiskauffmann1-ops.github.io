@@ -648,8 +648,8 @@ kbd {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
 </style>
-<link rel="stylesheet" href="noir-tech.css?v=2">
-<link rel="stylesheet" href="console-noir.css?v=18">
+<link rel="stylesheet" href="noir-tech.css?v=3">
+<link rel="stylesheet" href="console-noir.css?v=19">
 </head>
 <body>
 <div class="ambiance" aria-hidden="true"><div class="balayage"></div>
@@ -684,6 +684,7 @@ kbd {
 <div class="demarrage" id="demarrage" hidden><pre id="journal-demarrage"></pre></div>
 
 <div class="appli" id="appli" hidden>
+  <a class="nt-saut" href="#vue">Aller au contenu</a>
   <nav class="rail" id="rail" aria-label="Modules">
     <div class="rail-tete">
       <svg class="logo" viewBox="0 0 48 48" fill="none" stroke="currentColor" aria-hidden="true"><path d="M24 7L8.5 37H39.5Z" stroke-width="1.3" opacity=".4" stroke-linejoin="round"/><path d="M24 26V7M24 26L8.5 37M24 26L39.5 37" stroke-width="2.4" stroke-linecap="round"/><circle cx="24" cy="7" r="3.6" fill="currentColor" stroke="none"/><circle cx="8.5" cy="37" r="3.6" fill="currentColor" stroke="none"/><circle cx="39.5" cy="37" r="3.6" fill="currentColor" stroke="none"/><circle cx="24" cy="26" r="4.6" fill="currentColor" stroke="none"/></svg>
@@ -705,11 +706,11 @@ kbd {
       <span class="puces-etat" id="puces-etat"></span>
       <span class="commandes">
         <button class="recherche" id="ouvrir-palette" type="button" aria-label="Rechercher ou aller à (Ctrl K)"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg><span class="texte">Rechercher ou aller à…</span><kbd>Ctrl K</kbd></button>
-        <button class="cmd" id="rafraichir" type="button" title="Actualiser"><svg viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/></svg><span class="texte">ACTUALISER</span></button>
-        <button class="cmd" id="verrouiller" type="button" title="Verrouiller"><svg viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg><span class="texte">VERROUILLER</span></button>
+        <button class="cmd" id="rafraichir" type="button" title="Actualiser" aria-label="Actualiser"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/></svg><span class="texte">ACTUALISER</span></button>
+        <button class="cmd" id="verrouiller" type="button" title="Verrouiller" aria-label="Verrouiller"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="10"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg><span class="texte">VERROUILLER</span></button>
       </span>
     </header>
-    <main id="vue"></main>
+    <main id="vue" tabindex="-1"></main>
   </div>
 </div>
 
@@ -1053,7 +1054,7 @@ function construireRail() {
 }
 function aller(id, depuisAdresse) {
   if (!MODULES.some((m) => m.id === id)) id = "nexus";
-  if (id !== courant) selection.index = -1;
+  if (id !== courant) { selection.index = -1; studioOuvert = false; }
   courant = id;
   document.documentElement.style.setProperty("--m", `var(--${id})`);
   if (!depuisAdresse) { try { history.replaceState(null, "", "#" + id); } catch {} }
@@ -1126,6 +1127,7 @@ const ICONES_CARTE = {
   taches: '<rect x="4" y="4" width="16" height="16" rx="3"/><path d="m8.5 12 2.5 2.5 4.5-5"/>',
   alerte: '<path d="M12 3 2 20h20Z"/><path d="M12 10v4M12 17v.01"/>',
   fleche: '<path d="M5 12h14M13 6l6 6-6 6"/>',
+  grille: '<rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/>',
 };
 function icone(nom, classe = "icone") {
   const x = el("span", { class: classe, "aria-hidden": "true", style: "display:inline-grid" });
@@ -1168,7 +1170,9 @@ function vueNexus(d) {
   const mode = modeEffectif();
   const choixMode = modeFocus ? null : el("div", { class: "nx-modes" },
     segment(MODES_ACCUEIL.map((m) => [m.id, m.nom]), lirePref("nexus-mode", "auto"), choisirMode, "Mode de l'accueil"),
-    el("span", { class: "nx-mode-note" }, lirePref("nexus-mode", "auto") === "auto" ? "Auto : " + MODES_ACCUEIL.find((m) => m.id === mode).nom.toLowerCase() + " d'après l'heure" : MODES_ACCUEIL.find((m) => m.id === mode).aide));
+    el("span", { class: "nx-mode-note" }, lirePref("nexus-mode", "auto") === "auto" ? "Auto : " + MODES_ACCUEIL.find((m) => m.id === mode).nom.toLowerCase() + " d'après l'heure" : MODES_ACCUEIL.find((m) => m.id === mode).aide),
+    el("button", { class: "nt-lien nx-perso-btn", type: "button", "aria-expanded": String(studioOuvert), "aria-controls": "studio", onclick: basculerStudio },
+      studioOuvert ? "Terminer" : "Personnaliser", dispositionPerso(mode) ? el("span", { class: "nx-perso-marque" }, " · personnalisé") : null));
 
   // Bandeau Attention : données en retard, pannes, conflits d'agenda, points du briefing.
   const f = fraicheur(), sante = bilanSante(), pannes = sante.points.filter((p) => p.etat === "panne" && p.nom !== "Fraîcheur des données");
@@ -1217,13 +1221,96 @@ function vueNexus(d) {
       el("button", { class: "cmd", type: "button", onclick: () => { garderPref("nexus-notifs-plus-tard", jourParis(new Date())); rendre(); } }, "Plus tard"))
     : null;
 
-  if (mode === "matin") return el("div", { class: "nx-mode-matin" }, invitation, tete, choixMode, attention,
+  // Disposition personnalisée (Widget Studio) : si elle existe pour ce mode, elle remplace la disposition par défaut.
+  const ctx = { d, duJour, sante, agenda, taches, mails, prochain };
+  const perso = dispositionPerso(mode);
+  const studio = studioOuvert ? panneauStudio(mode) : null;
+  if (perso) return el("div", { class: "nx-mode-" + mode }, invitation, tete, choixMode, studio, attention,
+    el("div", { class: "nx-grille nx-perso" }, perso.map((w) => {
+      const def = WIDGETS.find((x) => x.id === w.id); if (!def) return null;
+      const n = def.faire(ctx); if (!n) return null;
+      return el("div", { class: "nx-widget" + (w.taille === "etendu" ? " etendu" : ""), "data-widget": w.id }, n);
+    })));
+  if (mode === "matin") return el("div", { class: "nx-mode-matin" }, invitation, tete, choixMode, studio, attention,
     el("div", { class: "nx-grille" }, agenda, el("div", { class: "nx-colonne" }, cartePriorites(d, duJour), carteMailsImportants(d, duJour)), carteActualites(d), carteSysteme(sante)));
-  if (mode === "soir") return el("div", { class: "nx-mode-soir" }, invitation, tete, choixMode, attention,
+  if (mode === "soir") return el("div", { class: "nx-mode-soir" }, invitation, tete, choixMode, studio, attention,
     el("div", { class: "nx-grille" }, carteBilanJour(d), carteDemain(d), taches, carteEntrainement(d), carteBudget(d), carteSysteme(sante)));
-  return el("div", null, invitation, tete, choixMode, attention,
+  return el("div", null, invitation, tete, choixMode, studio, attention,
     el("div", { class: "nx-grille" }, agenda, el("div", { class: "nx-colonne" }, taches, mails), carteBudget(d), carteSysteme(sante), carteActualites(d), carteEntrainement(d),
       reboursEpingles().length ? carteRebours(true) : null));
+}
+/* Widget Studio : bibliothèque de cartes pour l'accueil. Chaque mode a sa propre disposition (ordre, cartes visibles,
+   taille standard ou étendue), gardée sur cet appareil. Sans disposition enregistrée, l'accueil garde sa mise en page par défaut. */
+const WIDGETS = [
+  { id: "agenda", nom: "Agenda du jour", module: "CHRONOS", faire: (c) => c.agenda },
+  { id: "prochain", nom: "Prochain rendez-vous", module: "CHRONOS", faire: (c) => carteProchain(c.d, c.prochain) },
+  { id: "taches", nom: "Tâches à traiter", module: "HERMÈS", faire: (c) => c.taches },
+  { id: "priorites", nom: "Priorités du jour", module: "HERMÈS", faire: (c) => cartePriorites(c.d, c.duJour) },
+  { id: "mails", nom: "Derniers mails", module: "HERMÈS", faire: (c) => c.mails },
+  { id: "mails-importants", nom: "Mails importants", module: "HERMÈS", faire: (c) => carteMailsImportants(c.d, c.duJour) },
+  { id: "budget", nom: "Budget", module: "PLOUTOS", faire: (c) => carteBudget(c.d) },
+  { id: "actualites", nom: "Actualités", module: "PHÉMÈ", faire: (c) => carteActualites(c.d) },
+  { id: "entrainement", nom: "Entraînement", module: "ARÈS", faire: (c) => carteEntrainement(c.d) },
+  { id: "rebours", nom: "Comptes à rebours", module: "CHRONOS", faire: () => carteRebours(true) },
+  { id: "focus", nom: "Sessions focus", module: "CHRONOS", faire: (c) => el("div", { id: "focus-sessions" }, carteFocus(c.d)) },
+  { id: "bilan", nom: "Bilan du jour", module: "NEXUS", faire: (c) => carteBilanJour(c.d) },
+  { id: "demain", nom: "Demain", module: "NEXUS", faire: (c) => carteDemain(c.d) },
+  { id: "systeme", nom: "État du système", module: "NEXUS", faire: (c) => carteSysteme(c.sante) },
+];
+// Disposition par défaut de chaque mode, dans le même ordre que la mise en page d'origine.
+const DISPOSITION_DEFAUT = {
+  matin: ["agenda", "priorites", "mails-importants", "actualites", "systeme"],
+  journee: ["agenda", "taches", "mails", "budget", "systeme", "actualites", "entrainement", "rebours"],
+  soir: ["bilan", "demain", "taches", "entrainement", "budget", "systeme"],
+};
+let studioOuvert = false;
+function dispositionPerso(mode) {
+  const x = lireJson("nexus-accueil", {})[mode];
+  return Array.isArray(x) && x.length ? x.filter((w) => w && WIDGETS.some((d) => d.id === w.id)) : null;
+}
+function garderDisposition(mode, liste) {
+  const tout = lireJson("nexus-accueil", {});
+  if (liste) tout[mode] = liste; else delete tout[mode];
+  garderJson("nexus-accueil", tout);
+}
+function basculerStudio() { studioOuvert = !studioOuvert; rendre(); if (studioOuvert) setTimeout(() => $("studio")?.focus(), 0); }
+function panneauStudio(mode) {
+  const vis = dispositionPerso(mode) || DISPOSITION_DEFAUT[mode].map((id) => ({ id, taille: "standard" }));
+  const cachees = WIDGETS.filter((w) => !vis.some((v) => v.id === w.id));
+  const changer = (liste, msg) => { garderDisposition(mode, liste); rendre(); if (msg) avis(msg); };
+  const deplacer = (i, sens) => {
+    const l = vis.slice(), j = i + sens; if (j < 0 || j >= l.length) return;
+    [l[i], l[j]] = [l[j], l[i]]; changer(l, WIDGETS.find((w) => w.id === l[j].id).nom + " déplacé en position " + (j + 1) + ".");
+    setTimeout(() => document.querySelector(`#studio [data-w="${l[j].id}"] [data-sens="${sens}"]`)?.focus(), 0);
+  };
+  const nomMode = MODES_ACCUEIL.find((m) => m.id === mode).nom.toLowerCase();
+  return el("section", { class: "nt-carte nx-studio", id: "studio", tabindex: "-1", "aria-label": "Personnaliser l'accueil", style: "--m:var(--nt-nexus)" },
+    el("div", { class: "nt-carte-tete" }, icone("grille"), el("h2", null, "Personnaliser l'accueil · mode " + nomMode), el("span", { class: "module" }, "Gardé sur cet appareil")),
+    el("p", { class: "nx-studio-aide" }, "Choisis les cartes, leur ordre et leur taille. Chaque mode a sa propre disposition."),
+    el("ol", { class: "nx-studio-liste" }, vis.map((w, i) => {
+      const def = WIDGETS.find((x) => x.id === w.id);
+      return el("li", { "data-w": w.id },
+        el("span", { class: "nx-studio-rang", "aria-hidden": "true" }, String(i + 1)),
+        el("span", { class: "nx-studio-nom" }, def.nom, el("small", null, def.module)),
+        segment([["standard", "Standard"], ["etendu", "Étendu"]], w.taille || "standard",
+          (v) => changer(vis.map((x) => x.id === w.id ? { ...x, taille: v } : x)), "Taille de " + def.nom),
+        el("button", { class: "nt-lien nx-studio-b", type: "button", "data-sens": "-1", disabled: i === 0, "aria-label": "Monter " + def.nom, onclick: () => deplacer(i, -1) }, "↑"),
+        el("button", { class: "nt-lien nx-studio-b", type: "button", "data-sens": "1", disabled: i === vis.length - 1, "aria-label": "Descendre " + def.nom, onclick: () => deplacer(i, 1) }, "↓"),
+        el("button", { class: "nt-lien nx-studio-b", type: "button", "aria-label": "Retirer " + def.nom, disabled: vis.length === 1, onclick: () => changer(vis.filter((x) => x.id !== w.id), def.nom + " retiré de l'accueil.") }, "Retirer"));
+    })),
+    cachees.length ? el("div", { class: "nx-studio-ajout" }, el("span", { class: "nx-studio-sous" }, "Ajouter une carte"),
+      el("div", { class: "nx-studio-puces" }, cachees.map((w) => el("button", { class: "nt-lien nx-studio-puce", type: "button",
+        onclick: () => changer([...vis, { id: w.id, taille: "standard" }], w.nom + " ajouté à l'accueil.") }, "+ " + w.nom)))) : null,
+    el("div", { class: "nx-studio-pied" },
+      el("button", { class: "nt-lien", type: "button", disabled: !dispositionPerso(mode), onclick: () => changer(null, "Disposition par défaut rétablie.") }, "Rétablir la disposition par défaut"),
+      el("button", { class: "nt-btn", type: "button", onclick: basculerStudio }, "Terminer")));
+}
+function carteProchain(d, p) {
+  return carte("chronos", "chronos", "Prochain rendez-vous",
+    p ? el("div", { class: "nx-prochain" }, el("div", { class: "t" }, p.titre), el("div", { class: "q" }, p.jour + " · " + p.horaire + (p.lieu ? " · " + p.lieu : "")),
+      el("div", { class: "r" }, "dans " + rebours(p.t).join(" ").trim().toLowerCase()))
+      : el("div", { class: "nt-vide" }, "Rien de prévu dans les 7 jours."),
+    piedCarte("Ouvrir CHRONOS", "chronos", "Google Agenda " + sync(d)));
 }
 /* Modes de l'accueil : même données, ordre et cartes adaptés au moment de la journée. Auto suit l'heure de Paris. */
 const MODES_ACCUEIL = [
@@ -1237,6 +1324,11 @@ function modeEffectif() {
   if (m !== "auto" && MODES_ACCUEIL.some((x) => x.id === m)) return m;
   const h = heureParis(new Date());
   return h >= 5 && h < 11 ? "matin" : h >= 18 ? "soir" : "journee";
+}
+function basculerTexte() {
+  const grand = !document.documentElement.classList.contains("texte-grand");
+  document.documentElement.classList.toggle("texte-grand", grand); garderPref("nexus-texte", grand ? "grand" : "normal");
+  avis(grand ? "Texte plus grand." : "Texte de taille normale.");
 }
 function choisirMode(m) { garderPref("nexus-mode", m); rendre(); avis("Accueil : mode " + MODES_ACCUEIL.find((x) => x.id === m).nom.toLowerCase() + "."); }
 function cartePriorites(d, duJour) {
@@ -3173,6 +3265,8 @@ function elementsPalette() {
     { groupe: "Actions", titre: document.documentElement.dataset.theme === "clair" ? "Thème sombre" : "Thème clair", cle: "T", faire: basculerTheme },
     { groupe: "Actions", titre: document.documentElement.classList.contains("prive") ? "Quitter le mode discret" : "Mode discret", sous: "masquer montants, mails, chiffres", cle: "D", faire: basculerDiscret },
     ...MODES_ACCUEIL.map((m) => ({ groupe: "Actions", titre: "Accueil : mode " + m.nom.toLowerCase(), sous: m.aide || "selon l'heure", faire: () => { if (courant !== "nexus") aller("nexus"); choisirMode(m.id); } })),
+    { groupe: "Actions", titre: "Personnaliser l'accueil", sous: "cartes, ordre, taille", faire: () => { if (courant !== "nexus") aller("nexus"); if (!studioOuvert) basculerStudio(); } },
+    { groupe: "Actions", titre: document.documentElement.classList.contains("texte-grand") ? "Texte de taille normale" : "Texte plus grand", sous: "accessibilité, gardé sur cet appareil", faire: basculerTexte },
     { groupe: "Actions", titre: "Centre de notifications", sous: "envois récents, non lus, état", faire: ouvrirNotifs },
     { groupe: "Actions", titre: "Frise de vie", sous: "fait et prévu, tous modules", faire: () => { aller("chronos"); setTimeout(() => $("frise")?.scrollIntoView({ block: "start" }), 60); } },
     { groupe: "Actions", titre: "Vue semaine", sous: "agenda, échéances, budget, sport", cle: "S", faire: allerSemaine },
@@ -3416,6 +3510,7 @@ function preparerClavier() {
   $("bouton-theme").onclick = basculerTheme;
   $("bouton-prive").onclick = basculerDiscret;
   appliquerDiscret(lirePref("nexus-prive", "0") === "1");
+  document.documentElement.classList.toggle("texte-grand", lirePref("nexus-texte", "normal") === "grand");
   $("bouton-aide").onclick = ouvrirAide;
   $("bouton-sante").onclick = ouvrirSante;
   $("sante-fermer").onclick = fermerSante;
