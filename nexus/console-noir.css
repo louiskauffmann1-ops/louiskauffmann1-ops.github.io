@@ -252,3 +252,24 @@ button.case:hover::after { background: color-mix(in srgb, var(--m) 50%, transpar
 .jour.aujourdhui { border-color: var(--nt-chronos); box-shadow: none; }
 .horaire { font-family: var(--nt-mono); }
 @media (max-width: 1100px) { .cx-grille { grid-template-columns: minmax(0, 1fr); } }
+
+/* ---------- PLOUTOS : la palette « Fintech Premium » rejoint NOIR TECH ----------
+   Mêmes neutres et polices que le reste de NEXUS. Le vert reste pour les montants positifs ;
+   les actions (bouton principal, logo, onglet actif, focus) passent en argent. */
+html .pl, html .pl-voile, html .pl-flottant, html .pl-suggestion {
+  --pl-nuit: var(--nt-noir); --pl-graphite: var(--nt-graphite); --pl-releve: var(--nt-surface); --pl-ardoise: var(--nt-surface-haute); --pl-ligne: var(--nt-bord-doux);
+  --pl-neige: var(--nt-texte); --pl-doux: var(--nt-texte-2); --pl-tres-doux: var(--nt-texte-3);
+  --pl-vert: var(--nt-ploutos); --pl-miel: var(--nt-alerte); --pl-corail: var(--nt-erreur);
+  --pl-titre: var(--nt-police); --pl-texte: var(--nt-police);
+}
+html .pl { border: 1px solid var(--nt-bord-doux); border-radius: var(--nt-r-panneau); }
+html .pl-logo { background: var(--nt-argent); color: var(--nt-carbon); }
+html .pl-onglet[aria-current="page"] svg { color: var(--nt-argent); }
+html .pl-btn.principal, html .pl .cmd.pl-principal, html .pl-voile .cmd.pl-principal { background: var(--nt-argent); border-color: var(--nt-argent); color: var(--nt-carbon); }
+html .pl-cherche-haut:focus-within, html .pl-choix.actif, html .pl-choix:hover, html button.pl-cat:hover, html .pl-mois-fleche:hover:not(:disabled) { border-color: var(--nt-titane); }
+html .pl-mois-fleche:hover:not(:disabled), html .pl-mini.bouton:hover { color: var(--nt-texte); }
+html .pl-op.choisie { background: var(--nt-surface); }
+html .pl-montant { font-weight: 600; letter-spacing: -.02em; }
+html .pl-importer { background: var(--nt-argent); color: var(--nt-carbon); border-radius: var(--nt-r-ctrl); }
+html .pl-hero { border-radius: var(--nt-r-panneau); background: radial-gradient(120% 140% at 0% 0%, color-mix(in srgb, var(--nt-argent) 7%, var(--nt-graphite)) 0%, var(--nt-graphite) 55%); }
+html .pl-hero-montant { font-weight: 600; }
