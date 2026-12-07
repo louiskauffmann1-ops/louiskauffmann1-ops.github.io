@@ -105,7 +105,6 @@ async function demarrer(cle, ancienne) {
   });
   dessiner();
   if (distant) P.coffre.synchroniser();
-  if (iaDispo() && aClasserIA().length) setTimeout(() => classerIA({ silencieux: true }), 2500);
   addEventListener("online", () => P.coffre && P.coffre.synchroniser());
 }
 async function faire(action, { redessiner = true } = {}) {
@@ -578,10 +577,8 @@ function majBarreOps() {
     enfants.push(el("span", null, el("b", null, String(ops.length)), " opération(s)"),
       el("span", null, "dépenses ", el("b", null, euros(t.depenses))), el("span", null, "revenus ", el("b", { class: "positif" }, euros(t.revenus))),
       ops.length ? el("button", { type: "button", class: "pl-lien", onclick: () => telecharger("ploutos-operations.csv", M.exporterCsv(E(), ops), "text/csv") }, "Exporter en CSV") : null);
-    const n = aClasserIA().length;
-    if (P.iaEnCours) enfants.push(el("span", { class: "pl-badge vert" }, "CLASSEMENT AUTOMATIQUE EN COURS…"));
-    else if (n && iaDispo()) enfants.push(el("button", { type: "button", class: "cmd pl-principal", onclick: () => classerIA() }, `Classer automatiquement (${n})`));
-    else if (n && !DEMO) enfants.push(el("span", { class: "secondaire", title: "Ajoute la clé Claude (guide, étape 7) : PLOUTOS classera seul les commerçants inconnus." }, `${n} sans règle · classement automatique : clé Claude à ajouter`));
+    const n = sansRegle().length;
+    if (n) enfants.push(el("span", { class: "secondaire", title: "Classe-les à la main : chaque correction crée une règle pour la prochaine fois." }, `${n} sans règle, à classer à la main`));
   }
   P.barreOps.replaceChildren(...enfants);
 }
@@ -1068,7 +1065,6 @@ async function enregistrerImports() {
   }
   P.importsEnCours = null;
   avis(`${ajoutees} opération(s) ajoutée(s)` + (aValider ? `, ${aValider} à vérifier` : ""));
-  if (aValider && iaDispo()) setTimeout(() => classerIA(), 1500);
   if (aValider) { aller("operations", { periode: "tout", cible: "", compte: "" }); P.filtres.aValider = true; dessiner(); }
   else aller("apercu");
 }
@@ -1216,62 +1212,11 @@ function reglagesDonnees() {
         : el("div", { class: "vide" }, "Rien pour l'instant."))));
 }
 
-/* ---------------------------------------------------------------- Classement automatique par l'IA
-   Les règles passent d'abord (gratuites). Seules les opérations qu'aucune règle ne reconnaît partent à Claude (Haiku),
-   avec le libellé, le montant et le type, jamais les soldes ni les comptes. Chaque réponse sûre devient une règle :
-   le même commerçant ne repart jamais à l'IA. Coût : une fraction de centime par import. */
-const iaDispo = () => !DEMO && !!(donnees && donnees.jarvis && donnees.jarvis.cle);
-const aClasserIA = () => Object.values(E().operations).filter((o) => !o.categorie && !o.lien && o.source !== "manuel");
-async function classerIA({ silencieux = false } = {}) {
-  if (!iaDispo() || P.iaEnCours) return null;
-  const etat = E(), ops = aClasserIA().slice(0, 150);
-  if (!ops.length) return null;
-  P.iaEnCours = true; majBarreOps();
-  try {
-    const groupes = [...etat.config.groupes].filter((g) => !g.archive).sort((a, b) => a.ordre - b.ordre);
-    const cats = groupes.flatMap((g) => etat.config.categories.filter((c) => c.groupe === g.id && !c.archivee).map((c) => `${c.id} = ${g.nom} › ${c.nom}`));
-    const lignes = ops.map((o, i) => `${i}\t${o.montant < 0 ? "dépense" : "rentrée"} ${(Math.abs(o.montant) / 100).toFixed(2)} €\t${o.type || ""}\t${o.commercant}\t${o.libelle}`);
-    const consigne = [
-      "Tu classes des opérations bancaires françaises (comptes d'un particulier, en France) dans des catégories de budget.",
-      "Catégories autorisées (identifiant = groupe › catégorie) :", ...cats, "",
-      "Pour chaque opération, réponds par un objet {\"i\": numéro, \"c\": identifiant de catégorie, \"s\": true si tu es sûr, false sinon}.",
-      "Sûr = tu connais l'enseigne ou le libellé ne laisse aucun doute. Une personne physique (prénom nom) : divers-paiements-entre-amis, s false.",
-      "Si tu ne sais vraiment pas, utilise divers-depenses-non-classees avec s false. Une rentrée d'argent n'est jamais une dépense.",
-      "Réponds uniquement par le tableau JSON, sans texte autour.",
-    ].join("\n");
-    const r = await fetch("https://api.anthropic.com/v1/messages", {
-      method: "POST",
-      headers: { "content-type": "application/json", "x-api-key": donnees.jarvis.cle, "anthropic-version": "2023-06-01", "anthropic-dangerous-direct-browser-access": "true" },
-      body: JSON.stringify({ model: donnees.jarvis.modele || "claude-haiku-5-5", max_tokens: 6000, thinking: { type: "disabled" }, output_config: { effort: "low" },
-        system: consigne, messages: [{ role: "user", content: "Opérations (numéro, sens et montant, type, commerçant, libellé) :\n" + lignes.join("\n") }] }),
-    });
-    if (!r.ok) throw new Error("Claude a répondu " + r.status);
-    const texte = (await r.json()).content.filter((b) => b.type === "text").map((b) => b.text).join("");
-    const json = JSON.parse(texte.slice(texte.indexOf("["), texte.lastIndexOf("]") + 1));
-    const resultats = [], regles = [], vus = new Set();
-    for (const x of Array.isArray(json) ? json : []) {
-      const o = ops[Number(x.i)];
-      if (!o || !M.categorie(etat, x.c)) continue;
-      const sur = x.s === true && x.c !== "divers-depenses-non-classees";
-      resultats.push({ id: o.id, categorie: x.c, sur });
-      if (sur && o.commercant) {
-        const regle = { ...M.proposerRegle(o, x.c), origine: "ia", priorite: 60 };
-        regle.id = "ia_" + uid() + regles.length;
-        const cle = regle.conditions[0].valeur + "|" + regle.conditions[1].valeur;
-        if (!vus.has(cle) && !etat.config.regles.some((y) => M.regleCorrespond(o, y))) { vus.add(cle); regles.push(regle); }
-      }
-    }
-    const res = await faire({ type: "classer-ia", resultats, regles }, { redessiner: false });
-    rafraichirVue();
-    const doutes = resultats.filter((x) => !x.sur).length;
-    if (res.ids.length) avis(`Classement automatique : ${res.ids.length} opération(s)` + (doutes ? `, dont ${doutes} à vérifier` : ""));
-    return res;
-  } catch (e) {
-    console.error(e);
-    if (!silencieux) avis("Classement automatique impossible : " + e.message, true);
-    return null;
-  } finally { P.iaEnCours = false; majBarreOps(); }
-}
+/* ---------------------------------------------------------------- Opérations sans règle
+   Décembre 2026 : plus d'IA dans PLOUTOS (cahier des charges NOIR TECH, choix de Louis). Les opérations qu'aucune
+   règle ne reconnaît restent « à classer » ; chaque correction manuelle crée une règle. Les classements faits par
+   l'IA avant ce changement restent tels quels et gardent leur provenance « IA » dans l'historique. */
+const sansRegle = () => Object.values(E().operations).filter((o) => !o.categorie && !o.lien && o.source !== "manuel");
 
 /* ---------------------------------------------------------------- Résumé pour l'accueil NEXUS */
 function resume() {

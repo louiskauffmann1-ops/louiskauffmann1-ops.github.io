@@ -649,7 +649,7 @@ kbd {
 }
 </style>
 <link rel="stylesheet" href="noir-tech.css?v=2">
-<link rel="stylesheet" href="console-noir.css?v=3">
+<link rel="stylesheet" href="console-noir.css?v=5">
 </head>
 <body>
 <div class="ambiance" aria-hidden="true"><div class="balayage"></div>
@@ -1944,7 +1944,7 @@ function chargerPloutos() {
       e.onload = ok; e.onerror = () => ko(new Error("Fichier introuvable : " + src)); document.head.append(e);
     });
     await Promise.all([charger("ploutos.css?v=5"), charger("ploutos-moteur.js?v=5"), charger("ploutos-coffre.js?v=5")]);
-    await charger("ploutos.js?v=5");
+    await charger("ploutos.js?v=6");
     if (!window.Ploutos || !window.PloutosMoteur || !window.PloutosCoffre) throw new Error("PLOUTOS n'a pas pu démarrer");
   })().catch((e) => { ploutosPromesse = null; throw e; });
 }
