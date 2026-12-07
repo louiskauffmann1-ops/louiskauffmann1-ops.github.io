@@ -1064,9 +1064,10 @@ function majPastilleEtTitre() {
   document.title = (n ? "(" + n + ") " : "") + "NEXUS" + (ajd ? " · " + fmtHeure.format(p.t) + " " + p.titre : "");
 }
 function etat() {
-  const age = (Date.now() - new Date(donnees.maj)) / 36e5;
+  const f = fraicheur();
+  const texte = majEnCours.depuis ? "MISE À JOUR…" : "SYNCHRO " + quand(donnees.maj);
   const puces = [
-    el("span", { class: "puce-etat" + (age > 4 ? " vieux" : ""), title: age > 4 ? "Données de plus de 4 heures" : "Données à jour" }, el("i"), "SYNCHRO " + quand(donnees.maj)),
+    el("span", { class: "puce-etat" + (f.etat !== "ok" ? " vieux" : ""), id: "puce-synchro", title: majEnCours.depuis ? "Nouvelles données demandées, arrivée dans 1 à 3 minutes" : f.detail }, el("i"), texte),
     ...["hermes", "chronos", "pheme"].map((id) => el("span", { class: "puce-etat optionnel" }, el("i"), MODULES.find((m) => m.id === id).nom)),
   ];
   if (DEMO) puces.unshift(el("span", { class: "puce-etat", style: "color:var(--ambre);border-color:var(--ambre)" }, "DÉMO · DONNÉES FICTIVES"));
@@ -2423,6 +2424,8 @@ function ouvrirPalette() {
 function fermerPalette() {
   $("palette").hidden = true;
   palette.retour?.focus?.({ preventScroll: true });
+  // Sans élément où revenir (body), le champ caché garderait le focus et bloquerait les raccourcis.
+  if ($("palette").contains(document.activeElement)) document.activeElement.blur();
 }
 function validerPalette(i) {
   const x = palette.choix[i];
@@ -2434,9 +2437,8 @@ function validerPalette(i) {
    données vu d'ici (si le tableau de bord lui-même ne tourne plus, c'est la seule chose qui le montre). */
 function bilanSante() {
   const s = donnees.sante || { points: [] };
-  const age = (Date.now() - new Date(donnees.maj)) / 36e5;
-  const donneesPoint = { nom: "Tableau de bord", etat: age > 8 ? "panne" : age > 4 ? "alerte" : "ok",
-    detail: "Données synchronisées " + quand(donnees.maj) + (age > 4 ? " : le tableau de bord ne passe plus" : ""), date: donnees.maj };
+  const f = fraicheur();
+  const donneesPoint = { nom: "Fraîcheur des données", etat: f.etat, detail: f.detail, date: donnees.maj };
   const points = [donneesPoint, ...s.points];
   const ordre = { panne: 0, alerte: 1, ok: 2 };
   points.sort((a, b) => ordre[a.etat] - ordre[b.etat]);
@@ -2461,7 +2463,7 @@ function ouvrirSante() {
       el("span", { class: "losange plein" }),
       el("span", { class: "principal" }, el("strong", null, p.nom), el("span", { class: "secondaire" }, p.detail)),
       el("span", { class: "temps" }, mots[p.etat], p.date ? el("br") : null, p.date ? quand(p.date) : null)))));
-  $("sante-pied").textContent = b.connu ? "Mis à jour à chaque passage du tableau de bord (toutes les 2 heures). Un point avec lien ouvre le passage sur GitHub."
+  $("sante-pied").textContent = b.connu ? "Mis à jour à chaque passage du tableau de bord (prévu toutes les 2 heures de 7 h à 23 h, et à l'ouverture de la console si les données ont plus de 2 h). Un point avec lien ouvre le passage sur GitHub."
     : "Le détail arrivera au prochain passage du tableau de bord.";
   $("fenetre-sante").hidden = false; $("sante-fermer").focus();
 }
@@ -2669,6 +2671,7 @@ async function ouvrir(d) {
   $("appli").hidden = false;
   aller((location.hash || "#nexus").slice(1), true);
   if (!ouvrir.pret) { ouvrir.pret = true; preparerClavier(); preparerTactile(); if (!JARVIS_EN_PAUSE) preparerJarvis(); }
+  demanderPassage(false);
   await sequenceDemarrage();
 }
 async function demarrer() {
@@ -2702,13 +2705,60 @@ async function demarrer() {
 function message(t, erreur) { $("message-verrou").textContent = t; $("message-verrou").classList.toggle("erreur", erreur); }
 function montrerVerrou(t) { $("appli").hidden = true; $("verrou").hidden = false; message(t, !!t); $("mdp").focus(); }
 
-$("rafraichir").onclick = async () => {
+/* ---------- Fraîcheur et mise à jour à la demande ----------
+   GitHub ne lance pas toujours les passages planifiés (2 par jour au lieu de 9 en novembre 2026). La console
+   demande donc elle-même un passage du tableau de bord (workflow tableau.yml, même jeton que les actions)
+   quand on l'ouvre avec des données de plus de 2 h, ou sur Actualiser (R, tirer vers le bas) dès 10 min.
+   Puis elle guette la nouvelle version publiée (passage + publication du site : 1 à 3 min). */
+const AGE_AUTO_H = 2, AGE_MANUEL_H = 1 / 6, PAUSE_DEMANDES_MS = 5 * 6e4, GUET_MS = 20000, GUET_MAX_MS = 6 * 6e4;
+const majEnCours = { depuis: 0, minuteur: null };
+function fraicheur() {
+  const age = (Date.now() - new Date(donnees.maj)) / 36e5, h = heureParis(new Date());
+  // La nuit (23 h à 7 h), aucun passage n'est prévu : des données de la veille au soir sont normales.
+  const etat = age > 12 ? "panne" : age > (h >= 7 && h < 23 ? 3 : 9) ? "alerte" : "ok";
+  const detail = "Données de " + quand(donnees.maj) + (etat === "ok" ? "" : " (" + ilYa(donnees.maj) + ") : les passages planifiés sont en retard. "
+    + (donnees.actions ? "Actualiser (R) en demande un tout de suite." : "Ajoute le jeton NEXUS_ACTIONS_TOKEN pour pouvoir en demander un."));
+  return { age, etat, detail };
+}
+async function demanderPassage(manuel) {
+  if (DEMO || !donnees?.actions || majEnCours.depuis) return;
+  const age = (Date.now() - new Date(donnees.maj)) / 36e5;
+  if (age < (manuel ? AGE_MANUEL_H : AGE_AUTO_H)) return;
+  if (Date.now() - Number(lirePref("nexus-demande-passage", "0")) < PAUSE_DEMANDES_MS) { if (manuel) guetter(); return; }
+  try {
+    await lancerTache({}, "tableau.yml");
+    garderPref("nexus-demande-passage", String(Date.now()));
+    if (manuel) avis("Nouvelles données demandées : elles arrivent dans 1 à 3 minutes.");
+    guetter();
+  } catch (e) { if (manuel) avis(e instanceof TypeError ? "Pas de connexion. Réessaie." : e.message, true); }
+}
+function guetter() {
+  if (majEnCours.depuis) return;
+  majEnCours.depuis = Date.now(); etat();
+  const fin = () => { clearTimeout(majEnCours.minuteur); majEnCours.depuis = 0; etat(); };
+  const tour = async () => {
+    try {
+      const p = await telecharger();
+      if (p.iv !== paquetCourant?.iv) {
+        donnees = appliquerFaites(await dechiffrer(p, cle)); paquetCourant = p; fin(); rendre();
+        avis("Données à jour (" + quand(donnees.maj) + ").");
+        return;
+      }
+    } catch {}
+    if (Date.now() - majEnCours.depuis > GUET_MAX_MS) { fin(); avis("Le passage prend plus de temps que prévu : les données arriveront au prochain affichage.", true); return; }
+    majEnCours.minuteur = setTimeout(tour, GUET_MS);
+  };
+  majEnCours.minuteur = setTimeout(tour, GUET_MS);
+}
+async function recharger() {
   if (DEMO) return rendre();
-  try { const p = await telecharger(); donnees = appliquerFaites(await dechiffrer(p, cle)); paquetCourant = p; rendre(); } catch { location.reload(); }
-};
+  try { const p = await telecharger(); donnees = appliquerFaites(await dechiffrer(p, cle)); paquetCourant = p; rendre(); return true; }
+  catch { location.reload(); return false; }
+}
+$("rafraichir").onclick = async () => { if (await recharger()) demanderPassage(true); };
 $("verrouiller").onclick = async () => { await oublierCle(); location.reload(); };
 addEventListener("hashchange", () => aller(location.hash.slice(1), true));
-document.addEventListener("visibilitychange", () => { if (!document.hidden && cle) $("rafraichir").click(); });
+document.addEventListener("visibilitychange", async () => { if (!document.hidden && cle && await recharger()) demanderPassage(false); });
 if (!DEMO && "serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
 demarrer();
 </script>
