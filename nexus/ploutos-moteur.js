@@ -973,6 +973,23 @@ M.appliquer = function (etat, action) {
       ent.resume = "Récurrence " + (action.statut || "remise en détection") + " : " + action.cle.slice(2);
       break;
     }
+    case "objectif": {  // créer ou modifier un objectif d'épargne ; l'historique garde chaque montant affecté
+      cfg.objectifs = [...(cfg.objectifs || [])];
+      const o = action.objectif, i = cfg.objectifs.findIndex((x) => x.id === o.id);
+      const avant = i > -1 ? cfg.objectifs[i] : null;
+      const historique = [...((avant && avant.historique) || [])];
+      if (!avant || avant.affecte !== o.affecte || avant.cible !== o.cible) historique.push({ t: action.t || new Date().toISOString(), affecte: o.affecte, cible: o.cible });
+      const nouvel = { ...(avant || {}), ...o, historique };
+      if (i > -1) cfg.objectifs[i] = nouvel; else cfg.objectifs.push(nouvel);
+      ent.resume = (avant ? "Objectif modifié : " : "Objectif créé : ") + o.nom;
+      break;
+    }
+    case "objectif-supprimer": {
+      const o = (cfg.objectifs || []).find((x) => x.id === action.objectifId);
+      cfg.objectifs = (cfg.objectifs || []).filter((x) => x.id !== action.objectifId);
+      ent.resume = "Objectif supprimé : " + (o ? o.nom : action.objectifId);
+      break;
+    }
     case "profil": {
       cfg.profilsLibres = (cfg.profilsLibres || []).filter((p) => p.id !== action.profil.id).concat(action.profil);
       ent.resume = "Format de fichier enregistré : " + action.profil.nom;
@@ -984,6 +1001,35 @@ M.appliquer = function (etat, action) {
   toucher(etat);
   if (action.id && action.type !== "import-apercu" && !etat.journal.some((j) => j.id === action.id)) etat.journal.push(ent);
   return out;
+};
+
+/** Objectifs d'épargne (spec 7.15). Le montant affecté est saisi par l'utilisateur, rattaché ou non à un compte.
+ *  Effort mensuel théorique = reste ÷ mois restants (mois entamé compté). Si la somme affectée sur un compte dépasse
+ *  son solde, ou si le total affecté dépasse l'épargne suivie, le même capital sert à plusieurs objectifs : c'est signalé. */
+M.objectifs = function (etat, auj) {
+  const liste = (etat.config.objectifs || []).map((o) => {
+    const reste = Math.max(0, o.cible - (o.affecte || 0));
+    let mois = null;
+    if (o.echeance) {
+      const [a, m] = auj.split("-").map(Number), [ea, em, ej] = o.echeance.split("-").map(Number);
+      mois = (ea - a) * 12 + (em - m) + (ej >= Number(auj.slice(8, 10)) ? 1 : 0);
+    }
+    const atteint = (o.affecte || 0) >= o.cible;
+    const depasse = !atteint && o.echeance && o.echeance < auj;
+    return { ...o, affecte: o.affecte || 0, reste, progression: o.cible > 0 ? Math.min(1, (o.affecte || 0) / o.cible) : 0,
+      moisRestants: mois, effortMensuel: !atteint && mois && mois > 0 ? Math.ceil(reste / mois) : null, atteint, depasse };
+  });
+  const parCompte = {};
+  for (const o of liste) if (o.compte) (parCompte[o.compte] ||= []).push(o);
+  const alertes = [];
+  for (const [compte, os] of Object.entries(parCompte)) {
+    const s = M.solde(etat, compte, auj), somme = os.reduce((t, o) => t + o.affecte, 0);
+    if (s && s.montant != null && somme > s.montant) alertes.push({ compte, somme, solde: s.montant, exces: somme - s.montant, objectifs: os.map((o) => o.id) });
+  }
+  const epargne = etat.config.comptes.filter((c) => c.type === "epargne").map((c) => M.solde(etat, c.id, auj)).filter((s) => s && s.montant != null);
+  const totalEpargne = epargne.length ? epargne.reduce((t, s) => t + s.montant, 0) : null;
+  const totalAffecte = liste.reduce((t, o) => t + o.affecte, 0);
+  return { liste, alertes, totalAffecte, totalEpargne, horsCompte: totalEpargne != null && totalAffecte > totalEpargne ? totalAffecte - totalEpargne : 0 };
 };
 
 /** Solde calculé à une date, à partir de la référence précédente (pour repérer un écart avec un relevé). */

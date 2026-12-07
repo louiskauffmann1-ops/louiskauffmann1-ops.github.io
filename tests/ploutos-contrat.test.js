@@ -313,3 +313,33 @@ test("migration 1 → 2 sans perte : catégories ajoutées, provenance, reclasse
   assert.equal(e2.config.reglages.seuilSalaire, 25);
   assert.equal(M.versFichiers(e2)["config.json"].version, 2);
 });
+
+test("objectifs d'épargne : progression, reste, effort mensuel, historique, capital affecté deux fois", () => {
+  const e = M.etatVide();
+  M.appliquer(e, { type: "solde", compte: "revolut-epargne", date: "2026-12-01", montant: 200000, inclutJour: true, id: "s", t: "2026-12-01T08:00:00Z" });
+  M.appliquer(e, { type: "objectif", objectif: { id: "o1", nom: "Voyage", cible: 300000, affecte: 120000, echeance: "2027-05-31", compte: "revolut-epargne" }, id: "a1", t: "2026-12-02T08:00:00Z" });
+  M.appliquer(e, { type: "objectif", objectif: { id: "o2", nom: "Urgence", cible: 100000, affecte: 100000, echeance: null, compte: "revolut-epargne" }, id: "a2", t: "2026-12-02T08:01:00Z" });
+  let r = M.objectifs(e, "2026-12-07");
+  const v = r.liste.find((o) => o.id === "o1");
+  assert.equal(v.reste, 180000);
+  assert.equal(v.moisRestants, 6, "décembre (entamé) à mai inclus");
+  assert.equal(v.effortMensuel, 30000);
+  assert.equal(Math.round(v.progression * 100), 40);
+  const u = r.liste.find((o) => o.id === "o2");
+  assert.equal(u.atteint, true);
+  assert.equal(u.effortMensuel, null);
+  assert.deepEqual(r.alertes.map((a) => [a.compte, a.exces]), [["revolut-epargne", 20000]], "220 000 affectés pour 200 000 de solde");
+  assert.equal(r.totalAffecte, 220000);
+  assert.equal(r.horsCompte, 20000);
+  // Modifier le montant affecté ajoute une ligne d'historique ; changer seulement le nom n'en ajoute pas.
+  M.appliquer(e, { type: "objectif", objectif: { id: "o1", nom: "Voyage", cible: 300000, affecte: 80000, echeance: "2027-05-31", compte: "revolut-epargne" }, id: "a3", t: "2026-12-05T08:00:00Z" });
+  M.appliquer(e, { type: "objectif", objectif: { id: "o1", nom: "Voyage au Japon", cible: 300000, affecte: 80000, echeance: "2027-05-31", compte: "revolut-epargne" }, id: "a4", t: "2026-12-06T08:00:00Z" });
+  const h = e.config.objectifs.find((o) => o.id === "o1").historique;
+  assert.deepEqual(h.map((x) => x.affecte), [120000, 80000]);
+  r = M.objectifs(e, "2026-12-07");
+  assert.deepEqual(r.alertes, [], "180 000 affectés pour 200 000 : plus d'alerte");
+  // Échéance passée sans être atteint.
+  assert.equal(M.objectifs(e, "2027-06-02").liste.find((o) => o.id === "o1").depasse, true);
+  M.appliquer(e, { type: "objectif-supprimer", objectifId: "o2", id: "a5", t: "2026-12-07T08:00:00Z" });
+  assert.deepEqual(e.config.objectifs.map((o) => o.id), ["o1"]);
+});

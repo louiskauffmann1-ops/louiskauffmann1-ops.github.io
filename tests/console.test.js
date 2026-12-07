@@ -744,3 +744,47 @@ test("HERMÈS : En attente de (suivre, relance due, répondu) et journal des dé
     s.close();
   }
 });
+
+test("PLOUTOS : objectifs d'épargne (création, effort mensuel, alerte de double affectation)", { skip: !playwright && "Playwright absent" }, async () => {
+  const s = await serveur();
+  const navigateur = await playwright.chromium.launch();
+  try {
+    const page = await navigateur.newPage({ viewport: { width: 1440, height: 900 } });
+    const erreurs = [];
+    page.on("pageerror", (e) => erreurs.push(e.message));
+    await page.clock.install({ time: new Date(MAINTENANT) });
+    await page.addInitScript((x) => { window.NEXUS_DEMO = x; sessionStorage.setItem("nexus-demarre", "1"); }, donnees());
+    await page.goto(`http://127.0.0.1:${s.address().port}/index.html`);
+    await page.waitForSelector("#appli:not([hidden])");
+    await page.keyboard.press("4");
+    await page.waitForSelector(".pl-onglet");
+    await page.evaluate(async () => {
+      const P = window.Ploutos._etat();
+      await P.coffre.faire({ type: "solde", compte: "revolut-epargne", date: "2026-12-01", montant: 100000, inclutJour: true });
+      P.etat = P.coffre.etat;
+    });
+    await page.click('.pl-onglet:has-text("Épargne")');
+    await page.click('button:has-text("Nouvel objectif")');
+    await page.fill('[aria-label="Nom"]', "Voyage fictif");
+    await page.fill('[aria-label="Montant cible"]', "1 800");
+    await page.fill('[aria-label="Montant affecté"]', "600");
+    await page.fill('[aria-label="Échéance"]', "2027-05-31");
+    await page.click('.pl-dialogue button:has-text("Enregistrer")');
+    await page.waitForSelector('.pl-obj:has-text("Voyage fictif")');
+    const t = await page.innerText('.pl-obj:has-text("Voyage fictif")');
+    assert.match(t, /33 %/);
+    assert.match(t, /effort théorique 200,00\s*€ \/ mois sur 6 mois/);
+    assert.match(t, /Revolut épargne/);
+    await page.click('button:has-text("Nouvel objectif")');
+    await page.fill('[aria-label="Nom"]', "Urgence fictive");
+    await page.fill('[aria-label="Montant cible"]', "1000");
+    await page.fill('[aria-label="Montant affecté"]', "500");
+    await page.click('.pl-dialogue button:has-text("Enregistrer")');
+    await page.waitForSelector('.pl-obj:has-text("Urgence fictive")');
+    assert.match(await page.innerText(".pl-corps"), /Capital affecté deux fois[\s\S]*100,00\s*€ sont affectés à plusieurs objectifs/);
+    assert.deepEqual(erreurs, []);
+  } finally {
+    await navigateur.close();
+    s.close();
+  }
+});
