@@ -1406,5 +1406,19 @@ function echeances(horizon = 45) {
   if (P.phase !== "pret" || !P.etat) return null;
   return M.echeances(P.etat, aujourdhui(), horizon);
 }
-window.Ploutos = { vue, ouvrir, resume, echeances, _etat: () => P };
+/** Chiffres vérifiés d'une période pour les bilans NEXUS (mêmes formules que M.indicateurs), si le coffre est ouvert. */
+function bilan(du, au) {
+  if (P.phase !== "pret" || !P.etat) return null;
+  const ops = Object.values(P.etat.operations);
+  if (!ops.length) return null;
+  const premiere = ops.reduce((m, o) => (o.dateValeur < m ? o.dateValeur : m), "9999");
+  const r = M.indicateurs(P.etat, M.opsPeriode(P.etat, ops, du, au));
+  const epargne = new Set(P.etat.config.comptes.filter((c) => c.type === "epargne").map((c) => c.id));
+  const epargneSuivie = ops.some((o) => epargne.has(o.compte)) || (P.etat.config.soldes || []).some((x) => epargne.has(x.compte));
+  return { depenses: r.depenses.valeur, revenus: r.revenus.valeur, salaire: r.salaire.valeur, misDeCote: epargneSuivie ? r.misDeCote.valeur : null, resultat: r.resultat.valeur,
+    nombre: r.depenses.ids.length + r.revenus.ids.length, aVerifier: r.aVerifier.nombre, depuis: premiere };
+}
+/** Ouvre les opérations de la période dans PLOUTOS. */
+function voirPeriode(du, au) { aller("operations", { periode: "perso", du, au, compte: "", cible: "" }); }
+window.Ploutos = { vue, ouvrir, resume, echeances, bilan, voirPeriode, _etat: () => P };
 })();

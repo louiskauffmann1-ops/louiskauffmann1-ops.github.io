@@ -922,3 +922,46 @@ test("CHRONOS : budget temps (cible, planifié par mots-clés, mesuré seulement
     s.close();
   }
 });
+
+test("NEXUS : bilans transversaux (périodes, sources, non disponible, lien vers le module)", { skip: !playwright && "Playwright absent" }, async () => {
+  const s = await serveur();
+  const navigateur = await playwright.chromium.launch();
+  try {
+    const page = await navigateur.newPage({ viewport: { width: 1440, height: 900 } });
+    const erreurs = [];
+    page.on("pageerror", (e) => erreurs.push(e.message));
+    await page.clock.install({ time: new Date(MAINTENANT) });
+    const d = donnees();
+    d.hermes.bilan.recentes = [{ titre: "Tâche fictive", fermee: "2026-12-03" }, { titre: "Autre fictive", fermee: "2026-11-20" }];
+    d.ares = { objectif: 4, semaine: { seances: 1, volume: 5000, minutes: 60 }, semaines: [], records: [], dernieres: [],
+      calendrier: { depuis: "2026-09-01", jours: [{ date: "2026-11-25", seances: 1, volume: 4000, minutes: 50 }, { date: "2026-12-02", seances: 1, volume: 4500, minutes: 55 }, { date: "2026-12-07", seances: 1, volume: 5000, minutes: 60 }] } };
+    await page.addInitScript((x) => { window.NEXUS_DEMO = x; sessionStorage.setItem("nexus-demarre", "1"); localStorage.setItem("nexus-mode", "journee");
+      localStorage.setItem("nexus-decisions", JSON.stringify([{ id: "d1", date: "2026-12-02", titre: "Décision fictive" }])); }, d);
+    await page.goto(`http://127.0.0.1:${s.address().port}/index.html`);
+    await page.waitForSelector("#appli:not([hidden])");
+    await page.click(".nx-bilans-btn");
+    await page.waitForSelector("#fenetre-bilans:not([hidden])");
+    const sec = (m) => page.innerText(`#bilans-corps .bl-section[aria-label="${m}"]`);
+    assert.match(await page.innerText("#bilans-corps"), /Bilan · décembre 2026/);
+    assert.match(await sec("HERMÈS"), /Tâches bouclées\s*1\b/);
+    assert.match(await sec("HERMÈS"), /Décisions notées\s*1\b/);
+    assert.match(await sec("ARÈS"), /Séances\s*2\b[\s\S]*1 h 55/);
+    assert.match(await sec("PLOUTOS"), /non disponible[\s\S]*ouvre PLOUTOS/);
+    // Trimestre : la tâche du 20 novembre compte, ARÈS 3 séances.
+    await page.click('#bilans-corps [role="tab"]:has-text("Ce trimestre")');
+    assert.match(await page.innerText("#bilans-corps"), /4e trimestre 2026/);
+    assert.match(await sec("ARÈS"), /Séances\s*3\b/);
+    // Année : période plus ancienne que l'historique publié, dit tel quel.
+    await page.click('#bilans-corps [role="tab"]:has-text("Cette année")');
+    assert.match(await sec("ARÈS"), /depuis le mar\. 1 sept\./);
+    assert.match(await sec("HERMÈS"), /période plus ancienne non disponible/);
+    // Un chiffre mène à son module.
+    await page.click('#bilans-corps .bl-section[aria-label="ARÈS"] button.bl-valeur >> nth=0');
+    await attendre(page, () => location.hash === "#ares");
+    assert.equal(await page.isHidden("#fenetre-bilans"), true);
+    assert.deepEqual(erreurs, []);
+  } finally {
+    await navigateur.close();
+    s.close();
+  }
+});
