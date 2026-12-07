@@ -16,7 +16,7 @@
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&family=Orbitron:wght@500;700;900&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@300..700&family=Geist+Mono:wght@400;500;600&display=swap">
 <style>
 /* Console NEXUS. Un rail de modules (à gauche sur ordinateur, en bas sur téléphone) et une vue par
    module, chacune dans sa couleur : NEXUS cyan, HERMÈS bleu glacier, CHRONOS ambre, PLOUTOS vert,
@@ -648,13 +648,27 @@ kbd {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
 </style>
+<link rel="stylesheet" href="noir-tech.css?v=2">
+<link rel="stylesheet" href="console-noir.css?v=1">
 </head>
 <body>
-<div class="ambiance" aria-hidden="true"><div class="balayage"></div></div>
+<div class="ambiance" aria-hidden="true"><div class="balayage"></div>
+  <svg class="vagues" viewBox="0 0 1000 340" preserveAspectRatio="none" fill="none" stroke="currentColor">
+    <defs>
+      <linearGradient id="soie" x1="0" y1="1" x2="1" y2="0"><stop offset="0" stop-color="currentColor" stop-opacity="0"/><stop offset=".55" stop-color="currentColor" stop-opacity=".10"/><stop offset=".8" stop-color="currentColor" stop-opacity=".22"/><stop offset="1" stop-color="currentColor" stop-opacity=".04"/></linearGradient>
+      <linearGradient id="soie2" x1="0" y1="1" x2="1" y2="0"><stop offset="0" stop-color="currentColor" stop-opacity="0"/><stop offset=".7" stop-color="currentColor" stop-opacity=".07"/><stop offset="1" stop-color="currentColor" stop-opacity="0"/></linearGradient>
+    </defs>
+    <path d="M0 260 C 260 130, 520 300, 1000 30 L 1000 0 C 560 250, 300 90, 0 230 Z" fill="url(#soie)" stroke="none"/>
+    <path d="M100 340 C 380 180, 640 300, 1000 110 L 1000 70 C 620 270, 380 150, 60 340 Z" fill="url(#soie2)" stroke="none"/>
+    <path d="M0 260 C 260 130, 520 300, 1000 30" stroke-width="1" opacity=".55"/>
+    <path d="M0 285 C 300 155, 560 320, 1000 80" stroke-width=".6" opacity=".3"/>
+    <path d="M120 340 C 380 190, 640 300, 1000 130" stroke-width=".5" opacity=".22"/>
+  </svg>
+</div>
 
 <section class="verrou" id="verrou" hidden>
   <form id="formulaire">
-    <div class="reacteur"><canvas id="reacteur-verrou"></canvas></div>
+    <svg class="logo-verrou" viewBox="0 0 48 48" fill="none" stroke="currentColor" aria-hidden="true"><path d="M24 7L8.5 37H39.5Z" stroke-width="1.3" opacity=".4" stroke-linejoin="round"/><path d="M24 26V7M24 26L8.5 37M24 26L39.5 37" stroke-width="2.4" stroke-linecap="round"/><circle cx="24" cy="7" r="3.6" fill="currentColor" stroke="none"/><circle cx="8.5" cy="37" r="3.6" fill="currentColor" stroke="none"/><circle cx="39.5" cy="37" r="3.6" fill="currentColor" stroke="none"/><circle cx="24" cy="26" r="4.6" fill="currentColor" stroke="none"/></svg>
     <div class="marque">NEXUS</div>
     <label for="mdp">Accès réservé. Tape ton mot de passe.</label>
     <input id="mdp" type="password" autocomplete="current-password" required>
@@ -671,7 +685,7 @@ kbd {
 <div class="appli" id="appli" hidden>
   <nav class="rail" id="rail" aria-label="Modules">
     <div class="rail-tete">
-      <svg class="logo" viewBox="0 0 200 200" aria-hidden="true"><g fill="none" stroke="var(--nexus)"><circle cx="100" cy="100" r="84" stroke-width="5" stroke-dasharray="380 148" transform="rotate(-90 100 100)"/><circle cx="100" cy="100" r="70" stroke-width="16" stroke-dasharray="56 17.3" transform="rotate(-83 100 100)"/><circle cx="100" cy="100" r="44" stroke-width="8" stroke-dasharray="70 22" transform="rotate(-60 100 100)" opacity=".8"/></g><circle cx="100" cy="100" r="20" fill="var(--nexus)" opacity=".5"/><circle cx="100" cy="100" r="10" fill="var(--nexus)"/></svg>
+      <svg class="logo" viewBox="0 0 48 48" fill="none" stroke="currentColor" aria-hidden="true"><path d="M24 7L8.5 37H39.5Z" stroke-width="1.3" opacity=".4" stroke-linejoin="round"/><path d="M24 26V7M24 26L8.5 37M24 26L39.5 37" stroke-width="2.4" stroke-linecap="round"/><circle cx="24" cy="7" r="3.6" fill="currentColor" stroke="none"/><circle cx="8.5" cy="37" r="3.6" fill="currentColor" stroke="none"/><circle cx="39.5" cy="37" r="3.6" fill="currentColor" stroke="none"/><circle cx="24" cy="26" r="4.6" fill="currentColor" stroke="none"/></svg>
       <span>NEXUS</span>
     </div>
     <div class="rail-modules" id="rail-modules"></div>
@@ -840,6 +854,7 @@ async function telecharger() {
 const fmtHeure = new Intl.DateTimeFormat("fr-FR", { timeZone: FUSEAU, hour: "2-digit", minute: "2-digit" });
 const fmtJour = new Intl.DateTimeFormat("fr-FR", { timeZone: FUSEAU, weekday: "short", day: "numeric", month: "short" });
 const fmtJourLong = new Intl.DateTimeFormat("fr-FR", { timeZone: FUSEAU, weekday: "long", day: "numeric", month: "long" });
+const fmtMois = new Intl.DateTimeFormat("fr-FR", { timeZone: FUSEAU, month: "long" });
 const jourParis = (d) => new Intl.DateTimeFormat("en-CA", { timeZone: FUSEAU }).format(d);
 function heureParis(d) {
   const p = new Intl.DateTimeFormat("en-GB", { timeZone: FUSEAU, hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).formatToParts(d);
@@ -1089,92 +1104,149 @@ function salutation() {
   const h = heureParis(new Date());
   return h < 5 ? "Bonne nuit" : h < 18 ? "Bonjour" : "Bonsoir";
 }
+/* Accueil NOIR TECH : salut, résumé du briefing, horloge, bandeau Attention s'il le faut, puis six cartes
+   (agenda, tâches + mails, budget, système, actualités, entraînement). Pas de score global, pas de zéro
+   inventé : une donnée absente est dite « non disponible » avec sa raison. */
+const ICONES_CARTE = {
+  systeme: '<rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4"/>',
+  taches: '<rect x="4" y="4" width="16" height="16" rx="3"/><path d="m8.5 12 2.5 2.5 4.5-5"/>',
+  alerte: '<path d="M12 3 2 20h20Z"/><path d="M12 10v4M12 17v.01"/>',
+  fleche: '<path d="M5 12h14M13 6l6 6-6 6"/>',
+};
+function icone(nom, classe = "icone") {
+  const x = el("span", { class: classe, "aria-hidden": "true", style: "display:inline-grid" });
+  x.innerHTML = `<svg viewBox="0 0 24 24" width="100%" height="100%" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">${ICONES_CARTE[nom] || ICONES[nom]}</svg>`;
+  return x;
+}
+function carte(module, ic, titre, ...corps) {
+  return el("section", { class: "nt-carte", style: `--m:var(--nt-${module})`, "aria-label": titre },
+    el("div", { class: "nt-carte-tete" }, icone(ic), el("h2", null, titre), el("span", { class: "module" }, MODULES.find((m) => m.id === module).nom)), ...corps);
+}
+// Pied de carte : lien vers le module et provenance de la donnée (source · heure du dernier passage).
+function piedCarte(texte, aller_a, source, etatSource = fraicheur().etat === "ok" ? "ok" : "alerte") {
+  return el("div", { class: "nt-carte-pied" },
+    el("button", { class: "nt-lien nx-lien", type: "button", onclick: typeof aller_a === "function" ? aller_a : () => aller(aller_a) }, texte, icone("fleche", "")),
+    source ? el("span", { class: "nt-etat " + etatSource, title: "Source et heure de la donnée" }, el("span", { class: "signe" }, etatSource === "ok" ? "●" : etatSource === "panne" ? "✕" : "◐"), source) : null);
+}
+function anneau(valeur, max, teinte) {
+  const r = 46, c = 2 * Math.PI * r, part = Math.max(0, Math.min(1, max ? valeur / max : 0));
+  return s("svg", { viewBox: "0 0 112 112", "aria-hidden": "true" },
+    s("circle", { cx: 56, cy: 56, r, fill: "none", stroke: "var(--nt-bord)", "stroke-width": 7 }),
+    s("circle", { cx: 56, cy: 56, r, fill: "none", stroke: teinte, "stroke-width": 7, "stroke-linecap": "round", "stroke-dasharray": `${(c * part).toFixed(1)} ${c.toFixed(1)}`, transform: "rotate(-90 56 56)" }),
+    s("text", { x: 56, y: 58, "text-anchor": "middle", fill: "var(--nt-texte)", style: "font:600 24px var(--nt-mono)" }, valeur + "/" + max),
+    s("text", { x: 56, y: 76, "text-anchor": "middle", fill: "var(--nt-texte-3)", style: "font:400 11px var(--nt-police)" }, "séances"));
+}
 function vueNexus(d) {
   const b = d.briefing;
   const duJour = b && b.date === jourParis(new Date());
   const h = d.hermes, c = d.chronos;
   const retards = h.taches.filter((t) => t.retard).length;
-  const jBudget = joursEntre(d.ploutos.point_budget_date);
-
-  const texte = el("div", { class: "transmission" });
-  taper(texte, b ? b.en_bref : "Le premier briefing arrivera demain matin.");
-  const gauche = el("div", { class: "col-texte" },
-    el("h1", { class: "salut" }, salutation() + ", " + d.prenom + "."),
-    el("div", { class: "source" }, duJour ? "Transmission · briefing de ce matin" : b ? "Dernier briefing · " + b.titre : "Aucun briefing reçu"),
-    texte,
-    el("ol", { class: "priorites" }, (duJour ? b.priorites : []).slice(0, 3).map((p, i) => el("li", null, el("b", null, "P" + (i + 1)), el("span", null, p)))));
-
-  const canvas = el("canvas", { "aria-hidden": "true" });
-  reacteur(canvas, { progression: () => heureParis(new Date()) / 24 });
-  const centre = el("div", { class: "reacteur" }, canvas,
-    el("div", { class: "centre" }, el("div", { class: "h", id: "horloge" }, fmtHeure.format(new Date())),
-      el("div", { class: "j" }, fmtJourLong.format(new Date())), el("div", { class: "s" }, "PARIS · " + Math.round(heureParis(new Date()) / 24 * 100) + " % DU JOUR")));
-
-  const jauges = el("div", { class: "col-jauges" }, el("div", { class: "jauges" },
-    jauge({ valeur: h.taches.length, max: 10, lib: "Tâches", unite: retards ? retards + " EN RETARD" : "OUVERTES", teinte: retards ? "var(--alerte)" : "var(--hermes)" }),
-    jauge({ valeur: h.non_lus, max: 30, lib: "Non lus", unite: "BOÎTE", teinte: "var(--hermes)" }),
-    jauge({ valeur: c.heures_occupees, max: 12, texte: String(c.heures_occupees).replace(".", ","), lib: "Charge", unite: "HEURES", teinte: "var(--chronos)" }),
-    jauge({ valeur: 31 - Math.min(jBudget, 31), max: 31, texte: jBudget ? "J-" + jBudget : "J", lib: "Budget",
-      unite: (window.Ploutos && window.Ploutos.resume() || {}).aValider ? window.Ploutos.resume().aValider + " À CLASSER" : "LE 5", teinte: "var(--ploutos)" })));
-
-  const sante = bilanSante(), pannes = sante.points.filter((p) => p.etat === "panne");
-  const alertes = [...pannes.map((p) => "Système, " + p.nom + " : " + p.detail.toLowerCase() + " (touche H)"),
-    ...(c.conflits || []).map((x) => "Conflit d'agenda : " + x), ...(duJour ? b.attention : [])].slice(0, 5);
   const prochain = prochainEvenement(d);
-  const [n, u] = prochain ? rebours(prochain.t) : ["", ""];
-  const fil = articles(d);
 
-  // Accueil en tuiles : agenda du jour, tâches, mails, budget. En mode focus, seulement l'agenda et les tâches.
-  const agenda = el("div", { class: "s6", style: "--m:var(--chronos)" },
-    panneau("Agenda du jour", el("span", { class: "meta" }, prochain ? "PROCHAIN DANS " + n + (u ? " " + u : "") : "CHRONOS"), "",
-      liste(c.aujourdhui, prochain ? "Rien aujourd'hui. Ensuite : " + prochain.titre + ", " + prochain.jour.toLowerCase() + " " + prochain.horaire + "." : "Rien de prévu dans les 7 jours.", ligneEvenement),
-      lienModule("chronos", "La semaine")));
-  const tachesTuile = el("div", { class: "s6", style: "--m:var(--hermes)" },
-    panneau("À traiter", el("span", { class: "compte" }, String(h.taches.length)), "",
-      formNouvelleTache(),
-      liste(h.taches.slice(0, 6), "Rien à traiter.", ligneTache),
-      h.taches.length > 6 ? lienModule("hermes", "Les " + h.taches.length + " tâches") : lienModule("hermes", "HERMÈS")));
-  const mailsTuile = el("div", { class: "s6", style: "--m:var(--hermes)" },
-    panneau("Derniers mails", el("span", { class: "meta" }, h.non_lus + " NON LUS"), "",
-      liste(h.mails.slice(0, 5), "Boîte vide sur 3 jours.", (m) => ligneMail(m, false)),
-      lienModule("hermes", "Boîte de réception")));
-  const budgetTuile = el("div", { class: "s6", style: "--m:var(--ploutos)" }, tuileBudget(d));
+  const resume = duJour ? b.en_bref : [c.aujourdhui.length ? c.aujourdhui.length + " rendez-vous aujourd'hui" : "Une journée libre, rien au calendrier",
+    retards ? retards + (retards > 1 ? " tâches en retard" : " tâche en retard") : h.taches.length ? h.taches.length + " tâche" + (h.taches.length > 1 ? "s" : "") + " ouverte" + (h.taches.length > 1 ? "s" : "") : "aucune tâche ouverte"].join(", ") + ".";
+  const tete = el("div", { class: "nx-tete" },
+    el("div", null,
+      el("div", { class: "jour-j" }, fmtJourLong.format(new Date()).replace(/^./, (x) => x.toUpperCase())),
+      el("h1", null, salutation() + ", " + d.prenom + "."),
+      el("p", { class: "resume" }, resume)),
+    el("div", { class: "nx-horloge" }, el("div", { class: "h", id: "horloge" }, fmtHeure.format(new Date())), el("div", { class: "l" }, "Paris · " + fmtJour.format(new Date()))));
 
-  const attention = alertes.length ? el("div", { class: "s12" }, panneau("Attention", el("span", { class: "meta" }, alertes.length + " SIGNAL" + (alertes.length > 1 ? "S" : "")), "alerte",
-    liste(alertes, "", (a) => el("div", { class: "rangee" }, el("span", { class: "losange plein" }), el("span", { class: "principal" }, a), el("span"))))) : null;
+  // Bandeau Attention : données en retard, pannes, conflits d'agenda, points du briefing.
+  const f = fraicheur(), sante = bilanSante(), pannes = sante.points.filter((p) => p.etat === "panne" && p.nom !== "Fraîcheur des données");
+  const signaux = [
+    ...(f.etat !== "ok" ? [el("li", null, "Données de " + quand(d.maj) + " : les mises à jour planifiées sont en retard.",
+      el("small", null, majEnCours.depuis ? "Une mise à jour vient d'être demandée, elle arrive dans 1 à 3 minutes." : d.actions ? "Synchroniser en demande une tout de suite." : "Ajoute le jeton NEXUS_ACTIONS_TOKEN pour pouvoir en demander une."))] : []),
+    ...pannes.map((p) => el("li", null, "Système, " + p.nom + " : " + p.detail, el("small", null, "Détail : touche H."))),
+    ...(c.conflits || []).map((x) => el("li", null, "Conflit d'agenda : " + x)),
+    ...(duJour ? b.attention : []).map((x) => el("li", null, x)),
+  ].slice(0, 4);
+  const grave = f.etat === "panne" || pannes.length;
+  const attention = signaux.length ? el("div", { class: "nt-attention nx-attention" + (grave ? "" : " alerte"), role: "status" },
+    el("span", { class: "titre" }, icone("alerte", ""), "Attention"),
+    el("ul", { class: "texte" }, signaux),
+    f.etat !== "ok" && d.actions && !DEMO ? el("button", { class: "nt-btn", type: "button", onclick: () => recharger().then(() => demanderPassage(true)) }, "Synchroniser")
+      : pannes.length ? el("button", { class: "nt-btn", type: "button", onclick: ouvrirSante }, "Voir") : null) : null;
+
+  const agenda = carte("chronos", "chronos", "Agenda du jour",
+    c.aujourdhui.length ? liste(c.aujourdhui, "", ligneEvenement)
+      : el("div", { class: "nt-vide" }, "Rien aujourd'hui.", el("span", { class: "sous" }, prochain ? "Prochain : " + prochain.titre + ", " + prochain.jour.toLowerCase() + " " + prochain.horaire : "Rien de prévu dans les 7 jours.")),
+    piedCarte("Voir la semaine", "chronos", "Google Agenda " + sync(d)));
+  const taches = carte("hermes", "taches", "Tâches à traiter",
+    formNouvelleTache(),
+    h.taches.length ? liste(h.taches.slice(0, modeFocus ? 8 : 4), "", ligneTache) : el("div", { class: "nt-vide" }, "Aucune tâche ouverte.", el("span", { class: "sous" }, "N pour en ajouter une.")),
+    piedCarte(h.taches.length > 4 ? "Les " + h.taches.length + " tâches" : "Toutes les tâches", "hermes", "Gmail " + sync(d)));
+  const mails = carte("hermes", "hermes", "Derniers mails",
+    h.mails.length ? liste(h.mails.slice(0, 3), "", (m) => ligneMail(m, false)) : el("div", { class: "nt-vide" }, "Boîte de réception vide sur 3 jours."),
+    piedCarte(h.non_lus ? "Ouvrir la boîte · " + h.non_lus + " non lus" : "Ouvrir la boîte", "hermes", "Gmail " + sync(d)));
+
+  if (modeFocus) {
+    return el("div", null,
+      el("div", { class: "bandeau-focus" }, el("b", null, "MODE FOCUS"), "Seulement les priorités du jour.", el("button", { class: "cmd", type: "button", onclick: basculerFocus }, "Quitter · F")),
+      tete, attention, el("div", { class: "nx-grille", style: "grid-template-columns:repeat(2,minmax(0,1fr))" }, taches, agenda));
+  }
 
   const invitation = !notifsActives() && lirePref("nexus-notifs-plus-tard", "0") !== jourParis(new Date()) && d.notifications
     ? el("div", { class: "bandeau-focus invitation" }, el("b", null, "NOTIFICATIONS"), "Reçois les rappels (tâches, rendez-vous, budget) sur cet appareil.",
-      el("button", { class: "cmd", type: "button", onclick: activerNotifs }, "ACTIVER"),
-      el("button", { class: "cmd", type: "button", onclick: () => { garderPref("nexus-notifs-plus-tard", jourParis(new Date())); rendre(); } }, "PLUS TARD"))
+      el("button", { class: "cmd", type: "button", onclick: activerNotifs }, "Activer"),
+      el("button", { class: "cmd", type: "button", onclick: () => { garderPref("nexus-notifs-plus-tard", jourParis(new Date())); rendre(); } }, "Plus tard"))
     : null;
-  if (modeFocus) {
-    return el("div", null,
-      el("div", { class: "bandeau-focus" }, el("b", null, "MODE FOCUS"), "Seulement les priorités du jour.", el("button", { class: "cmd", type: "button", onclick: basculerFocus }, "QUITTER · F")),
-      el("div", { class: "accueil focus" }, gauche),
-      el("div", { class: "grille accueil-tuiles" }, attention, tachesTuile, agenda));
-  }
 
-  const telescripteur = fil.length ? el("div", { class: "telescripteur" }, el("div", { class: "tag" }, "FLASH"),
-    el("div", { class: "defile" }, el("div", { class: "piste" }, [...fil.slice(0, 14), ...fil.slice(0, 14)].map((a) => lien(a.lien, null, el("em", null, a.source), a.titre))))) : null;
-
-  return el("div", null, invitation, el("div", { class: "accueil" }, gauche, el("div", { class: "col-reacteur" }, centre), jauges),
-    el("div", { class: "grille accueil-tuiles" }, attention, agenda, tachesTuile, mailsTuile, budgetTuile), telescripteur);
+  return el("div", null, invitation, tete, attention,
+    el("div", { class: "nx-grille" }, agenda, el("div", { class: "nx-colonne" }, taches, mails), carteBudget(d), carteSysteme(sante), carteActualites(d), carteEntrainement(d)));
 }
-/* Tuile budget : le point du 5, et le mois en cours si PLOUTOS est déjà ouvert sur cet appareil. */
-function tuileBudget(d) {
+/* Budget : les chiffres du mois viennent de PLOUTOS, déchiffré sur cet appareil. Sans lui : « non disponible ». */
+function carteBudget(d) {
   const j = joursEntre(d.ploutos.point_budget_date);
   const r = window.Ploutos && window.Ploutos.resume ? window.Ploutos.resume() : null;
-  const eur = (c) => new Intl.NumberFormat("fr-FR", { style: "currency", currency: "EUR", maximumFractionDigits: 0 }).format(c / 100);
-  return panneau("Budget", el("span", { class: "meta" }, "PLOUTOS"), "",
-    el("div", { class: "chiffres" },
-      el("div", { class: "chiffre" }, el("b", null, j ? "J-" + j : "Aujourd'hui"), el("span", null, "Point budget · " + d.ploutos.point_budget)),
-      r ? el("div", { class: "chiffre" }, el("b", null, eur(r.depenses)), el("span", null, "Dépensé ce mois")) : null,
-      r ? el("div", { class: "chiffre" }, el("b", null, eur(r.revenus)), el("span", null, "Reçu ce mois")) : null,
-      r && r.aValider ? el("div", { class: "chiffre" }, el("b", { style: "color:var(--ambre)" }, String(r.aValider)), el("span", null, "Opérations à classer")) : null),
-    r ? null : el("p", { class: "secondaire", style: "margin:14px 0 0" }, "Ouvre PLOUTOS une fois pour voir ici les dépenses du mois."),
-    lienModule("ploutos", "PLOUTOS"));
+  const eur = (x) => new Intl.NumberFormat("fr-FR", { style: "currency", currency: "EUR" }).format(x / 100);
+  const nd = (pourquoi) => el("span", { class: "nt-etat inconnu" }, el("span", { class: "signe" }, "○"), "non disponible", pourquoi ? " : " + pourquoi : "");
+  const mois = fmtMois.format(new Date());
+  return carte("ploutos", "ploutos", "Budget",
+    el("div", { style: "font-size:12px;color:var(--nt-texte-2)" }, "Dépensé en " + mois),
+    r ? el("div", { class: "nx-grand", style: "margin:2px 0 12px" }, eur(r.depenses)) : el("div", { style: "margin:6px 0 12px" }, nd("ouvre PLOUTOS une fois sur cet appareil")),
+    el("div", { class: "nx-ligne" }, el("span", null, "Reçu ce mois"),
+      r ? (r.revenus ? el("span", { class: "num", style: "color:var(--nt-ploutos)" }, eur(r.revenus)) : el("span", { class: "nt-etat inconnu" }, el("span", { class: "signe" }, "○"), "rien d'importé pour l'instant")) : nd()),
+    r && r.aValider ? el("div", { class: "nx-ligne" }, el("span", null, "À classer"), el("span", { class: "num", style: "color:var(--nt-alerte)" }, String(r.aValider))) : null,
+    el("div", { class: "nx-ligne" }, el("span", null, "Point budget"), el("span", null, j > 0 ? d.ploutos.point_budget + " · J-" + j : j === 0 ? "aujourd'hui" : d.ploutos.point_budget)),
+    piedCarte("Voir le budget", "ploutos", r ? "Relevés importés" : "", r ? "ok" : "inconnu"));
 }
+/* État du système : nombre de points OK sur le total, jamais un pourcentage global. */
+function carteSysteme(b) {
+  const ok = b.points.filter((p) => p.etat === "ok").length, soucis = b.points.filter((p) => p.etat !== "ok");
+  const signe = { ok: "●", alerte: "◐", panne: "✕" };
+  const pts = (soucis.length ? soucis : b.points).slice(0, 3);
+  return carte("nexus", "systeme", "État du système",
+    el("div", { class: "nx-titre-sante" }, el("span", { class: "nx-grand" }, ok + " sur " + b.points.length), el("span", null, "points OK")),
+    el("ul", { class: "nt-liste" }, pts.map((p) => el("li", null, el("span", { class: "nt-etat " + p.etat, style: "margin-top:2px" }, el("span", { class: "signe" }, signe[p.etat])),
+      el("div", { class: "principal" }, el("span", { class: "titre" }, p.nom), el("span", { class: "sous" }, p.detail))))),
+    piedCarte("Détail (H)", ouvrirSante, b.connu ? "" : "en attente du prochain passage", "inconnu"));
+}
+function carteActualites(d) {
+  const fil = articles(d).slice(0, 3);
+  const pannes = (d.pheme || []).filter((x) => x.erreur).length;
+  return carte("pheme", "pheme", "Actualités",
+    fil.length ? el("div", { class: "nx-news" }, fil.map((a) => lien(a.lien, null, el("span", null, el("span", { class: "t" }, a.titre), el("span", { class: "s" }, [a.rubrique, a.source].filter(Boolean).join(" · "))), el("span", { class: "q" }, a.date ? ilYa(a.date) : ""))))
+      : el("div", { class: "nt-indispo" }, "Aucun titre reçu au dernier passage."),
+    piedCarte("Tout le fil", "pheme", "Flux RSS " + sync(d), pannes ? "alerte" : fraicheur().etat === "ok" ? "ok" : "alerte"));
+}
+function carteEntrainement(d) {
+  const a = d.ares;
+  if (!a || a.erreur) return carte("ares", "ares", "Entraînement",
+    el("div", { class: "nt-indispo" }, el("span", { style: "color:var(--nt-erreur);font-family:var(--nt-mono)" }, "✕"),
+      el("div", null, a ? "Séances indisponibles : Hevy n'a pas répondu au dernier passage." : "Hevy n'est pas connecté.", el("br"),
+        el("span", { style: "font-size:12px;color:var(--nt-texte-3)" }, "On n'affiche pas « 0 séance » : la donnée manque, ce n'est pas un zéro."))),
+    piedCarte("Voir ARÈS", "ares", "Hevy", a ? "panne" : "inconnu"));
+  const sem = a.semaine, derniere = a.dernieres && a.dernieres[0];
+  return carte("ares", "ares", "Entraînement",
+    el("div", { class: "nx-anneau" }, anneau(sem.seances, a.objectif, "var(--nt-ares)"),
+      el("div", { class: "ch" },
+        el("div", null, el("b", null, (sem.volume / 1000).toFixed(1).replace(".", ",") + " t"), el("span", null, "volume cette semaine")),
+        el("div", null, el("b", null, Math.floor(sem.minutes / 60) + " h " + String(sem.minutes % 60).padStart(2, "0")), el("span", null, "durée totale")),
+        derniere ? el("div", null, el("b", { style: "font-family:var(--nt-police)" }, derniere.titre), el("span", null, "dernière séance")) : null)),
+    piedCarte("Voir ARÈS", "ares", "Hevy " + sync(d)));
+}
+const sync = (d) => "· " + quand(d.maj);
 function lienModule(id, texte) {
   return el("button", { class: "cmd", type: "button", style: "margin-top:14px", onclick: () => aller(id) }, texte.toUpperCase() + " →");
 }
@@ -2316,7 +2388,7 @@ const selection = { index: -1 };
 function appliquerTheme(theme) {
   const clair = theme === "clair";
   if (clair) document.documentElement.dataset.theme = "clair"; else delete document.documentElement.dataset.theme;
-  document.querySelector('meta[name="theme-color"]').content = clair ? "#eef3f7" : "#03060a";
+  document.querySelector('meta[name="theme-color"]').content = clair ? "#f4f6f8" : "#08090b";
   $("bouton-theme").setAttribute("aria-pressed", String(clair));
 }
 function basculerTheme() {
@@ -2677,7 +2749,6 @@ async function ouvrir(d) {
 async function demarrer() {
   setInterval(horloge, 10000);
   setInterval(majPastilleEtTitre, 60000);
-  reacteur($("reacteur-verrou"));
   requestAnimationFrame(boucle);
   if (DEMO) { $("verrouiller").hidden = true; return ouvrir(DEMO); }
   let paquet;
