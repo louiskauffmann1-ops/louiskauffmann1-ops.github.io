@@ -1,0 +1,456 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<meta name="theme-color" content="#08090b">
+<title>NEXUS · Design Lab NOIR TECH</title>
+<link rel="icon" href="../icone.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500&display=swap">
+<link rel="stylesheet" href="../noir-tech.css?v=1">
+<style>
+/* Design Lab NOIR TECH : la nouvelle interface, isolée de la console réelle, avec des données fictives.
+   Sert à valider l'allure et l'ergonomie avant de migrer chaque module (étape 3). */
+html, body { margin: 0; min-height: 100%; }
+body { background: var(--nt-carbon); }
+.labo { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 8px 16px; font-size: 12px; color: var(--nt-texte-2);
+  background: var(--nt-noir); border-bottom: 1px solid var(--nt-bord-doux); }
+.labo strong { color: var(--nt-texte); font-weight: 600; }
+.labo .scenarios { display: flex; gap: 4px; flex-wrap: wrap; }
+.labo button { height: 26px; padding: 0 10px; border-radius: 8px; border: 1px solid var(--nt-bord); background: transparent; color: var(--nt-texte-2); font: 12px var(--nt-police); cursor: pointer; }
+.labo button[aria-pressed="true"] { background: var(--nt-surface-haute); color: var(--nt-texte); }
+
+.appli { display: flex; min-height: calc(100vh - 43px); position: relative; isolation: isolate; }
+/* Fond : vagues argentées discrètes, comme la maquette. Statique, aucune animation. */
+.appli::before { content: ""; position: absolute; inset: 0; z-index: -1; pointer-events: none;
+  background: radial-gradient(900px 500px at 78% -8%, rgba(213, 218, 225, .07), transparent 60%), radial-gradient(700px 400px at 10% 110%, rgba(135, 145, 158, .05), transparent 60%); }
+.vagues { position: absolute; top: 0; right: 0; width: 72%; height: 360px; z-index: -1; pointer-events: none; opacity: .8; }
+:root[data-theme="clair"] .vagues { opacity: .25; }
+
+/* Barre latérale */
+.rail { width: 228px; flex: none; display: flex; flex-direction: column; gap: 4px; padding: 22px 14px 16px; border-right: 1px solid var(--nt-bord-doux); position: sticky; top: 0; height: calc(100vh - 43px); }
+.rail .marque { display: flex; align-items: center; gap: 12px; padding: 4px 10px 26px; color: var(--nt-argent); }
+.rail .marque svg { width: 28px; height: 28px; flex: none; }
+.rail .marque span { font-size: 19px; font-weight: 600; letter-spacing: .22em; color: var(--nt-texte); }
+.rail a.mod { display: flex; align-items: center; gap: 14px; height: 44px; padding: 0 12px; border-radius: 12px; text-decoration: none; color: var(--nt-texte-2); font-size: 13.5px; font-weight: 500; letter-spacing: .04em; border: 1px solid transparent; }
+.rail a.mod:hover { color: var(--nt-texte); background: color-mix(in srgb, var(--nt-surface) 60%, transparent); }
+.rail a.mod[aria-current="page"] { color: var(--nt-texte); background: var(--nt-surface); border-color: var(--nt-bord); }
+.rail a.mod svg { width: 19px; height: 19px; flex: none; }
+.rail a.mod .compte { margin-left: auto; min-width: 22px; height: 20px; padding: 0 6px; border-radius: 6px; background: var(--nt-surface-haute); color: var(--nt-texte); font: 500 11.5px var(--nt-mono); display: inline-flex; align-items: center; justify-content: center; }
+.rail .bas { margin-top: auto; border-top: 1px solid var(--nt-bord-doux); padding-top: 12px; display: flex; flex-direction: column; gap: 2px; }
+.rail .bas button { display: flex; align-items: center; gap: 12px; height: 36px; padding: 0 12px; border: 0; border-radius: 10px; background: transparent; color: var(--nt-texte-2); font: 13px var(--nt-police); cursor: pointer; text-align: left; }
+.rail .bas button:hover { color: var(--nt-texte); background: var(--nt-surface); }
+.rail .bas svg { width: 17px; height: 17px; flex: none; }
+.rail .bas .voyant { font-family: var(--nt-mono); width: 17px; text-align: center; }
+.compact .rail { width: 76px; }
+.compact .rail .marque span, .compact .rail a.mod .nom, .compact .rail .bas .nom, .compact .rail a.mod .compte { display: none; }
+.compact .rail a.mod { justify-content: center; padding: 0; }
+.compact .rail .bas button { justify-content: center; padding: 0; }
+
+/* Contenu */
+.contenu { flex: 1; min-width: 0; padding: 20px 36px 40px; display: flex; flex-direction: column; gap: 22px; max-width: 1480px; }
+.haut { display: flex; align-items: center; gap: 14px; }
+.recherche { flex: 1; max-width: 920px; display: flex; align-items: center; gap: 12px; height: 44px; padding: 0 12px 0 16px; border-radius: 12px; border: 1px solid var(--nt-bord); background: color-mix(in srgb, var(--nt-noir) 80%, transparent); color: var(--nt-texte-3); font: 14px var(--nt-police); cursor: pointer; text-align: left; }
+.recherche svg { width: 18px; height: 18px; }
+.recherche span { flex: 1; }
+.haut .rond { width: 40px; height: 40px; border-radius: 20px; border: 1px solid var(--nt-bord-doux); background: var(--nt-graphite); color: var(--nt-texte-2); display: inline-flex; align-items: center; justify-content: center; cursor: pointer; font: 600 13px var(--nt-police); }
+.haut .rond svg { width: 18px; height: 18px; }
+.haut .espace { margin-left: auto; }
+
+.accueil-tete { margin-bottom: 4px; display: flex; align-items: flex-end; gap: 24px; }
+.accueil-tete .jour { font-size: 15px; color: var(--nt-texte-2); }
+.accueil-tete h1 { margin: 4px 0 6px; font-size: clamp(30px, 3.4vw, 42px); font-weight: 600; letter-spacing: -.025em; }
+.accueil-tete .resume { font-size: 15px; color: var(--nt-texte-2); margin: 0; }
+.horloge { margin-left: auto; text-align: right; }
+.horloge .h { font-family: var(--nt-police); font-size: clamp(34px, 3.6vw, 48px); font-weight: 300; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+.horloge .l { font-size: 13px; color: var(--nt-texte-3); }
+
+.grille { margin-top: 24px; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px; align-items: stretch; }
+.colonne { display: flex; flex-direction: column; gap: 18px; min-width: 0; }
+.grand { font-size: 30px; font-weight: 600; letter-spacing: -.02em; }
+.ligne { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; font-size: 13px; padding: 7px 0; border-top: 1px solid var(--nt-bord-doux); }
+.ligne span:first-child { color: var(--nt-texte-2); }
+.case { width: 18px; height: 18px; border-radius: 5px; border: 1.5px solid var(--nt-titane); background: transparent; flex: none; margin-top: 1px; cursor: pointer; }
+.retard { color: var(--nt-erreur); }
+.anneau { position: relative; width: 112px; height: 112px; flex: none; }
+.anneau svg { width: 100%; height: 100%; transform: rotate(-90deg); }
+.anneau .val { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; }
+.anneau .val b { font-size: 24px; font-weight: 600; }
+.anneau .val small { font-size: 11.5px; color: var(--nt-texte-3); }
+.duo { display: flex; gap: 20px; align-items: center; }
+.stats { display: flex; flex-direction: column; flex: 1; min-width: 0; }
+.stats div { padding: 7px 0; border-top: 1px solid var(--nt-bord-doux); }
+.stats div:first-child { border-top: 0; }
+.stats b { display: block; font-size: 16px; font-weight: 600; }
+.stats small { font-size: 11.5px; color: var(--nt-texte-3); }
+.etiquette { font-size: 11px; color: var(--nt-texte-3); }
+.module-vide { display: flex; flex-direction: column; gap: 12px; max-width: 640px; padding: 40px 0; }
+.module-vide h1 { margin: 0; font-size: 32px; font-weight: 600; letter-spacing: -.02em; }
+.module-vide p { margin: 0; color: var(--nt-texte-2); line-height: 1.6; }
+
+/* Palette Ctrl+K et fenêtres */
+.voile { position: fixed; inset: 0; z-index: 50; background: rgba(4, 5, 7, .55); display: flex; align-items: flex-start; justify-content: center; padding: 12vh 16px 16px; }
+.voile[hidden] { display: none; }
+.fenetre { width: min(620px, 100%); border-radius: 16px; border: 1px solid var(--nt-bord); box-shadow: var(--nt-ombre-2); overflow: hidden; }
+.fenetre input { width: 100%; height: 52px; border: 0; border-bottom: 1px solid var(--nt-bord-doux); background: transparent; color: var(--nt-texte); padding: 0 18px; font: 15px var(--nt-police); outline: none; }
+.fenetre ul { list-style: none; margin: 0; padding: 6px; max-height: 50vh; overflow: auto; }
+.fenetre li button { width: 100%; display: flex; align-items: center; gap: 12px; height: 40px; padding: 0 12px; border: 0; border-radius: 10px; background: transparent; color: var(--nt-texte); font: 14px var(--nt-police); cursor: pointer; text-align: left; }
+.fenetre li button[aria-selected="true"], .fenetre li button:hover { background: var(--nt-surface-haute); }
+.fenetre li .g { margin-left: auto; font-size: 11.5px; color: var(--nt-texte-3); }
+.fenetre .corps { padding: 16px 18px 18px; display: flex; flex-direction: column; gap: 8px; }
+.fenetre h2 { margin: 0 0 4px; font-size: 17px; }
+
+/* Téléphone : barre d'onglets en bas, une colonne, cibles de 44 px */
+.onglets { display: none; }
+@media (max-width: 1100px) { .grille { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 760px) {
+  .rail { display: none; }
+  .contenu { padding: 14px 14px calc(96px + env(safe-area-inset-bottom)); gap: 16px; }
+  .grille { grid-template-columns: minmax(0, 1fr); gap: 14px; }
+  .recherche span { font-size: 13px; }
+  .recherche kbd, .horloge, .haut .rond.theme { display: none; }
+  .onglets { display: flex; position: fixed; left: 10px; right: 10px; bottom: calc(10px + env(safe-area-inset-bottom)); z-index: 40; border: 1px solid var(--nt-bord); border-radius: 18px; padding: 6px; box-shadow: var(--nt-ombre-2); }
+  .onglets a { flex: 1; min-height: 48px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; border-radius: 12px; color: var(--nt-texte-3); text-decoration: none; font-size: 10.5px; }
+  .onglets a[aria-current="page"] { color: var(--nt-texte); background: var(--nt-surface); }
+  .onglets svg { width: 20px; height: 20px; }
+  .onglets a { position: relative; }
+  .onglets .compte { position: absolute; top: 4px; left: calc(50% + 8px); min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px; font-size: 10px; line-height: 16px; text-align: center; background: var(--nt-hermes); color: #fff; }
+}
+</style>
+</head>
+<body class="nt">
+<div class="labo" role="region" aria-label="Design Lab">
+  <strong>Design Lab NOIR TECH</strong><span>Données fictives · la console réelle n'est pas touchée</span>
+  <span>Scénario :</span><div class="scenarios" id="scenarios"></div>
+  <a class="nt-lien" href="../" style="margin-left:auto">Revenir à la console actuelle →</a>
+</div>
+<div class="appli" id="appli">
+  <svg class="vagues" viewBox="0 0 1000 340" preserveAspectRatio="none" aria-hidden="true" fill="none" stroke="currentColor" style="color:var(--nt-argent)">
+    <defs>
+      <linearGradient id="soie" x1="0" y1="1" x2="1" y2="0"><stop offset="0" stop-color="currentColor" stop-opacity="0"/><stop offset=".55" stop-color="currentColor" stop-opacity=".10"/><stop offset=".8" stop-color="currentColor" stop-opacity=".22"/><stop offset="1" stop-color="currentColor" stop-opacity=".04"/></linearGradient>
+      <linearGradient id="soie2" x1="0" y1="1" x2="1" y2="0"><stop offset="0" stop-color="currentColor" stop-opacity="0"/><stop offset=".7" stop-color="currentColor" stop-opacity=".07"/><stop offset="1" stop-color="currentColor" stop-opacity="0"/></linearGradient>
+    </defs>
+    <path d="M0 260 C 260 130, 520 300, 1000 30 L 1000 0 C 560 250, 300 90, 0 230 Z" fill="url(#soie)" stroke="none"/>
+    <path d="M100 340 C 380 180, 640 300, 1000 110 L 1000 70 C 620 270, 380 150, 60 340 Z" fill="url(#soie2)" stroke="none"/>
+    <path d="M0 260 C 260 130, 520 300, 1000 30" stroke-width="1" opacity=".55"/>
+    <path d="M0 285 C 300 155, 560 320, 1000 80" stroke-width=".6" opacity=".3"/>
+    <path d="M120 340 C 380 190, 640 300, 1000 130" stroke-width=".5" opacity=".22"/>
+  </svg>
+  <nav class="rail" aria-label="Modules">
+    <div class="marque"><svg viewBox="0 0 48 48" fill="none" stroke="currentColor" aria-hidden="true"><path d="M24 7L8.5 37H39.5Z" stroke-width="1.3" opacity=".4" stroke-linejoin="round"/><path d="M24 26V7M24 26L8.5 37M24 26L39.5 37" stroke-width="2.4" stroke-linecap="round"/><circle cx="24" cy="7" r="3.6" fill="currentColor" stroke="none"/><circle cx="8.5" cy="37" r="3.6" fill="currentColor" stroke="none"/><circle cx="39.5" cy="37" r="3.6" fill="currentColor" stroke="none"/><circle cx="24" cy="26" r="4.6" fill="currentColor" stroke="none"/></svg><span>NEXUS</span></div>
+    <div id="liens-modules" style="display:flex;flex-direction:column;gap:4px"></div>
+    <div class="bas">
+      <button type="button" id="bouton-sante"><span class="voyant" id="voyant-sante">✓</span><span class="nom">Système</span></button>
+      <button type="button" id="bouton-theme"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5Z"/></svg><span class="nom">Thème</span></button>
+      <button type="button" id="bouton-compact"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 5h16M4 12h16M4 19h16"/></svg><span class="nom">Réduire le menu</span></button>
+      <button type="button" id="bouton-aide"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6V14M12 17.5v.01"/></svg><span class="nom">Raccourcis</span></button>
+    </div>
+  </nav>
+  <main class="contenu" id="contenu">
+    <div class="haut">
+      <button class="recherche" type="button" id="ouvrir-palette"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><span>Rechercher, créer ou exécuter une commande…</span><kbd>Ctrl K</kbd></button>
+      <button class="rond theme espace" type="button" aria-label="Notifications"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M6 16V11a6 6 0 1 1 12 0v5l1.5 2h-15Z"/><path d="M10 20.5a2 2 0 0 0 4 0"/></svg></button>
+      <span class="rond" aria-label="Louis Kauffmann">LK</span>
+    </div>
+    <div id="vue"></div>
+  </main>
+</div>
+<nav class="onglets nt-verre" id="onglets" aria-label="Modules"></nav>
+
+<div class="voile" id="palette" hidden><div class="fenetre nt-verre" role="dialog" aria-label="Palette de commandes">
+  <input id="palette-saisie" type="text" placeholder="Aller à un module, changer de thème, de scénario…" autocomplete="off" aria-label="Commande">
+  <ul id="palette-liste" role="listbox"></ul>
+</div></div>
+<div class="voile" id="fenetre" hidden><div class="fenetre nt-verre" role="dialog" aria-modal="true" aria-labelledby="fenetre-titre"><div class="corps" id="fenetre-corps"></div></div></div>
+
+<script>
+"use strict";
+/* ---------- Icônes (trait, 24 px) ---------- */
+const I = {
+  nexus: '<path d="M3 11.5 12 4l9 7.5V20a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1Z"/>',
+  hermes: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3.5 6.5 8.5 6.5 8.5-6.5"/>',
+  chronos: '<rect x="3.5" y="5" width="17" height="15.5" rx="2"/><path d="M3.5 10h17M8 3v4M16 3v4"/>',
+  ploutos: '<path d="M5 20V12M10 20V7M15 20v-9M20 20V4"/>',
+  pheme: '<rect x="4" y="3.5" width="16" height="17" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/>',
+  ares: '<path d="M2.5 12h3M18.5 12h3M5.5 8v8M18.5 8v8M8 6v12M16 6v12M8 12h8"/>',
+  systeme: '<rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4"/>',
+  fleche: '<path d="M5 12h14M13 6l6 6-6 6"/>',
+  alerte: '<path d="M12 3 2 20h20Z"/><path d="M12 10v4M12 17v.01"/>',
+};
+const svg = (n, c = "icone") => `<svg class="${c}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${I[n]}</svg>`;
+const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const $ = (id) => document.getElementById(id);
+const eur = (n) => n == null ? null : new Intl.NumberFormat("fr-FR", { style: "currency", currency: "EUR" }).format(n);
+
+const MODULES = [
+  { id: "nexus", nom: "NEXUS", c: "--nt-nexus" },
+  { id: "hermes", nom: "HERMÈS", c: "--nt-hermes" },
+  { id: "chronos", nom: "CHRONOS", c: "--nt-chronos" },
+  { id: "ploutos", nom: "PLOUTOS", c: "--nt-ploutos" },
+  { id: "pheme", nom: "PHÉMÈ", c: "--nt-pheme" },
+  { id: "ares", nom: "ARÈS", c: "--nt-ares" },
+];
+
+/* ---------- Données fictives, par scénario ----------
+   Rien ici ne vient de tes comptes : ce sont des exemples pour juger l'interface dans plusieurs situations. */
+function base() {
+  return {
+    maj: Date.now() - 18 * 6e4,
+    agenda: [
+      { h: "14:00", fin: "14:45", titre: "Point d'étape avec le tuteur", lieu: "Visio" },
+      { h: "16:00", fin: "18:00", titre: "Cours de finance d'entreprise", lieu: "Campus" },
+    ],
+    prochaine: { titre: "Semaine parcours", quand: "mar. 8 déc. · 09:30 – 17:30" },
+    taches: [
+      { titre: "Envoyer la convention de stage signée", quand: "en retard depuis hier", retard: true },
+      { titre: "Préparer le dossier mutuelle", quand: "demain" },
+      { titre: "Réserver le train du 19", quand: "vendredi" },
+    ],
+    mails: [
+      { de: "Service des stages", objet: "Convention : une pièce manque", quand: "11:42", nonLu: true },
+      { de: "Agence immobilière", objet: "Quittance de décembre", quand: "09:15", nonLu: true },
+      { de: "Club de sport", objet: "Horaires des fêtes", quand: "hier" },
+    ],
+    budget: { budget: 1600, depense: 1124.4, revenus: 1850, revue: "mar. 5 janv.", courbe: [0, 60, 95, 180, 240, 310, 390, 455, 520, 610, 690, 760, 830, 905, 980, 1040, 1124.4], jours: 31 },
+    sante: [
+      { nom: "Gmail et agenda", etat: "ok", detail: "15 mails lus" },
+      { nom: "Briefing du matin", etat: "ok", detail: "Aujourd'hui 07:01" },
+      { nom: "Actualités (5 flux)", etat: "ok", detail: "5 flux lus" },
+      { nom: "Hevy", etat: "ok", detail: "Séances à jour" },
+      { nom: "Notifications", etat: "ok", detail: "1 appareil abonné" },
+      { nom: "Rythme des mises à jour", etat: "ok", detail: "9 passages en 24 h" },
+      { nom: "Jetons GitHub", etat: "ok", detail: "Valides jusqu'en octobre 2027" },
+    ],
+    news: [
+      { titre: "Titre d'exemple sur l'économie européenne", source: "Financial Times", rub: "Monde", il: "il y a 1 h" },
+      { titre: "Titre d'exemple sur la politique française", source: "Le Monde", rub: "À la une", il: "il y a 2 h" },
+      { titre: "Titre d'exemple sur l'actualité internationale", source: "BBC", rub: "World", il: "il y a 3 h" },
+    ],
+    ares: { seances: 2, objectif: 4, volume: 14.2, duree: "2 h 25", derniere: "Pull, samedi" },
+  };
+}
+const SCENARIOS = {
+  normal: { nom: "Normal", donnees: base },
+  calme: { nom: "Peu de données", donnees: () => ({ ...base(), agenda: [], taches: [], mails: [], ares: { seances: 0, objectif: 4, volume: 0, duree: "0 h", derniere: "lun. 30 nov." } }) },
+  ancien: { nom: "Données anciennes", donnees: () => { const d = base(); d.maj = Date.now() - 15.5 * 36e5;
+    d.sante = d.sante.map((p) => p.nom === "Rythme des mises à jour" ? { ...p, etat: "alerte", detail: "2 passages en 24 h au lieu de 9" } : p); return d; } },
+  panne: { nom: "Hevy en panne", donnees: () => { const d = base(); d.ares = null;
+    d.sante = d.sante.map((p) => p.nom === "Hevy" ? { ...p, etat: "panne", detail: "Hevy ne répond pas depuis 09:12" } : p); return d; } },
+  budget: { nom: "Budget sans revenus", donnees: () => { const d = base(); d.budget = { ...d.budget, revenus: null }; return d; } },
+};
+let scenario = "normal", donnees = SCENARIOS.normal.donnees(), courant = "nexus";
+
+/* ---------- Fraîcheur ---------- */
+const fmtH = new Intl.DateTimeFormat("fr-FR", { timeZone: "Europe/Paris", hour: "2-digit", minute: "2-digit" });
+const fmtJ = new Intl.DateTimeFormat("fr-FR", { timeZone: "Europe/Paris", weekday: "long", day: "numeric", month: "long" });
+const fmtJc = new Intl.DateTimeFormat("fr-FR", { timeZone: "Europe/Paris", weekday: "short", day: "numeric", month: "short" });
+function fraicheur() {
+  const h = (Date.now() - donnees.maj) / 36e5;
+  return h > 12 ? { etat: "panne", signe: "✕", mot: "ancien" } : h > 3 ? { etat: "alerte", signe: "◐", mot: "en retard" } : { etat: "ok", signe: "●", mot: "à jour" };
+}
+const etatPastille = (e, texte) => `<span class="nt-etat ${e}"><span class="signe">${{ ok: "●", alerte: "◐", panne: "✕", inconnu: "○" }[e]}</span>${esc(texte)}</span>`;
+function pied(lien, source) {
+  const f = fraicheur();
+  return `<div class="nt-carte-pied"><a class="nt-lien" href="#">${esc(lien)} ${svg("fleche", "")}</a>${etatPastille(f.etat, source + " · " + fmtH.format(donnees.maj))}</div>`;
+}
+const carte = (m, icone, titre, corps, extra = "") =>
+  `<section class="nt-carte" style="--m:var(${MODULES.find((x) => x.id === m).c})" aria-label="${esc(titre)}" ${extra}><div class="nt-carte-tete">${svg(icone)}<h2>${esc(titre)}</h2><span class="module">${MODULES.find((x) => x.id === m).nom}</span></div>${corps}</section>`;
+
+/* ---------- Cartes de l'accueil ---------- */
+function carteAgenda(d) {
+  const corps = d.agenda.length
+    ? `<ul class="nt-liste">${d.agenda.map((e) => `<li><span class="quand" style="min-width:44px">${e.h}</span><div class="principal"><span class="titre">${esc(e.titre)}</span><span class="sous">jusqu'à ${e.fin} · ${esc(e.lieu)}</span></div></li>`).join("")}</ul>`
+    : `<div class="nt-vide">Rien aujourd'hui.<span class="sous">Prochaine échéance : ${esc(d.prochaine.titre)}<br>${esc(d.prochaine.quand)}</span></div>`;
+  return carte("chronos", "chronos", "Agenda du jour", corps + pied("Voir la semaine", "Google Agenda"));
+}
+function carteTaches(d) {
+  const corps = d.taches.length
+    ? `<ul class="nt-liste">${d.taches.slice(0, 2).map((t) => `<li><button class="case" type="button" aria-label="Marquer comme faite : ${esc(t.titre)}"></button><div class="principal"><span class="titre">${esc(t.titre)}</span><span class="sous ${t.retard ? "retard" : ""}">${t.retard ? "✕ " : ""}${esc(t.quand)}</span></div></li>`).join("")}</ul>`
+    : `<div class="nt-vide">Aucune tâche ouverte.<span class="sous">N pour en ajouter une.</span></div>`;
+  return carte("hermes", "chronos", "Tâches à traiter", corps + pied("Toutes les tâches", "HERMÈS"));
+}
+function carteMails(d) {
+  const corps = d.mails.length
+    ? `<ul class="nt-liste">${d.mails.slice(0, 2).map((m) => `<li><span class="nt-etat ${m.nonLu ? "ok" : "inconnu"}" title="${m.nonLu ? "Non lu" : "Lu"}" style="margin-top:3px"><span class="signe" style="color:${m.nonLu ? "var(--nt-hermes)" : ""}">${m.nonLu ? "●" : "○"}</span></span><div class="principal"><span class="titre"><b style="font-weight:600">${esc(m.de)}</b></span><span class="sous">${esc(m.objet)}</span></div><span class="quand">${esc(m.quand)}</span></li>`).join("")}</ul>`
+    : `<div class="nt-vide">Boîte de réception vide sur 3 jours.</div>`;
+  return carte("hermes", "hermes", "Derniers mails", corps + pied("Ouvrir la boîte", "Gmail"));
+}
+function sparkline(b) {
+  const w = 220, h = 64, max = Math.max(b.budget, ...b.courbe) * 1.05, x = (i) => i / (b.jours - 1) * w, y = (v) => h - v / max * h;
+  const pts = b.courbe.map((v, i) => `${x(i).toFixed(1)},${y(v).toFixed(1)}`).join(" ");
+  const ideal = `0,${h} ${w},${y(b.budget).toFixed(1)}`;
+  return `<svg viewBox="0 0 ${w} ${h}" width="100%" height="64" preserveAspectRatio="none" role="img" aria-label="Dépenses cumulées du mois comparées au rythme du budget">
+    <polyline points="${ideal}" fill="none" stroke="var(--nt-bord)" stroke-dasharray="3 4" stroke-width="1"/>
+    <polyline points="${pts}" fill="none" stroke="var(--nt-ploutos)" stroke-width="1.8" stroke-linejoin="round" vector-effect="non-scaling-stroke"/></svg>`;
+}
+function carteBudget(d) {
+  const b = d.budget, reste = b.budget - b.depense;
+  const corps = `<div style="display:flex;align-items:flex-end;gap:16px">
+      <div style="min-width:0"><div class="etiquette">Reste à dépenser en décembre</div><div class="grand num" style="color:var(--nt-texte)">${eur(reste)}</div>
+      <div class="sous" style="font-size:12px;color:var(--nt-texte-3)">sur ${eur(b.budget)} · jour 7 sur 31</div></div>
+      <div style="flex:1;min-width:90px">${sparkline(b)}</div></div>
+    <div><div class="ligne"><span>Dépensé</span><span class="num">${eur(b.depense)}</span></div>
+      <div class="ligne"><span>Revenus du mois</span>${b.revenus == null ? `<span class="nt-etat inconnu"><span class="signe">○</span>non disponible : relevé LCL pas encore importé</span>` : `<span class="num" style="color:var(--nt-ploutos)">${eur(b.revenus)}</span>`}</div>
+      <div class="ligne"><span>Prochaine revue</span><span>${esc(b.revue)}</span></div></div>`;
+  return carte("ploutos", "ploutos", "Budget", corps + pied("Voir le budget", "Relevés importés"));
+}
+function carteSante(d) {
+  const pts = [{ nom: "Fraîcheur des données", etat: fraicheur().etat, detail: "Dernière mise à jour " + fmtH.format(donnees.maj) }, ...d.sante];
+  const ok = pts.filter((p) => p.etat === "ok").length, pb = pts.filter((p) => p.etat !== "ok");
+  const corps = `<div><div class="grand">${ok} sur ${pts.length} <span style="font-size:15px;font-weight:500;color:var(--nt-texte-2)">points OK</span></div></div>
+    <ul class="nt-liste">${(pb.length ? pb : pts.slice(0, 3)).slice(0, 4).map((p) => `<li>${etatPastille(p.etat, "")}<div class="principal"><span class="titre">${esc(p.nom)}</span><span class="sous">${esc(p.detail)}</span></div></li>`).join("")}</ul>`;
+  return carte("nexus", "systeme", "État du système", corps + `<div class="nt-carte-pied"><button class="nt-lien" type="button" onclick="ouvrirSante()" style="background:none;border:0;cursor:pointer;padding:0;font:inherit;font-size:13px">Détail (H) ${svg("fleche", "")}</button></div>`);
+}
+function carteNews(d) {
+  const corps = `<ul class="nt-liste">${d.news.map((n) => `<li><span style="color:var(--nt-pheme);margin-top:2px">◇</span><div class="principal"><span class="titre">${esc(n.titre)}</span><span class="sous">${esc(n.rub)} · ${esc(n.source)}</span></div><span class="quand">${esc(n.il)}</span></li>`).join("")}</ul>`;
+  return carte("pheme", "pheme", "Actualités", corps + pied("Tout le fil", "Flux RSS"));
+}
+function anneau(v, max, couleur) {
+  const r = 46, c = 2 * Math.PI * r, part = Math.min(v / max, 1);
+  return `<svg viewBox="0 0 112 112" aria-hidden="true"><circle cx="56" cy="56" r="${r}" fill="none" stroke="var(--nt-surface-haute)" stroke-width="7"/>
+    <circle cx="56" cy="56" r="${r}" fill="none" stroke="${couleur}" stroke-width="7" stroke-linecap="round" stroke-dasharray="${(c * part).toFixed(1)} ${c.toFixed(1)}"/></svg>`;
+}
+function carteAres(d) {
+  if (!d.ares) return carte("ares", "ares", "Entraînement",
+    `<div class="nt-indispo"><span style="color:var(--nt-erreur);font-family:var(--nt-mono)">✕</span><div>Séances indisponibles : Hevy ne répond pas.<br><span style="font-size:12px;color:var(--nt-texte-3)">On n'affiche pas « 0 séance » : la donnée manque, ce n'est pas un zéro.</span></div></div>` + pied("Voir ARÈS", "Hevy"));
+  const a = d.ares;
+  const corps = `<div class="duo"><div class="anneau" role="img" aria-label="${a.seances} séances sur ${a.objectif} cette semaine">${anneau(a.seances, a.objectif, "var(--nt-ares)")}<div class="val"><b class="num">${a.seances}/${a.objectif}</b><small>séances</small></div></div>
+    <div class="stats"><div><b class="num">${String(a.volume).replace(".", ",")} t</b><small>volume cette semaine</small></div><div><b class="num">${a.duree}</b><small>durée totale</small></div><div><b>${esc(a.derniere)}</b><small>dernière séance</small></div></div></div>`;
+  return carte("ares", "ares", "Entraînement", corps + pied("Voir ARÈS", "Hevy"));
+}
+function attention(d) {
+  const f = fraicheur(), pannes = d.sante.filter((p) => p.etat === "panne");
+  if (f.etat !== "ok") return `<div class="nt-attention ${f.etat === "alerte" ? "alerte" : ""}" role="status"><span class="titre">${svg("alerte", "")} Attention</span>
+    <span class="texte">Données de ${fmtJc.format(donnees.maj)} à ${fmtH.format(donnees.maj)} : les mises à jour planifiées sont en retard.<small>Système · une mise à jour vient d'être demandée, elle arrive dans 1 à 3 minutes.</small></span>
+    <button class="nt-btn" type="button" onclick="synchroniser()">Synchroniser</button></div>`;
+  if (pannes.length) return `<div class="nt-attention" role="status"><span class="titre">${svg("alerte", "")} Attention</span>
+    <span class="texte">${esc(pannes[0].nom)} : ${esc(pannes[0].detail)}.<small>Les données concernées sont marquées « indisponible », jamais remplacées par zéro.</small></span>
+    <button class="nt-btn" type="button" onclick="ouvrirSante()">Voir</button></div>`;
+  return "";
+}
+
+/* ---------- Vues ---------- */
+function vueNexus() {
+  const d = donnees, maintenant = new Date();
+  const enRetard = d.taches.filter((t) => t.retard).length;
+  const resume = [d.agenda.length ? d.agenda.length + " rendez-vous aujourd'hui" : "Une journée libre, rien au calendrier",
+    enRetard ? enRetard + " tâche en retard" : d.taches.length ? d.taches.length + " tâches ouvertes" : "aucune tâche ouverte"].join(", ") + ".";
+  return `<div class="accueil-tete"><div><div class="jour">${esc(fmtJ.format(maintenant).replace(/^./, (c) => c.toUpperCase()))}</div>
+      <h1>Bonjour, Louis.</h1><p class="resume">${esc(resume)}</p></div>
+      <div class="horloge"><div class="h" id="horloge">${fmtH.format(maintenant)}</div><div class="l">Paris · ${esc(fmtJc.format(maintenant))}</div></div></div>
+    ${attention(d)}
+    <div class="grille">
+      ${carteAgenda(d)}
+      <div class="colonne">${carteTaches(d)}${carteMails(d)}</div>
+      ${carteBudget(d)}
+      ${carteSante(d)}
+      ${carteNews(d)}
+      ${carteAres(d)}
+    </div>`;
+}
+function vueModule(m) {
+  const prevu = { hermes: "liste et panneau de lecture, vues Aujourd'hui, Kanban et Eisenhower sur la même base de tâches",
+    chronos: "le cadran 24 h au centre, avec les créneaux libres et les tâches datées", ploutos: "le budget du mois en tête, en argent, le vert seulement sur les montants",
+    pheme: "une newsroom en colonnes, filtrable par source, langue et thème", ares: "la carte musculaire avant / arrière, classement Bronze à Master selon tes objectifs" }[m.id];
+  return `<div class="module-vide" style="--m:var(${m.c})"><span class="etiquette" style="color:var(${m.c})">● ${m.nom}</span><h1>${m.nom} arrive à l'étape 3</h1>
+    <p>Ce module sera refait dans ce style après ta validation de l'accueil : ${esc(prevu)}. En attendant, il reste disponible dans la <a href="../#${m.id}">console actuelle</a>.</p></div>`;
+}
+function rendre() {
+  const m = MODULES.find((x) => x.id === courant) || MODULES[0];
+  $("vue").innerHTML = m.id === "nexus" ? vueNexus() : vueModule(m);
+  const lien = (x, cls) => `<a class="${cls}" href="#${x.id}" ${x.id === m.id ? 'aria-current="page"' : ""} style="--m:var(${x.c})">${svg(x.id, "")}<span class="nom">${x.nom}</span>${x.id === "hermes" && donnees.mails.filter((y) => y.nonLu).length ? `<span class="compte">${donnees.mails.filter((y) => y.nonLu).length}</span>` : ""}</a>`;
+  $("liens-modules").innerHTML = MODULES.map((x) => lien(x, "mod")).join("");
+  $("onglets").innerHTML = MODULES.filter((x) => x.id !== "pheme").map((x) => lien(x, "")).join("");
+  const pts = [{ etat: fraicheur().etat }, ...donnees.sante], pire = pts.some((p) => p.etat === "panne") ? "panne" : pts.some((p) => p.etat === "alerte") ? "alerte" : "ok";
+  $("voyant-sante").textContent = { ok: "✓", alerte: "◐", panne: "✕" }[pire];
+  $("voyant-sante").style.color = `var(--nt-${pire === "panne" ? "erreur" : pire})`;
+  $("scenarios").innerHTML = Object.entries(SCENARIOS).map(([k, s]) => `<button type="button" aria-pressed="${k === scenario}" data-s="${k}">${s.nom}</button>`).join("");
+}
+function choisirScenario(k) { scenario = k; donnees = SCENARIOS[k].donnees(); rendre(); }
+function synchroniser() { donnees = { ...donnees, maj: Date.now() }; rendre(); }
+function aller(id) { if (MODULES.some((m) => m.id === id)) { courant = id; if (location.hash !== "#" + id) history.replaceState(null, "", "#" + id); rendre(); scrollTo(0, 0); } }
+
+/* ---------- Fenêtres ---------- */
+function fenetre(html) { $("fenetre-corps").innerHTML = html; $("fenetre").hidden = false; $("fenetre-corps").querySelector("button")?.focus(); }
+function fermerFenetre() { $("fenetre").hidden = true; }
+function ouvrirSante() {
+  const pts = [{ nom: "Fraîcheur des données", etat: fraicheur().etat, detail: "Dernière mise à jour " + fmtH.format(donnees.maj) }, ...donnees.sante];
+  fenetre(`<h2>État du système</h2><ul class="nt-liste">${pts.map((p) => `<li>${etatPastille(p.etat, { ok: "OK", alerte: "à surveiller", panne: "en panne" }[p.etat])}<div class="principal"><span class="titre">${esc(p.nom)}</span><span class="sous">${esc(p.detail)}</span></div></li>`).join("")}</ul>
+    <p style="margin:6px 0 0;font-size:12px;color:var(--nt-texte-3)">Pas de pourcentage global : chaque point dit ce qui marche et ce qui ne marche pas.</p>
+    <div style="display:flex;justify-content:flex-end"><button class="nt-btn" type="button" onclick="fermerFenetre()">Fermer <kbd>Échap</kbd></button></div>`);
+}
+function ouvrirAide() {
+  const r = [["Ctrl K", "Palette de commandes"], ["1 à 6", "Aller à un module"], ["H", "État du système"], ["T", "Thème clair ou sombre"], ["[", "Réduire ou déplier le menu"], ["?", "Cette fiche"]];
+  fenetre(`<h2>Raccourcis du lab</h2><ul class="nt-liste">${r.map(([k, t]) => `<li><kbd>${k}</kbd><span>${t}</span></li>`).join("")}</ul>
+    <p style="margin:6px 0 0;font-size:12px;color:var(--nt-texte-3)">Les raccourcis de la console (A, U, E, C, B, N, P, M, S, Ctrl+Z…) restent identiques et reviendront module par module.</p>
+    <div style="display:flex;justify-content:flex-end"><button class="nt-btn" type="button" onclick="fermerFenetre()">Fermer <kbd>Échap</kbd></button></div>`);
+}
+function basculerTheme() {
+  const clair = document.documentElement.dataset.theme !== "clair";
+  if (clair) document.documentElement.dataset.theme = "clair"; else delete document.documentElement.dataset.theme;
+  try { localStorage.setItem("nexus-lab-theme", clair ? "clair" : "sombre"); } catch {}
+}
+function basculerCompact() {
+  const c = $("appli").classList.toggle("compact");
+  try { localStorage.setItem("nexus-lab-compact", c ? "1" : "0"); } catch {}
+}
+
+/* ---------- Palette Ctrl+K ---------- */
+const palette = { choix: [], actif: 0, retour: null };
+function commandes() {
+  return [...MODULES.map((m, i) => ({ t: "Aller à " + m.nom, g: String(i + 1), f: () => aller(m.id) })),
+    { t: "État du système", g: "H", f: ouvrirSante }, { t: "Changer de thème", g: "T", f: basculerTheme },
+    { t: "Réduire ou déplier le menu", g: "[", f: basculerCompact }, { t: "Raccourcis clavier", g: "?", f: ouvrirAide },
+    ...Object.entries(SCENARIOS).map(([k, s]) => ({ t: "Scénario : " + s.nom, g: "lab", f: () => choisirScenario(k) })),
+    { t: "Revenir à la console actuelle", g: "", f: () => { location.href = "../"; } }];
+}
+function majPalette() {
+  const q = $("palette-saisie").value.toLowerCase().normalize("NFD").replace(/\p{Diacritic}/gu, "");
+  palette.choix = commandes().filter((c) => c.t.toLowerCase().normalize("NFD").replace(/\p{Diacritic}/gu, "").includes(q));
+  palette.actif = Math.min(palette.actif, Math.max(palette.choix.length - 1, 0));
+  $("palette-liste").innerHTML = palette.choix.map((c, i) => `<li><button type="button" role="option" aria-selected="${i === palette.actif}" data-i="${i}">${esc(c.t)}<span class="g">${esc(c.g)}</span></button></li>`).join("")
+    || `<li style="padding:12px;color:var(--nt-texte-3);font-size:13px">Aucune commande</li>`;
+}
+function ouvrirPalette() { palette.retour = document.activeElement; palette.actif = 0; $("palette-saisie").value = ""; $("palette").hidden = false; majPalette(); $("palette-saisie").focus(); }
+function fermerPalette() { $("palette").hidden = true; if ($("palette").contains(document.activeElement)) document.activeElement.blur(); palette.retour?.focus?.({ preventScroll: true }); }
+function validerPalette(i) { const c = palette.choix[i]; if (!c) return; fermerPalette(); c.f(); }
+
+/* ---------- Événements ---------- */
+$("scenarios").addEventListener("click", (e) => { const b = e.target.closest("button[data-s]"); if (b) choisirScenario(b.dataset.s); });
+$("ouvrir-palette").onclick = ouvrirPalette;
+$("bouton-sante").onclick = ouvrirSante;
+$("bouton-theme").onclick = basculerTheme;
+$("bouton-compact").onclick = basculerCompact;
+$("bouton-aide").onclick = ouvrirAide;
+$("palette").onclick = (e) => { if (e.target === $("palette")) fermerPalette(); const b = e.target.closest("button[data-i]"); if (b) validerPalette(+b.dataset.i); };
+$("fenetre").onclick = (e) => { if (e.target === $("fenetre")) fermerFenetre(); };
+$("palette-saisie").addEventListener("input", () => { palette.actif = 0; majPalette(); });
+$("palette-saisie").addEventListener("keydown", (e) => {
+  if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); palette.actif = (palette.actif + (e.key === "ArrowDown" ? 1 : -1) + palette.choix.length) % Math.max(palette.choix.length, 1); majPalette(); }
+  else if (e.key === "Enter") { e.preventDefault(); validerPalette(palette.actif); }
+});
+addEventListener("hashchange", () => aller(location.hash.slice(1)));
+addEventListener("keydown", (e) => {
+  if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === "k") { e.preventDefault(); $("palette").hidden ? ouvrirPalette() : fermerPalette(); return; }
+  if (e.key === "Escape") { if (!$("palette").hidden) return fermerPalette(); if (!$("fenetre").hidden) return fermerFenetre(); }
+  if (e.ctrlKey || e.metaKey || e.altKey || !$("palette").hidden || !$("fenetre").hidden) return;
+  if (/^(input|select|textarea)$/i.test(document.activeElement?.tagName || "") || document.activeElement?.isContentEditable) return;
+  const k = e.key; let fait = true;
+  if (/^[1-6]$/.test(k)) aller(MODULES[+k - 1].id);
+  else if (k === "h" || k === "H") ouvrirSante();
+  else if (k === "t" || k === "T") basculerTheme();
+  else if (k === "[") basculerCompact();
+  else if (k === "?") ouvrirAide();
+  else fait = false;
+  if (fait) e.preventDefault();
+});
+try { if (localStorage.getItem("nexus-lab-theme") === "clair") document.documentElement.dataset.theme = "clair"; if (localStorage.getItem("nexus-lab-compact") === "1") $("appli").classList.add("compact"); } catch {}
+courant = MODULES.some((m) => "#" + m.id === location.hash) ? location.hash.slice(1) : "nexus";
+rendre();
+setInterval(() => { const h = $("horloge"); if (h) h.textContent = fmtH.format(new Date()); }, 15000);
+</script>
+</body>
+</html>

@@ -1,0 +1,157 @@
+/* NOIR TECH : le design system de NEXUS (décembre 2026).
+   Référence : maquette NOIR TECH validée par Louis + cahier des charges « NEXUS — NOIR TECH ».
+   Neutres dominants, accents de module secondaires (filet, pastille, donnée clé), verre réservé
+   à la navigation et aux panneaux superposés. Un état ne passe jamais par la couleur seule :
+   symbole + mot. Thème clair : data-theme="clair" sur <html>. */
+
+:root {
+  /* Structure */
+  --nt-carbon: #08090b;
+  --nt-noir: #0d0f12;
+  --nt-graphite: #15181d;
+  --nt-surface: #1c2026;
+  --nt-surface-haute: #242930;
+  --nt-bord: #30353d;
+  --nt-bord-doux: #23272e;
+  --nt-titane: #87919e;
+  --nt-argent: #d5dae1;
+  --nt-texte: #f1f3f5;
+  --nt-texte-2: #9ba4af;
+  --nt-texte-3: #87919e;
+
+  /* Modules (secondaires) */
+  --nt-nexus: #d5dae1;
+  --nt-hermes: #408cff;
+  --nt-chronos: #ff9500;
+  --nt-ploutos: #00c878;
+  --nt-pheme: #a855f7;
+  --nt-ares: #e10620;
+
+  /* États : toujours avec un symbole et un mot */
+  --nt-ok: #3dd68c;
+  --nt-erreur: #ff6b6b;
+  --nt-alerte: #f5b544;
+  --nt-info: #6aa8ff;
+  --nt-inconnu: #87919e;
+
+  /* Typographie */
+  --nt-police: "Geist", "Inter", "SF Pro Text", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --nt-mono: "Geist Mono", "SF Mono", ui-monospace, Consolas, monospace;
+
+  /* Rythme */
+  --nt-r-puce: 6px;
+  --nt-r-ctrl: 10px;
+  --nt-r-panneau: 14px;
+  --nt-ombre-1: 0 1px 0 rgba(255, 255, 255, .03) inset, 0 8px 24px rgba(0, 0, 0, .28);
+  --nt-ombre-2: 0 16px 48px rgba(0, 0, 0, .5);
+  --nt-verre: rgba(21, 24, 29, .72);
+  --nt-flou: blur(18px) saturate(1.2);
+  --nt-duree: 160ms;
+
+  color-scheme: dark;
+}
+
+:root[data-theme="clair"] {
+  --nt-carbon: #f4f6f8;
+  --nt-noir: #eef1f4;
+  --nt-graphite: #ffffff;
+  --nt-surface: #f7f8fa;
+  --nt-surface-haute: #eceff3;
+  --nt-bord: #d3d8df;
+  --nt-bord-doux: #e3e7ec;
+  --nt-titane: #5d6672;
+  --nt-argent: #15181d;
+  --nt-texte: #101317;
+  --nt-texte-2: #4d5662;
+  --nt-texte-3: #5d6672;
+  --nt-nexus: #15181d;
+  --nt-hermes: #1f6fe0;
+  --nt-chronos: #b86200;
+  --nt-ploutos: #008a52;
+  --nt-pheme: #7c3aed;
+  --nt-ares: #c3051b;
+  --nt-ok: #138a52;
+  --nt-erreur: #c62828;
+  --nt-alerte: #9a6400;
+  --nt-info: #1f6fe0;
+  --nt-ombre-1: 0 1px 2px rgba(16, 19, 23, .06), 0 6px 18px rgba(16, 19, 23, .06);
+  --nt-ombre-2: 0 16px 48px rgba(16, 19, 23, .18);
+  --nt-verre: rgba(255, 255, 255, .78);
+  color-scheme: light;
+}
+
+/* Appareils qui peinent ou préférence « moins de transparence » : surfaces opaques. */
+@media (prefers-reduced-transparency: reduce) {
+  :root { --nt-verre: var(--nt-graphite); --nt-flou: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  :root { --nt-duree: 0ms; }
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+}
+
+/* --- Bases --- */
+.nt { font-family: var(--nt-police); color: var(--nt-texte); background: var(--nt-carbon); -webkit-font-smoothing: antialiased; }
+.nt *, .nt *::before, .nt *::after { box-sizing: border-box; }
+.nt-chiffre, .nt .num { font-family: var(--nt-mono); font-variant-numeric: tabular-nums; }
+.nt :focus-visible { outline: 2px solid var(--nt-argent); outline-offset: 2px; border-radius: 6px; }
+.nt a { color: inherit; }
+.nt kbd { font-family: var(--nt-mono); font-size: 11px; padding: 2px 6px; border: 1px solid var(--nt-bord); border-bottom-width: 2px; border-radius: 6px; color: var(--nt-texte-2); background: var(--nt-graphite); }
+
+/* --- Boutons --- */
+.nt-btn { display: inline-flex; align-items: center; gap: 8px; height: 36px; padding: 0 14px; border-radius: var(--nt-r-ctrl);
+  border: 1px solid var(--nt-bord); background: var(--nt-surface); color: var(--nt-texte); font: 500 13px var(--nt-police); cursor: pointer;
+  transition: background var(--nt-duree), border-color var(--nt-duree); }
+.nt-btn:hover { background: var(--nt-surface-haute); }
+.nt-btn.primaire { background: var(--nt-argent); color: var(--nt-carbon); border-color: transparent; }
+.nt-btn.discret { background: transparent; border-color: transparent; color: var(--nt-texte-2); }
+.nt-lien { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; font-size: 13px; color: var(--nt-texte-2); text-decoration: none; }
+.nt-lien:hover { color: var(--nt-texte); }
+.nt-lien svg { width: 14px; height: 14px; flex: none; }
+
+/* --- Cartes --- */
+.nt-carte { position: relative; background: linear-gradient(180deg, var(--nt-graphite), var(--nt-noir)); border: 1px solid var(--nt-bord-doux);
+  border-radius: var(--nt-r-panneau); box-shadow: var(--nt-ombre-1); padding: 18px 20px 16px; display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+:root[data-theme="clair"] .nt-carte { background: var(--nt-graphite); }
+/* Le filet de couleur du module, en haut à gauche (signature de la maquette). */
+.nt-carte::before { content: ""; position: absolute; top: -1px; left: 18px; width: 56px; height: 2px; border-radius: 2px; background: var(--m, var(--nt-argent)); }
+.nt-carte-tete { display: flex; align-items: center; gap: 10px; }
+.nt-carte-tete h2 { margin: 0; font-size: 16px; font-weight: 600; letter-spacing: -.01em; }
+.nt-carte-tete .icone { width: 18px; height: 18px; color: var(--m, var(--nt-argent)); flex: none; }
+.nt-carte-tete .module { margin-left: auto; font-size: 11px; letter-spacing: .06em; color: var(--nt-texte-3); }
+.nt-carte-pied { margin-top: auto; display: flex; align-items: center; justify-content: space-between; gap: 10px; padding-top: 4px; }
+
+/* --- Listes --- */
+.nt-liste { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.nt-liste > li { display: flex; align-items: flex-start; gap: 10px; padding: 9px 0; border-top: 1px solid var(--nt-bord-doux); min-width: 0; }
+.nt-liste > li:first-child { border-top: 0; padding-top: 2px; }
+.nt-liste .principal { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
+.nt-liste .titre { font-size: 13.5px; line-height: 1.35; overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.nt-liste .sous { font-size: 12px; color: var(--nt-texte-3); }
+.nt-liste .quand { font-family: var(--nt-mono); font-size: 11.5px; color: var(--nt-texte-3); white-space: nowrap; }
+
+/* --- États et fraîcheur --- */
+.nt-etat { display: inline-flex; align-items: center; gap: 6px; font-size: 11.5px; color: var(--nt-texte-3); white-space: nowrap; }
+.nt-etat .signe { font-family: var(--nt-mono); width: 12px; text-align: center; }
+.nt-etat.ok .signe { color: var(--nt-ok); }
+.nt-etat.alerte .signe { color: var(--nt-alerte); }
+.nt-etat.panne .signe, .nt-etat.erreur .signe { color: var(--nt-erreur); }
+.nt-etat.inconnu .signe { color: var(--nt-inconnu); }
+.nt-vide { display: flex; flex-direction: column; gap: 4px; padding: 6px 0; font-size: 13.5px; }
+.nt-vide .sous { font-size: 12px; color: var(--nt-texte-3); }
+.nt-indispo { display: flex; align-items: flex-start; gap: 10px; padding: 10px 12px; border-radius: var(--nt-r-ctrl); border: 1px dashed var(--nt-bord); color: var(--nt-texte-2); font-size: 13px; }
+.nt-squelette { height: 12px; border-radius: 6px; background: var(--nt-surface-haute); animation: nt-pulse 1.6s ease-in-out infinite; }
+@keyframes nt-pulse { 50% { opacity: .5; } }
+
+/* --- Bandeau Attention : seulement quand il y a quelque chose --- */
+.nt-attention { display: flex; align-items: center; gap: 14px; padding: 12px 16px; border-radius: var(--nt-r-panneau);
+  border: 1px solid color-mix(in srgb, var(--nt-erreur) 45%, transparent); background: color-mix(in srgb, var(--nt-erreur) 9%, var(--nt-noir)); }
+.nt-attention.alerte { border-color: color-mix(in srgb, var(--nt-alerte) 40%, transparent); background: color-mix(in srgb, var(--nt-alerte) 8%, var(--nt-noir)); }
+.nt-attention .titre { font-weight: 600; color: var(--nt-erreur); display: inline-flex; align-items: center; gap: 8px; padding-right: 14px; border-right: 1px solid var(--nt-bord); }
+.nt-attention.alerte .titre { color: var(--nt-alerte); }
+.nt-attention .titre svg { width: 18px; height: 18px; flex: none; }
+.nt-attention .texte { font-size: 13.5px; flex: 1; min-width: 0; }
+.nt-attention .texte small { display: block; color: var(--nt-texte-3); font-size: 12px; margin-top: 2px; }
+
+/* --- Verre : rail, palette, feuilles --- */
+.nt-verre { background: var(--nt-verre); -webkit-backdrop-filter: var(--nt-flou); backdrop-filter: var(--nt-flou); }
+@media (max-width: 760px) { .nt-attention { flex-wrap: wrap; gap: 8px 12px; } .nt-attention .titre { border-right: 0; padding-right: 0; } .nt-attention .texte { flex-basis: 100%; order: 3; } .nt-attention > .nt-btn, .nt-attention > button { margin-left: auto; } }
