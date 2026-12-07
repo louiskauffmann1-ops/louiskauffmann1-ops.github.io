@@ -331,3 +331,45 @@ test("iPhone : actions rapides, hors connexion, cibles tactiles", { skip: !playw
     s.close();
   }
 });
+
+test("centre de notifications : historique, origine, état, non lues", { skip: !playwright && "Playwright absent" }, async () => {
+  const s = await serveur();
+  const navigateur = await playwright.chromium.launch();
+  try {
+    const page = await navigateur.newPage({ viewport: { width: 1440, height: 900 } });
+    const erreurs = [];
+    page.on("pageerror", (e) => erreurs.push(e.message));
+    await page.clock.install({ time: new Date(MAINTENANT) });
+    const d = donnees();
+    d.notifications = { cle: null, historique: [
+      { quand: "2026-12-07T13:00+01:00", titre: "Dans 120 min", corps: "16:00 – 17:00 · Rendez-vous fictif", url: "./#chronos", origine: "chronos", appareils: 1, etat: "envoyee" },
+      { quand: "2026-12-07T09:00+01:00", titre: "Tâche en retard", corps: "Tâche en retard", url: "./#hermes", origine: "hermes", appareils: 0, etat: "echec" },
+    ] };
+    await page.addInitScript((x) => { window.NEXUS_DEMO = x; sessionStorage.setItem("nexus-demarre", "1"); localStorage.setItem("nexus-notifs-vues", "2026-12-07T10:00+01:00"); }, d);
+    await page.goto(`http://127.0.0.1:${s.address().port}/index.html`);
+    await page.waitForSelector("#appli:not([hidden])");
+    assert.match(await page.innerText("#libelle-notifs"), /1 non lue/);
+
+    await page.click("#bouton-notifs");
+    await page.waitForSelector("#fenetre-notifs:not([hidden])");
+    const centre = await page.innerText("#notifs-corps");
+    assert.match(centre, /CHRONOS/);
+    assert.match(centre, /envoyée à 1 appareil/);
+    assert.match(centre, /échec d'envoi/);
+    assert.equal(await page.locator(".nf-liste li.non-lue").count(), 1);
+    await page.click('#notifs-corps [role="tab"]:has-text("Non lues")');
+    assert.equal(await page.locator(".nf-liste li").count(), 1);
+
+    // Fermer marque tout comme lu ; un clic sur une notification ouvre son module.
+    await page.keyboard.press("Escape");
+    await page.waitForSelector("#fenetre-notifs[hidden]", { state: "attached" });
+    assert.doesNotMatch(await page.innerText("#libelle-notifs"), /non lue/);
+    await page.click("#bouton-notifs");
+    await page.click('.nf-ligne:has-text("Tâche en retard")');
+    await page.waitForSelector(".hx");
+    assert.deepEqual(erreurs, []);
+  } finally {
+    await navigateur.close();
+    s.close();
+  }
+});
