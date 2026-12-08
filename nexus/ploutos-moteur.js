@@ -992,6 +992,12 @@ M.appliquer = function (etat, action) {
       ent.resume = (action.supprimer ? "Flux programmé retiré : " : "Flux programmé : ") + action.programme.libelle;
       break;
     }
+    case "simulation": {  // scénario de simulation enregistré : paramètres seulement, aucun effet sur les comptes réels
+      cfg.simulations = (cfg.simulations || []).filter((x) => x.id !== action.simulation.id);
+      if (!action.supprimer) cfg.simulations.push(action.simulation);
+      ent.resume = (action.supprimer ? "Scénario supprimé : " : "Scénario enregistré : ") + action.simulation.nom;
+      break;
+    }
     case "hypotheses": {
       cfg.hypotheses = { ...M.hypothesesParDefaut(), ...(cfg.hypotheses || {}), ...action.hypotheses };
       ent.resume = "Hypothèses de prévision modifiées";

@@ -533,3 +533,28 @@ html.prive .pl-rec-tete .pl-montant, html.prive .pl-ech b, html.prive .pl-rec-in
 .pl-form .pl-ligne { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
 .pl-form .pl-grille-champs { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 10px; }
 .pl-form .pl-ligne label, .pl-form .pl-grille-champs label { display: grid; gap: 6px; font: 600 12.5px/1.2 var(--pl-texte); color: var(--pl-doux); }
+
+/* Simulations (spec 7.17) */
+.pl-sim-types { flex-wrap: wrap; overflow: visible; }
+.pl-sim-champs { display: grid; gap: 10px 14px; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); margin: 14px 0 6px; }
+.pl-sim-champ { display: grid; gap: 5px; font-size: 13px; color: var(--pl-doux); }
+.pl-sim-entree { display: flex; align-items: center; gap: 6px; }
+.pl-sim-entree input, .pl-sim-entree select { flex: 1 1 auto; min-width: 0; }
+.pl-sim-entree em { flex: none; font-style: normal; font-size: 12px; color: var(--pl-doux); }
+.pl-sim-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 10px 0 14px; padding-bottom: 14px; border-bottom: 1px solid var(--pl-ligne); }
+.pl-sim-actions input { flex: 1 1 200px; min-width: 0; }
+.pl-sim-courbe { width: 100%; height: auto; display: block; }
+.pl-sim-fig { margin: 0; }
+.pl-sim-legende { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 12.5px; margin-top: 6px; }
+.pl-sim-legende i { display: inline-block; width: 18px; height: 0; border-top-width: 2px; vertical-align: middle; margin-right: 6px; }
+.pl-sim-detail summary { cursor: pointer; font-size: 13.5px; color: var(--pl-doux); }
+.pl-sim-table { overflow-x: auto; margin-top: 8px; }
+.pl-sim-table table { border-collapse: collapse; width: 100%; font-size: 13px; font-variant-numeric: tabular-nums; }
+.pl-sim-table th, .pl-sim-table td { padding: 6px 10px; text-align: right; border-bottom: 1px solid var(--pl-ligne); white-space: nowrap; }
+.pl-sim-table th:first-child, .pl-sim-table td:first-child { text-align: left; }
+.pl-sim-compare .pl-sim-hyp td { color: var(--pl-doux); }
+.pl-sim-liste { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.pl-sim-liste li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; padding: 8px 0; border-bottom: 1px solid var(--pl-ligne); font-size: 14px; }
+.pl-sim-nom { flex: 1 1 200px; min-width: 0; }
+.pl-sim-btns { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+.pl-sim-confirme { font-size: 13px; }
