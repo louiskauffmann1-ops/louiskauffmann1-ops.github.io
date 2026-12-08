@@ -1007,3 +1007,48 @@ test("HERMÈS : projets (jalons, sous-tâche bloquée par une dépendance, déci
     s.close();
   }
 });
+
+test("CHRONOS : semaine idéale (modèle, comparaison à l'agenda, aperçu puis application aux cibles)", { skip: !playwright && "Playwright absent" }, async () => {
+  const s = await serveur();
+  const navigateur = await playwright.chromium.launch();
+  try {
+    const page = await navigateur.newPage({ viewport: { width: 1440, height: 900 } });
+    const erreurs = [];
+    page.on("pageerror", (e) => erreurs.push(e.message));
+    await page.clock.install({ time: new Date(MAINTENANT) });
+    const d = donnees();
+    d.chronos.semaine = { lundi: "2026-12-07", evenements: [{ titre: "Séance de sport", debut: "2026-12-08T18:30:00+01:00", minutes: 120 }] };
+    await page.addInitScript((x) => { window.NEXUS_DEMO = x; sessionStorage.setItem("nexus-demarre", "1"); }, d);
+    await page.goto(`http://127.0.0.1:${s.address().port}/index.html`);
+    await page.keyboard.press("3");
+    await page.waitForSelector("#semaine-ideale");
+    const ligne = (n) => page.innerText(`#semaine-ideale .si-comp-l:has(span:text-is("${n}"))`);
+    // Classique : travail 7 h 30 × 5 = 37,5 h ; sport 2 × 1,5 = 3 h, l'agenda en a 2 h → −1 h.
+    assert.match(await ligne("Travail"), /37,5 h\s+0 h\s+−37,5 h/);
+    assert.match(await ligne("Sport"), /3 h\s+2 h\s+−1 h/);
+    assert.equal(await page.locator("#semaine-ideale .si-grille rect[stroke-dasharray]").count(), 1, "l'événement réel est dessiné");
+    // Aperçu, puis application aux cibles du budget temps.
+    await page.click('#semaine-ideale button:has-text("Appliquer aux cibles…")');
+    assert.match(await page.innerText("#semaine-ideale .si-apercu"), /Travail : 35 h → 37,5 h/);
+    assert.equal(await page.evaluate(() => localStorage.getItem("nexus-budget-temps")), null, "rien n'est changé avant validation");
+    await page.click('#semaine-ideale .si-apercu button.nt-btn');
+    const bt = await page.evaluate(() => JSON.parse(localStorage.getItem("nexus-budget-temps")));
+    assert.equal(bt.categories.find((c) => c.id === "travail").cible, 37.5);
+    assert.equal(bt.categories.find((c) => c.id === "sommeil").cible, 56, "catégorie absente du modèle inchangée");
+    assert.match(await page.innerText('#budget-temps .bt-ligne:has(.bt-nom:text-is("Travail"))'), /37,5 h/);
+    // Modèle personnalisé : dupliquer puis ajouter un bloc.
+    await page.click('#semaine-ideale button:has-text("Dupliquer")');
+    await page.selectOption('#semaine-ideale [aria-label="Jour du bloc"]', "7");
+    await page.fill('#semaine-ideale [aria-label="Début du bloc"]', "10:00");
+    await page.fill('#semaine-ideale [aria-label="Fin du bloc"]', "11:00");
+    await page.selectOption('#semaine-ideale [aria-label="Catégorie du bloc"]', "loisirs");
+    await page.click('#semaine-ideale button:has-text("+ Bloc")');
+    const l = await page.evaluate(() => JSON.parse(localStorage.getItem("nexus-semaines-ideales")));
+    assert.equal(l.length, 6);
+    assert.ok(l[5].blocs.some((b) => b.jour === 7 && b.categorie === "loisirs"));
+    assert.deepEqual(erreurs, []);
+  } finally {
+    await navigateur.close();
+    s.close();
+  }
+});
