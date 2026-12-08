@@ -1512,3 +1512,55 @@ test("ARÈS : accueil personnalisable (plusieurs configurations) et cycles physi
     s.close();
   }
 });
+
+test("ARÈS : planning associé aux séances Hevy et visible dans CHRONOS, rapports comparés, analyses croisées prudentes", { skip: !playwright && "Playwright absent" }, async () => {
+  const s = await serveur();
+  const navigateur = await playwright.chromium.launch();
+  try {
+    const page = await navigateur.newPage({ viewport: { width: 1440, height: 900 } });
+    const erreurs = [];
+    page.on("pageerror", (e) => erreurs.push(e.message));
+    await page.clock.install({ time: new Date(MAINTENANT) });
+    const d = donnees();
+    const S = (id, date, kg) => ({ id, titre: "Séance " + id, date, debut: date + "T17:00:00Z", minutes: 60, exercices: [{ m: "DC", n: "Développé couché", s: [["t", kg, 5, null, null, null], ["t", kg, 5, null, null, null]] }] });
+    d.ares = { objectif: 4, derniere_seance: "2026-12-05", semaine: { seances: 0, volume: 0, minutes: 0 }, semaines: [], records: [], dernieres: [],
+      journal: { depuis: "2026-10-01", complet: false, modeles: { DC: { p: "chest", s: [], type: "weight_reps" } },
+        seances: [S("o1", "2026-11-02", 70), S("o2", "2026-11-04", 72), S("n1", "2026-11-30", 80), S("n2", "2026-12-03", 85), S("n3", "2026-12-05", 82)] } };
+    await page.addInitScript((x) => { window.NEXUS_DEMO = x; sessionStorage.setItem("nexus-demarre", "1"); localStorage.setItem("nexus-ares-onglet", "entrainement");
+      localStorage.setItem("nexus-ares-plan", JSON.stringify({ versions: [{ depuis: null, jours: [1, 3, 5] }], ponctuels: [], annules: [] })); }, d);
+    await page.goto(`http://127.0.0.1:${s.address().port}/index.html`);
+    await page.waitForSelector("#appli:not([hidden])");
+    await page.keyboard.press("6");
+    await page.waitForSelector("#ax-plan .ax-plan");
+    const plan = await page.innerText("#ax-plan");
+    // Sem. du 30 nov. : lun. fait, mer. 2 déplacée (faite jeu. 3), ven. 4 non réalisée... ven. 5 = sam. : déplacée aussi.
+    assert.match(plan, /Sem\. du lun\. 30 nov\.\s*3\s*3/);
+    assert.match(plan, /◑ mer\. 2/);
+    assert.match(plan, /Sem\. du lun\. 7 déc\. en cours\s*3\s*0/);
+    // Frise CHRONOS : séances Hevy du journal et séances prévues.
+    await page.keyboard.press("3");
+    await page.waitForSelector("#frise");
+    await page.click('#frise [role="tab"]:has-text("ARÈS")');
+    const fr = await page.innerText("#frise .fr-jours");
+    assert.match(fr, /Séance n3/);
+    assert.match(fr, /Séance prévue[\s\S]*Planning ARÈS/);
+    // Rapports : mois en cours comparé à novembre.
+    await page.keyboard.press("6");
+    await page.click('.ax-onglets [role="tab"]:has-text("Rapports")');
+    await page.waitForSelector("#ax-rapports .ax-rapport");
+    await page.click('#ax-rapports [aria-label="Période précédente"]');
+    const r = await page.innerText("#ax-rapports .ax-rapport");
+    // Novembre : 3 séances (2, 4, 30) ; octobre : 0 séance lue depuis le 1er.
+    assert.match(r, /Séances\s*3\s*0\s*\+3\s*Hevy/);
+    assert.match(r, /Calories \(moy\.\/jour\)\s*non disponible\s*non disponible/);
+    assert.match(r, /Records \(1RM estimé\)\s*2/, "72 > 70, puis 80 > 72");
+    const c = await page.innerText("#ax-rapports");
+    assert.match(c, /Analyses croisées/);
+    assert.match(c, /trop peu de données pour conclure/);
+    assert.match(c, /n'est jamais une causalité/);
+    assert.deepEqual(erreurs, []);
+  } finally {
+    await navigateur.close();
+    s.close();
+  }
+});
