@@ -115,6 +115,42 @@ S.anticipe = function ({ capital = 0, taux = 0, dureeMois = 240, assurance = 0, 
     totalInterets, economie, indemnites: fraisAnticipe, gainNet: arrondi(economie - fraisAnticipe), rembourse: arrondi(paye), points, final: points.at(-1) };
 };
 
+/* ---------------------------------------------------------------- Crédits suivis (7.14) */
+const moisEntre = (a, b) => (Number(b.slice(0, 4)) - Number(a.slice(0, 4))) * 12 + Number(b.slice(5, 7)) - Number(a.slice(5, 7));
+const moisPlus = (ym, n) => { const d = new Date(Date.UTC(Number(ym.slice(0, 4)), Number(ym.slice(5, 7)) - 1 + n, 1)); return d.toISOString().slice(0, 7); };
+S.moisPlus = moisPlus;
+/** Échéancier d'un crédit réel d'après son contrat (capital, taux, durée, première échéance) et les remboursements
+ *  anticipés effectués (saisis : mois, montant, durée ou mensualité réduite). Les échéances passées sont calculées,
+ *  pas lues dans un relevé : le capital restant est une estimation à comparer au tableau d'amortissement de la banque. */
+S.creditSuivi = function (cr, moisCourant) {
+  const { capital, taux, dureeMois, assurance = 0, debut } = cr;
+  if (!(capital > 0) || !(dureeMois > 0) || !/^\d{4}-\d{2}$/.test(debut || "")) return { erreur: "Contrat incomplet : capital, durée et première échéance sont nécessaires." };
+  const t = taux / 100 / 12;
+  const remb = (cr.remboursements || []).filter((r) => r.montant > 0 && /^\d{4}-\d{2}$/.test(r.mois || "")).sort((a, b) => a.mois.localeCompare(b.mois));
+  let reste = capital, m = S.mensualite(capital, taux, dureeMois);
+  const lignes = [];
+  for (let i = 0; reste > 0.005 && i < 1200; i++) {
+    const mois = moisPlus(debut, i);
+    for (const r of remb) if (r.mois === mois) {
+      reste = Math.max(0, reste - r.montant);
+      if (r.mode === "mensualite" && reste > 0) m = S.mensualite(reste, taux, Math.max(1, dureeMois - i));
+    }
+    if (reste <= 0.005) break;
+    const interets = reste * t;
+    let amorti = Math.min(m - interets, reste);
+    if (amorti <= 0) return { erreur: "La mensualité ne couvre pas les intérêts." };
+    reste -= amorti;
+    lignes.push({ mois, mensualite: arrondi(amorti + interets), interets: arrondi(interets), capital: arrondi(amorti), restant: arrondi(Math.max(0, reste)) });
+  }
+  const ecoules = Math.max(0, Math.min(lignes.length, moisEntre(debut, moisCourant) + 1));
+  const passees = lignes.slice(0, ecoules), futures = lignes.slice(ecoules);
+  const somme = (ls, k) => arrondi(ls.reduce((s, l) => s + l[k], 0));
+  return { lignes, mensualite: arrondi((futures[0] || lignes.at(-1) || { mensualite: 0 }).mensualite), assurance,
+    restant: ecoules ? passees.at(-1).restant : capital, fin: lignes.length ? lignes.at(-1).mois : debut, echeancesRestantes: futures.length, echeancesPayees: ecoules,
+    interetsPayes: somme(passees, "interets"), interetsRestants: somme(futures, "interets"), totalInterets: somme(lignes, "interets"),
+    rembourseAnticipe: arrondi(remb.reduce((s, r) => s + r.montant, 0)), termine: !futures.length };
+};
+
 /* ---------------------------------------------------------------- Revenus et dépenses */
 /** Variation des revenus et des dépenses mensuels, année par année : épargne mensuelle et cumul (sans rendement). */
 S.budget = function ({ revenus = 0, depenses = 0, varRevenus = 0, varDepenses = 0, inflation = 0, annees = 10 }) {

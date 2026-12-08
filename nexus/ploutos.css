@@ -558,3 +558,15 @@ html.prive .pl-rec-tete .pl-montant, html.prive .pl-ech b, html.prive .pl-rec-in
 .pl-sim-nom { flex: 1 1 200px; min-width: 0; }
 .pl-sim-btns { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
 .pl-sim-confirme { font-size: 13px; }
+
+/* Crédits et actifs suivis (spec 7.5, 7.14) */
+.pl-credit { display: grid !important; gap: 8px; }
+.pl-credit-tete { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; }
+.pl-credit-chiffres { display: grid; grid-template-columns: auto 1fr; gap: 4px 14px; margin: 0; font-size: 13.5px; }
+.pl-credit-chiffres dt { color: var(--pl-doux); }
+.pl-credit-chiffres dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
+.pl-sim-table tr.pl-passe td { color: var(--pl-doux); }
+.pl-actif-cours { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.pl-actif-cours[hidden], .pl-form > label[hidden] { display: none; }
+.pl-actif-cours label { display: grid; gap: 6px; font: 600 13px/1.2 var(--pl-texte); color: var(--pl-doux); }
+@media (max-width: 900px) { .pl-suivis.pl-grille.deux { grid-template-columns: minmax(0, 1fr); } }

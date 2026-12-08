@@ -93,3 +93,36 @@ test("scénarios enregistrés : action rejouable, jamais d'effet sur les comptes
   assert.equal(etat.config.simulations.length, 0);
   assert.equal(JSON.stringify({ ops: etat.operations, soldes: etat.config.soldes }), avant);
 });
+
+test("crédit suivi : capital restant au mois courant, remboursement anticipé effectué, contrat incomplet", () => {
+  const c = S.creditSuivi({ capital: 200000, taux: 3.5, dureeMois: 240, debut: "2024-01" }, "2026-12");
+  assert.equal(c.echeancesPayees, 36);
+  assert.equal(c.echeancesRestantes, 204);
+  assert.equal(c.fin, "2043-12");
+  proche(c.mensualite, 1159.92);
+  proche(c.interetsPayes + c.interetsRestants, c.totalInterets, 0.05);
+  const pasCommence = S.creditSuivi({ capital: 1000, taux: 0, dureeMois: 10, debut: "2027-03" }, "2026-12");
+  assert.equal(pasCommence.restant, 1000);
+  assert.equal(pasCommence.echeancesPayees, 0);
+  const fini = S.creditSuivi({ capital: 1000, taux: 0, dureeMois: 10, debut: "2020-01" }, "2026-12");
+  assert.ok(fini.termine); assert.equal(fini.restant, 0);
+  const d = S.creditSuivi({ capital: 200000, taux: 3.5, dureeMois: 240, debut: "2024-01", remboursements: [{ mois: "2025-06", montant: 20000, mode: "duree" }] }, "2026-12");
+  assert.ok(d.lignes.length < 240 && d.totalInterets < c.totalInterets);
+  proche(d.mensualite, 1159.92);
+  const m = S.creditSuivi({ capital: 200000, taux: 3.5, dureeMois: 240, debut: "2024-01", remboursements: [{ mois: "2025-06", montant: 20000, mode: "mensualite" }] }, "2026-12");
+  assert.equal(m.lignes.length, 240);
+  assert.ok(m.mensualite < 1159.92);
+  assert.match(S.creditSuivi({ capital: 1000, taux: 1, dureeMois: 12 }, "2026-12").erreur, /incomplet/);
+});
+
+test("crédits et actifs : actions rejouables dans le coffre", () => {
+  const etat = M.etatVide();
+  const cr = { id: "c1", nom: "Prêt fictif", capital: 1000000, taux: 2, dureeMois: 60, debut: "2025-01", assurance: 0, remboursements: [] };
+  M.appliquer(etat, { id: "a1", type: "credit", credit: cr });
+  M.appliquer(etat, { id: "a1", type: "credit", credit: cr });
+  assert.equal(etat.config.credits.length, 1);
+  M.appliquer(etat, { id: "a2", type: "actif", actif: { id: "x1", nom: "ETF fictif", type: "etf", valeurs: [{ date: "2026-12-01", montant: 150000, methode: "cours", quantite: 10, cours: 15000 }] } });
+  assert.equal(etat.config.actifs[0].valeurs[0].methode, "cours");
+  M.appliquer(etat, { id: "a3", type: "credit", credit: { id: "c1", nom: "Prêt fictif" }, supprimer: true });
+  assert.equal(etat.config.credits.length, 0);
+});
