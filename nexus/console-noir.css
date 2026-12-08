@@ -978,3 +978,16 @@ html.prive :is(.ax-n-kpi b, .ax-tab td.num, .ax-poids, .ax-barres, .ax-exo-chiff
 .ax-croise-l { margin: 0; font: 13px var(--nt-mono); }
 .ax-croise-c .ax-src { margin: 0; }
 html.prive :is(.ax-rapport td.num, .ax-nuage) { filter: blur(7px); }
+
+/* ARÈS : carte 3D et style réaliste */
+.ax-carte-barre { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+.ax-carte-barre .hx-segment button { font-size: 12px; }
+.ax-3d { position: relative; width: 100%; aspect-ratio: 3 / 4; max-height: 520px; border-radius: 10px; background: radial-gradient(ellipse at 50% 40%, #1a1e25, #0c0e12 70%); overflow: hidden; }
+.ax-3d-canvas { width: 100%; height: 100%; display: block; touch-action: none; cursor: grab; }
+.ax-3d-canvas:focus-visible { outline: 2px solid var(--nt-texte); outline-offset: -2px; }
+.ax-3d-attente { position: absolute; inset: 0; display: grid; place-items: center; color: var(--nt-texte-3); font-size: 12.5px; }
+.ax-3d-actions { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; margin-top: 8px; }
+.ax-silhouette.realiste .ax-zone.mi { filter: url(#ax-fibres); }
+.ax-silhouette.realiste .ax-zone.mi:not(.colore) { fill: #7a3f39; }
+.ax-silhouette.realiste .ax-zone.neutre { fill: #4a3936; }
+html[data-theme="clair"] .ax-3d { background: radial-gradient(ellipse at 50% 40%, #e9edf2, #cfd6de 75%); }

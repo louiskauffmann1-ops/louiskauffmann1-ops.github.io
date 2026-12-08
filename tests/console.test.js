@@ -1564,3 +1564,46 @@ test("ARÈS : planning associé aux séances Hevy et visible dans CHRONOS, rappo
     s.close();
   }
 });
+
+test("ARÈS : carte 3D interactive (choix au clic, isolation, retour), styles réaliste et technologique, 2D de secours", { skip: !playwright && "Playwright absent" }, async () => {
+  const s = await serveur();
+  const navigateur = await playwright.chromium.launch();
+  try {
+    const page = await navigateur.newPage({ viewport: { width: 1440, height: 900 } });
+    const erreurs = [];
+    page.on("pageerror", (e) => erreurs.push(e.message));
+    await page.clock.install({ time: new Date(MAINTENANT) });
+    const d = donnees();
+    d.ares = { objectif: 4, semaine: { seances: 1, volume: 5000, minutes: 60 }, semaines: [], records: [], dernieres: [],
+      journal: { depuis: "2026-10-01", complet: false, modeles: { SQ: { p: "quadriceps", s: ["glutes"], type: "weight_reps" } },
+        seances: [{ id: "a", titre: "Jambes", date: "2026-12-02", debut: "2026-12-02T17:00:00Z", minutes: 60, exercices: [{ m: "SQ", n: "Squat", s: [["t", 100, 5, null, null, null]] }] }] } };
+    await page.addInitScript((x) => { window.NEXUS_DEMO = x; sessionStorage.setItem("nexus-demarre", "1"); localStorage.setItem("nexus-ares-onglet", "muscles"); }, d);
+    await page.goto(`http://127.0.0.1:${s.address().port}/index.html`);
+    await page.waitForSelector("#appli:not([hidden])");
+    await page.keyboard.press("6");
+    await page.waitForSelector("#ax-muscles .ax-carte-barre");
+    // Style réaliste en 2D : filtre de fibres.
+    await page.click('[aria-label="Style anatomique"] [role="tab"]:has-text("Réaliste")');
+    assert.equal(await page.locator(".ax-silhouette.realiste #ax-fibres").count(), 1);
+    assert.equal(await page.evaluate(() => localStorage.getItem("nexus-ares-style")), "realiste");
+    await page.click('[aria-label="Mode de la carte"] [role="tab"]:has-text("3D")');
+    await page.waitForSelector(".ax-3d canvas.ax-3d-canvas", { timeout: 15000 });
+    if (!(await page.evaluate(() => window.AresTroisD.disponible()))) return;  // pas de WebGL : la 2D de secours est couverte ailleurs
+    await page.click('[aria-label="Style anatomique"] [role="tab"]:has-text("Technologique")');
+    await page.waitForSelector(".ax-3d canvas.ax-3d-canvas");
+    const p = await page.evaluate(() => window.AresTroisD.position("quadriceps"));
+    await page.mouse.click(p.x, p.y);
+    await page.waitForSelector("#ax-detail");
+    assert.match(await page.innerText("#ax-detail"), /Quadriceps/);
+    assert.match(await page.innerText("#ax-muscles .ax-3d-actions"), /Choisi : Quadriceps/);
+    await page.click('button:has-text("Isoler le muscle choisi")');
+    assert.equal(await page.getAttribute('.ax-3d-actions button[aria-pressed]', "aria-pressed"), "true");
+    // Une seule toile WebGL réutilisée.
+    assert.equal(await page.locator("canvas.ax-3d-canvas").count(), 1);
+    await page.click('button:has-text("Revenir à la vue de face")');
+    assert.deepEqual(erreurs, []);
+  } finally {
+    await navigateur.close();
+    s.close();
+  }
+});
