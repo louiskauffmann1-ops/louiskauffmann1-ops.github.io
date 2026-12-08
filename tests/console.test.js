@@ -1161,6 +1161,45 @@ test("CHRONOS : suivi du temps (sources mesurées, saisie, doublon Hevy, couvert
   }
 });
 
+test("PHÉMÈ : observatoire macro (valeur, période, source, révision, panne, série ancienne, zone)", { skip: !playwright && "Playwright absent" }, async () => {
+  const s = await serveur();
+  const navigateur = await playwright.chromium.launch();
+  try {
+    const page = await navigateur.newPage({ viewport: { width: 1440, height: 900 } });
+    const erreurs = [];
+    page.on("pageerror", (e) => erreurs.push(e.message));
+    await page.clock.install({ time: new Date(MAINTENANT) });
+    const d = donnees();
+    const serie = (vals, p0) => vals.map((v, i) => ({ periode: p0(i), valeur: v }));
+    d.macro = { lu: "2026-12-07", non_couverts: ["PMI : sous licence."], indicateurs: [
+      { id: "hicp_fr", nom: "Inflation fictive", zone: "France", theme: "Inflation", unite: "%", source: "BCE", page: "https://example.com/i", periode: "2026-10", valeur: 0.9, precedent: { periode: "2026-09", valeur: 1.2 },
+        serie: serie([1.1, 1.2, 0.9], (i) => "2026-0" + (8 + i)).map((x, i) => ({ ...x, periode: ["2026-08", "2026-09", "2026-10"][i] })), mise_a_jour: null, revisions: [{ periode: "2026-09", avant: 1.0, apres: 1.2, vu: "2026-11-30" }], erreur: false },
+      { id: "pib_fr", nom: "PIB fictif", zone: "France", theme: "Croissance", unite: "%", source: "Eurostat", page: null, periode: "2025-Q1", valeur: -0.2, precedent: null, serie: [], mise_a_jour: "2026-11-28T11:00:00+0100", revisions: [], erreur: false },
+      { id: "dfr", nom: "Taux fictif", zone: "Zone euro", theme: "Taux directeurs", unite: "%", source: "BCE", erreur: true },
+    ] };
+    await page.addInitScript((x) => { window.NEXUS_DEMO = x; sessionStorage.setItem("nexus-demarre", "1"); }, d);
+    await page.goto(`http://127.0.0.1:${s.address().port}/index.html`);
+    await page.waitForSelector("#appli:not([hidden])");
+    await page.keyboard.press("5");
+    await page.click('[role="tab"]:has-text("Macro")');
+    await page.waitForSelector(".mo-grille");
+    const v = await page.innerText(".mo-grille");
+    assert.match(v, /Inflation fictive\s+0,9 %\s+oct\. 2026 · −0,3 pt vs sept\. 2026/);
+    assert.match(v, /Révisé : sept\. 2026 1,0 % → 1,2 %/);
+    assert.match(v, /date de publication non fournie/);
+    assert.match(v, /PIB fictif[\s\S]*T1 2025[\s\S]*Dernière période ancienne/);
+    assert.match(v, /mis à jour le/);
+    assert.match(v, /Taux fictif[\s\S]*Non disponible : BCE n'a pas répondu/);
+    assert.match(await page.innerText("#vue"), /Non couverts : PMI/);
+    await page.click('[role="tab"]:has-text("Zone euro")');
+    assert.equal(await page.locator(".mo").count(), 1);
+    assert.deepEqual(erreurs, []);
+  } finally {
+    await navigateur.close();
+    s.close();
+  }
+});
+
 test("CHRONOS : routines (prévue, faite, reportée, annulée, bilan prévu / réalisé)", { skip: !playwright && "Playwright absent" }, async () => {
   const s = await serveur();
   const navigateur = await playwright.chromium.launch();

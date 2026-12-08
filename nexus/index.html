@@ -649,7 +649,7 @@ kbd {
 }
 </style>
 <link rel="stylesheet" href="noir-tech.css?v=3">
-<link rel="stylesheet" href="console-noir.css?v=42">
+<link rel="stylesheet" href="console-noir.css?v=43">
 </head>
 <body>
 <div class="ambiance" aria-hidden="true"><div class="balayage"></div>
@@ -3801,14 +3801,68 @@ function vueCalendrierEco(d) {
       c.page ? [" ", lien(c.page, { class: "nt-lien" }, "Page Eurostat")] : null),
     pied);
 }
+/* Observatoire macroéconomique (spec 8.13) : indicateurs publiés par Eurostat et la BCE, lus par le robot.
+   Chaque carte dit la période de référence, la source, la mise à jour et les révisions repérées. Rien n'est estimé. */
+const fmtMacro = (v, unite) => (v == null ? "—" : v.toLocaleString("fr-FR", { minimumFractionDigits: unite === "USD" ? 4 : 1, maximumFractionDigits: unite === "USD" ? 4 : 2 }) + (unite === "%" ? " %" : unite === "USD" ? " $" : " " + (unite || "")));
+const MOIS_MACRO = ["janv.", "févr.", "mars", "avr.", "mai", "juin", "juil.", "août", "sept.", "oct.", "nov.", "déc."];
+function periodeMacro(p) {
+  if (!p) return "";
+  let m;
+  if ((m = /^(\d{4})-Q([1-4])$/.exec(p))) return "T" + m[2] + " " + m[1];
+  if ((m = /^(\d{4})-(\d{2})$/.exec(p))) return MOIS_MACRO[+m[2] - 1] + " " + m[1];
+  if ((m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(p))) return +m[3] + " " + MOIS_MACRO[+m[2] - 1] + " " + m[1];
+  return p;
+}
+/** Vrai si la dernière période d'une série mensuelle ou trimestrielle a plus de 5 mois (7 pour un trimestre). */
+function ancienneMacro(p) {
+  const auj = jourParis(new Date()), mois = (+auj.slice(0, 4)) * 12 + (+auj.slice(5, 7));
+  let m;
+  if ((m = /^(\d{4})-Q([1-4])$/.exec(p || ""))) return mois - (+m[1] * 12 + +m[2] * 3) > 7;
+  if ((m = /^(\d{4})-(\d{2})$/.exec(p || ""))) return mois - (+m[1] * 12 + +m[2]) > 5;
+  return false;
+}
+function courbeMacro(serie) {
+  const v = serie.map((x) => x.valeur);
+  if (v.length < 2) return null;
+  const W = 220, H = 44, min = Math.min(...v), max = Math.max(...v), e = max - min || 1;
+  const pts = v.map((x, i) => (i / (v.length - 1) * W).toFixed(1) + "," + (H - 4 - (x - min) / e * (H - 8)).toFixed(1)).join(" ");
+  return s("svg", { viewBox: `0 0 ${W} ${H}`, class: "mo-courbe", role: "img", "aria-label": "Évolution de " + periodeMacro(serie[0].periode) + " à " + periodeMacro(serie.at(-1).periode) + " : de " + v[0].toLocaleString("fr-FR") + " à " + v.at(-1).toLocaleString("fr-FR") },
+    s("polyline", { points: pts, fill: "none", stroke: "var(--nt-pheme)", "stroke-width": 1.6, "stroke-linejoin": "round" }));
+}
+function vueMacro(d) {
+  const m = d.macro;
+  if (!m) return carte("pheme", "pheme", "Observatoire macro", el("div", { class: "nt-vide" }, "Non disponible pour l'instant.", el("span", { class: "sous" }, "Les indicateurs arrivent avec la prochaine mise à jour des données.")));
+  const zone = lirePref("nexus-macro-zone", "toutes"), zones = [...new Set(m.indicateurs.map((i) => i.zone).filter(Boolean))];
+  const liste = m.indicateurs.filter((i) => zone === "toutes" || i.zone === zone);
+  const ko = m.indicateurs.filter((i) => i.erreur).length;
+  return carte("pheme", "pheme", "Observatoire macro",
+    el("div", { class: "hx-barre" }, segment([["toutes", "Toutes"], ...zones.map((z) => [z, z])], zone, (v) => { garderPref("nexus-macro-zone", v); rendre(); }, "Zone")),
+    el("div", { class: "mo-grille" }, liste.map((i) => {
+      if (i.erreur) return el("article", { class: "mo erreur" }, el("header", null, el("span", { class: "mo-theme" }, (i.theme || "") + " · " + (i.zone || "")), el("h4", null, i.nom)),
+        el("div", { class: "nt-vide" }, "Non disponible : " + i.source + " n'a pas répondu lors de la dernière mise à jour."));
+      const ecart = i.precedent ? i.valeur - i.precedent.valeur : null;
+      return el("article", { class: "mo" },
+        el("header", null, el("span", { class: "mo-theme" }, (i.theme || "") + " · " + (i.zone || "")), el("h4", null, i.nom)),
+        el("div", { class: "mo-valeur num" }, fmtMacro(i.valeur, i.unite)),
+        el("div", { class: "mo-periode" }, periodeMacro(i.periode) + (ecart != null ? " · " + (ecart > 0 ? "+" : ecart < 0 ? "−" : "±") + Math.abs(ecart).toLocaleString("fr-FR", { maximumFractionDigits: i.unite === "USD" ? 4 : 2 }) + (i.unite === "%" ? " pt" : "") + " vs " + periodeMacro(i.precedent.periode) : "")),
+        courbeMacro(i.serie || []),
+        ancienneMacro(i.periode) ? el("div", { class: "mo-rev" }, "Dernière période ancienne : la série est peut-être arrêtée ou en retard à la source.") : null,
+        (i.revisions || []).length ? el("div", { class: "mo-rev" }, "Révisé : " + i.revisions.map((r) => periodeMacro(r.periode) + " " + fmtMacro(r.avant, i.unite) + " → " + fmtMacro(r.apres, i.unite) + " (vu le " + r.vu.slice(8, 10) + "/" + r.vu.slice(5, 7) + ")").join(" ; ")) : null,
+        el("footer", null, i.page ? lien(i.page, { class: "nt-lien" }, i.source) : i.source, i.mise_a_jour ? " · mis à jour le " + fmtJour.format(new Date(i.mise_a_jour)) : " · date de publication non fournie"));
+    })),
+    el("p", { class: "hx-note" }, "Sources institutionnelles ouvertes (Eurostat, BCE), lues à chaque mise à jour du tableau de bord. Période de référence ≠ date de publication. Une révision est repérée quand une valeur déjà vue change.",
+      (m.non_couverts || []).length ? el("span", null, " Non couverts : " + m.non_couverts.join(" ")) : null),
+    piedInfo("Eurostat · BCE", "lu " + sync(d) + (ko ? " · " + ko + " en panne" : ""), ko ? "alerte" : fraicheur().etat === "ok" ? "ok" : "alerte"));
+}
 function vuePheme(d) {
   vuePx = lirePref("nexus-pheme-vue", vuePx);
   const regles = lireJson("nexus-veille", []), vus = lireJson("nexus-veille-vus", {}), arts = articlesDe(d);
   const nouveaux = regles.filter((r) => r.active).reduce((t, r) => t + arts.filter((a) => correspond(r, a) && !(vus[r.id] || []).includes(a.lien)).length, 0);
-  const onglets = el("div", { class: "hx-barre", style: "margin-bottom:14px" }, segment([["fil", "Fil"], ["veille", "Veille", nouveaux || null], ["biblio", "Bibliothèque", lireBiblio().filter((x) => !x.archive).length || null], ["calendrier", "Calendrier éco"]], vuePx, (v) => { vuePx = v; garderPref("nexus-pheme-vue", v); rendre(); }, "Vue de PHÉMÈ"));
+  const onglets = el("div", { class: "hx-barre", style: "margin-bottom:14px" }, segment([["fil", "Fil"], ["veille", "Veille", nouveaux || null], ["biblio", "Bibliothèque", lireBiblio().filter((x) => !x.archive).length || null], ["calendrier", "Calendrier éco"], ["macro", "Macro"]], vuePx, (v) => { vuePx = v; garderPref("nexus-pheme-vue", v); rendre(); }, "Vue de PHÉMÈ"));
   if (vuePx === "veille") return el("div", { class: "px" }, onglets, vueVeille(d));
   if (vuePx === "biblio") return el("div", { class: "px" }, onglets, vueBibliotheque());
   if (vuePx === "calendrier") return el("div", { class: "px" }, onglets, vueCalendrierEco(d));
+  if (vuePx === "macro") return el("div", { class: "px" }, onglets, vueMacro(d));
   return el("div", { class: "px" }, onglets, vueFil(d));
 }
 function vueFil(d) {
