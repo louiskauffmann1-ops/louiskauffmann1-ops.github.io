@@ -649,7 +649,7 @@ kbd {
 }
 </style>
 <link rel="stylesheet" href="noir-tech.css?v=3">
-<link rel="stylesheet" href="console-noir.css?v=38">
+<link rel="stylesheet" href="console-noir.css?v=39">
 </head>
 <body>
 <div class="ambiance" aria-hidden="true"><div class="balayage"></div>
@@ -1078,8 +1078,50 @@ function aller(id, depuisAdresse) {
   rendre();
   scrollTo({ top: 0 });
 }
+/* Espaces personnel et professionnel (§3.3). L'espace d'un élément vient de son origine et ne change jamais tout seul :
+   - Gmail et Google Agenda (compte « principal », le seul connecté) : personnel ;
+   - tâches ajoutées à la main, projets, engagements, contacts : espace choisi à la main (non classé par défaut).
+   La vue Perso ou Pro n'affiche que ce qui appartient à cet espace ; « Tout » consolide sans rien déplacer ni recopier. */
+const ESPACE_GOOGLE = "perso";
+const NOMS_ESPACE = { tout: "Tout", perso: "Perso", pro: "Pro" };
+const espaceActif = () => { const v = lirePref("nexus-espace", "tout"); return NOMS_ESPACE[v] ? v : "tout"; };
+const espacesTaches = () => lireJson("nexus-espaces-taches", {});
+const espaceTache = (t) => t.manuelle ? espacesTaches()[t.id] || "" : ESPACE_GOOGLE;
+const dansEspace = (esp) => { const a = espaceActif(); return a === "tout" || esp === a; };
+let masquesEspace = 0;
+/** Copie des données limitée à l'espace actif ; rien n'est modifié dans les données d'origine. */
+function donneesEspace(d) {
+  masquesEspace = 0;
+  const a = espaceActif(); if (a === "tout") return d;
+  const google = a === ESPACE_GOOGLE, h = d.hermes, c = d.chronos;
+  const taches = h.taches.filter((t) => { const e = espaceTache(t); if (!e) masquesEspace++; return e === a; });
+  const vide = (x) => x && !x.erreur ? { ...x, evenements: google ? x.evenements : [] } : x;
+  return { ...d, briefing: google ? d.briefing : null,
+    // Le bilan des tâches mêle toutes les origines : il n'est montré que dans « Tout ».
+    hermes: { ...h, taches, bilan: null, mails: google ? h.mails : [], non_lus: google ? h.non_lus : 0, envoyes: google ? h.envoyes : { fils: [] } },
+    chronos: { ...c, aujourdhui: google ? c.aujourdhui : [], bientot: google ? c.bientot : [], conflits: google ? c.conflits : [], heures_occupees: google ? c.heures_occupees : 0, semaine: vide(c.semaine) } };
+}
+function bandeauEspace(id) {
+  const a = espaceActif(); if (a === "tout" || !["nexus", "hermes", "chronos"].includes(id)) return null;
+  return el("div", { class: "esp-bandeau", role: "status" }, el("b", null, "Espace " + NOMS_ESPACE[a]),
+    a === ESPACE_GOOGLE ? " : Gmail et Google Agenda (compte personnel), et ce que tu as classé Perso." : " : seulement ce que tu as classé Pro. Gmail et Google Agenda (compte personnel) sont masqués.",
+    masquesEspace ? " " + masquesEspace + " tâche" + (masquesEspace > 1 ? "s" : "") + " non classée" + (masquesEspace > 1 ? "s" : "") + " masquée" + (masquesEspace > 1 ? "s" : "") + "." : "",
+    " ", el("button", { type: "button", class: "nt-lien", onclick: () => changerEspace("tout") }, "Tout afficher"));
+}
+function changerEspace(v) { garderPref("nexus-espace", v); const s2 = $("choix-espace"); if (s2) s2.value = v; rendre(); avis("Espace : " + NOMS_ESPACE[v] + "."); }
+const BADGE_ESPACE = { "": "non classé", perso: "perso", pro: "pro" };
+function badgeEspace(actuel, changer, libelle) {
+  const suivant = { "": "perso", perso: "pro", pro: "" }[actuel || ""];
+  return el("button", { type: "button", class: "esp-badge " + (actuel || "nonclasse"), title: "Espace : " + BADGE_ESPACE[actuel || ""] + " (cliquer pour changer)",
+    "aria-label": "Espace de " + libelle + " : " + BADGE_ESPACE[actuel || ""] + ". Passer à " + BADGE_ESPACE[suivant], onclick: (e) => { e.preventDefault(); e.stopPropagation(); changer(suivant); } }, BADGE_ESPACE[actuel || ""]);
+}
+function choixEspaceSelect() {
+  return el("select", { id: "choix-espace", class: "esp-choix", "aria-label": "Espace affiché", onchange: (e) => changerEspace(e.target.value) },
+    Object.entries(NOMS_ESPACE).map(([v, n]) => el("option", { value: v, selected: espaceActif() === v }, n === "Tout" ? "Tout (perso + pro)" : n)));
+}
 function rendre() {
   if (!donnees) return;
+  if (!$("choix-espace") && $("ouvrir-palette")) $("ouvrir-palette").before(choixEspaceSelect());
   construireRail();
   etat();
   majSante();
@@ -1091,7 +1133,9 @@ function rendre() {
   if (m.id !== "nexus") vue.append(el("div", { class: "tete-module" },
     el("h1", null, m.nom), el("span", { class: "epithete" }, m.epithete),
     el("span", { class: "code" }, "MODULE " + String(MODULES.indexOf(m)).padStart(2, "0") + " / " + String(MODULES.length - 1).padStart(2, "0"), el("br"), "SYNCHRO " + quand(donnees.maj))));
-  vue.append(m.rendu(donnees));
+  const dEsp = donneesEspace(donnees), bandeau = bandeauEspace(m.id);
+  if (bandeau) vue.append(bandeau);
+  vue.append(m.rendu(dEsp));
   $("vue").replaceChildren(vue);
   vue.querySelectorAll("canvas[data-brouillage]").forEach(brouillage);
   if (selection.index >= 0) choisirLigne(selection.index, false);
@@ -1593,7 +1637,8 @@ function ligneTache(t) {
   const plus = t.id ? el("button", { class: "plus-actions", type: "button", "aria-label": "Actions : " + t.titre, onclick: () => feuilleTache(t) }, "⋯") : null;
   return el("div", { class: "rangee tache", "data-tache": t.id || "" },
     el("button", { class: "case", type: "button", title: "Marquer comme faite", "aria-label": "Marquer comme faite : " + t.titre, onclick: (ev) => cocher(t, ev.currentTarget) }),
-    (t.lien ? (...x) => lien(t.lien, ...x) : (...x) => el("span", ...x))({ class: "principal" }, t.titre, el("span", { class: "secondaire" }, (t.quand ? t.quand.toLowerCase() : "sans échéance") + (t.manuelle ? " · ajoutée à la main" : ""))),
+    (t.lien ? (...x) => lien(t.lien, ...x) : (...x) => el("span", ...x))({ class: "principal" }, t.titre, el("span", { class: "secondaire" }, (t.quand ? t.quand.toLowerCase() : "sans échéance") + (t.manuelle ? " · ajoutée à la main" : "")),
+      t.manuelle && t.id ? badgeEspace(espaceTache(t), (v) => { const m2 = espacesTaches(); if (v) m2[t.id] = v; else delete m2[t.id]; garderJson("nexus-espaces-taches", m2); rendre(); }, "la tâche " + t.titre) : null),
     el("span", { class: "fin-mail" }, el("span", { class: "actions-mail" }, actions),
       el("span", { class: "echeance" }, el("span", { class: "temps" }, restant == null ? "—" : t.retard ? "RETARD" : restant === 0 ? "JOUR J" : "J-" + restant),
         el("span", { class: "barre " + teinte }, el("i", { style: `width:${plein}%` })))), plus);
@@ -2283,13 +2328,13 @@ function carteProjets(d) {
     garderJson("nexus-projets", l); redessiner();
   };
   const decisions = lireJson("nexus-decisions", []);
-  const visibles = projets.filter((p) => filtreProjets === "tous" || (filtreProjets === "actifs" ? ["actif", "pause"].includes(p.statut) : ["termine", "abandonne"].includes(p.statut)));
+  const visibles = projets.filter((p) => dansEspace(p.espace || "")).filter((p) => filtreProjets === "tous" || (filtreProjets === "actifs" ? ["actif", "pause"].includes(p.statut) : ["termine", "abandonne"].includes(p.statut)));
   const nom = el("input", { type: "text", maxlength: 80, placeholder: "Nom du nouveau projet", "aria-label": "Nom du projet", required: true });
   const echeance = el("input", { type: "date", "aria-label": "Échéance du projet" });
   const form = el("form", { class: "pj-nouveau", onsubmit: (e) => {
     e.preventDefault(); if (!nom.value.trim()) return;
     const p = { id: "pj" + Date.now().toString(36), nom: nom.value.trim(), description: "", objectif: "", statut: "actif", echeance: echeance.value || null,
-      jalons: [], sousTaches: [], taches: [], cree: new Date().toISOString(), historique: [{ t: new Date().toISOString(), texte: "Projet créé" }] };
+      jalons: [], sousTaches: [], taches: [], cree: new Date().toISOString(), historique: [{ t: new Date().toISOString(), texte: "Projet créé" }], espace: espaceActif() === "tout" ? "" : espaceActif() };
     garderJson("nexus-projets", [...lireProjets(), p]); projetOuvert = p.id; redessiner(); avis("Projet créé : " + p.nom + ".");
   } }, nom, echeance, el("button", { class: "nt-btn", type: "submit" }, "Créer"));
   const resume = (p) => {
@@ -2315,6 +2360,8 @@ function carteProjets(d) {
         el("label", null, "Statut ", el("select", { "aria-label": "Statut", onchange: (e) => modifier(p.id, (x) => { x.statut = e.target.value; }, "Statut : " + STATUTS_PROJET.find(([v]) => v === e.target.value)[1]) },
           STATUTS_PROJET.map(([v, n]) => el("option", { value: v, selected: p.statut === v }, n)))),
         el("label", null, "Échéance ", el("input", { type: "date", value: p.echeance || "", "aria-label": "Échéance", onchange: (e) => modifier(p.id, (x) => { x.echeance = e.target.value || null; }, "Échéance modifiée") })),
+        el("label", null, "Espace ", el("select", { "aria-label": "Espace du projet", onchange: (e) => modifier(p.id, (x) => { x.espace = e.target.value; }, "Espace : " + BADGE_ESPACE[e.target.value]) },
+          Object.entries(BADGE_ESPACE).map(([v, n]) => el("option", { value: v, selected: (p.espace || "") === v }, n)))),
         champ("objectif", "Objectif"), champ("description", "Description", true), champ("contacts", "Contacts"), champ("liens", "Mails, documents (liens)")),
       frisesProjet(p),
       el("div", { class: "pj-colonnes" },
@@ -2424,7 +2471,7 @@ function carteEngagements(d) {
   const modifier = (id, f, trace) => { const l = lireEngagements(), x = l.find((y) => y.id === id); if (!x) return; f(x); (x.historique ||= []).push({ t: new Date().toISOString(), texte: trace }); garderJson("nexus-engagements", l); redessiner(); };
   const filtres = { moi: (x) => x.qui === "moi" && etatEngagement(x, auj) !== "realise", eux: (x) => x.qui === "eux" && etatEngagement(x, auj) !== "realise",
     potentiel: (x) => etatEngagement(x, auj) === "potentiel", depasse: (x) => etatEngagement(x, auj) === "depasse", realise: (x) => etatEngagement(x, auj) === "realise" };
-  const visibles = tous.filter(filtres[vueEngagements]).sort((a, b) => (a.echeance || "9999").localeCompare(b.echeance || "9999"));
+  const visibles = tous.filter((x) => dansEspace(x.espace || "")).filter(filtres[vueEngagements]).sort((a, b) => (a.echeance || "9999").localeCompare(b.echeance || "9999"));
   const v = engagementEdite ? tous.find((x) => x.id === engagementEdite) || {} : {};
   const sources = sourcesMail(d);
   const texte = el("input", { type: "text", maxlength: 160, required: true, placeholder: "Engagement (ex. envoyer le devis)", "aria-label": "Engagement", value: v.texte || "" });
@@ -2440,12 +2487,12 @@ function carteEngagements(d) {
     const x = { texte: texte.value.trim(), qui: qui.value, personne: personne.value.trim(), adresse: s2 ? s2.adresse : v.adresse || (/@/.test(personne.value) ? personne.value.trim().toLowerCase() : null),
       echeance: echeance.value || null, statut: statut.value, source: s2 ? { cle: s2.cle, objet: s2.objet, lien: s2.lien, nom: s2.nom } : null };
     if (engagementEdite) modifier(engagementEdite, (y) => Object.assign(y, x), "Modifié");
-    else { garderJson("nexus-engagements", [...lireEngagements(), { id: "e" + Date.now().toString(36), cree: new Date().toISOString(), historique: [{ t: new Date().toISOString(), texte: "Noté" + (x.source ? " depuis un mail" : "") }], ...x }]); redessiner(); }
+    else { garderJson("nexus-engagements", [...lireEngagements(), { id: "e" + Date.now().toString(36), cree: new Date().toISOString(), espace: espaceActif() === "tout" ? "" : espaceActif(), historique: [{ t: new Date().toISOString(), texte: "Noté" + (x.source ? " depuis un mail" : "") }], ...x }]); redessiner(); }
     avis(engagementEdite ? "Engagement modifié." : "Engagement noté."); engagementEdite = null; redessiner();
   } }, el("div", { class: "eg-ligne" }, texte, qui), el("div", { class: "eg-ligne" }, personne, echeance, statut), source,
     el("div", { class: "dl-boutons" }, el("button", { class: "nt-btn", type: "submit" }, engagementEdite ? "Enregistrer" : "Noter"),
       engagementEdite ? el("button", { class: "nt-lien", type: "button", onclick: () => { engagementEdite = null; redessiner(); } }, "Annuler") : null));
-  const n = (k) => tous.filter(filtres[k]).length;
+  const n = (k) => tous.filter((x) => dansEspace(x.espace || "")).filter(filtres[k]).length;
   return carte("hermes", "taches", "Engagements",
     el("div", { class: "hx-barre" }, segment([["moi", "Mes engagements", n("moi")], ["eux", "Leurs engagements", n("eux")], ["potentiel", "Potentiels", n("potentiel")], ["depasse", "Dépassés", n("depasse")], ["realise", "Réalisés", n("realise")]],
       vueEngagements, (x) => { vueEngagements = x; redessiner(); }, "Filtre des engagements")),
@@ -2455,7 +2502,7 @@ function carteEngagements(d) {
       el("div", { class: "eg-corps" }, el("b", null, x.texte),
         el("small", null, [x.qui === "moi" ? "moi → " + (x.personne || "?") : (x.personne || "?") + " → moi", x.echeance ? (e === "depasse" ? "échéance dépassée " : "échéance ") + fmtJour.format(new Date(x.echeance + "T12:00:00")) : "sans échéance",
           x.source ? "mail : " + x.source.objet : null].filter(Boolean).join(" · "))),
-      el("div", { class: "wa-actions" },
+      el("div", { class: "wa-actions" }, badgeEspace(x.espace || "", (v) => modifier(x.id, (y) => { y.espace = v; }, "Espace : " + BADGE_ESPACE[v]), "l'engagement " + x.texte),
         x.source && x.source.lien ? lien(x.source.lien, { class: "nt-lien" }, "Gmail") : null,
         x.statut === "potentiel" ? el("button", { type: "button", class: "nt-lien", onclick: () => { modifier(x.id, (y) => { y.statut = "confirme"; }, "Validé"); avis("Engagement validé."); } }, "Valider") : null,
         x.statut !== "realise" ? el("button", { type: "button", class: "nt-lien", onclick: () => { modifier(x.id, (y) => { y.statut = "realise"; y.realise = jourParis(new Date()); }, "Réalisé"); avis("Engagement réalisé."); } }, "Réalisé")
@@ -2496,7 +2543,7 @@ function carteContacts(d) {
   const C = window.NexusContacts, ch = contactsChoix, store = lireContacts();
   const redessiner = () => { const z = $("contacts"); if (z) z.replaceChildren(carteContacts(d)); };
   const garder = (s2) => { garderJson("nexus-contacts", s2); redessiner(); };
-  const tous = C.annuaire(sourcesContacts(d), store), doubles = C.doublons(tous, store);
+  const tous = C.annuaire(sourcesContacts(d), store).filter((c) => dansEspace(c.espace || "")), doubles = C.doublons(tous, store);
   const q = C.sansAccent(ch.recherche);
   const filtre = (c) => (ch.espace === "tous" || (ch.espace === "detectes" ? !c.fiche : (c.espace || "") === (ch.espace === "nonclasse" ? "" : ch.espace)))
     && (!q || C.sansAccent([c.nom, c.entreprise, c.fonction, ...c.adresses].join(" ")).includes(q));
@@ -2533,7 +2580,7 @@ function carteContacts(d) {
 function formContact(c, store, garder) {
   const C = window.NexusContacts, ch = contactsChoix;
   const champ = (nom, etiquette, valeur, attrs = {}) => el("label", { class: "ct-champ" }, etiquette, el("input", { name: nom, value: valeur || "", ...attrs }));
-  const espace = el("select", { name: "espace" }, Object.entries(ESPACES_CONTACT).map(([v, t]) => el("option", { value: v, selected: ((c && c.espace) || "") === v }, t)));
+  const espace = el("select", { name: "espace" }, Object.entries(ESPACES_CONTACT).map(([v, t]) => el("option", { value: v, selected: (c ? c.espace || "" : espaceActif() === "tout" ? "" : espaceActif()) === v }, t)));
   return el("form", { class: "ct-form", "aria-label": c ? "Modifier la fiche" : "Nouvelle fiche", onsubmit: (e) => {
     e.preventDefault(); const f = new FormData(e.target), nom = f.get("nom").trim(); if (!nom) return;
     const champs = { nom, entreprise: f.get("entreprise").trim(), fonction: f.get("fonction").trim(), espace: f.get("espace"), notes: f.get("notes").trim(), adresses: f.get("adresses").split(/[\s,;]+/) };
