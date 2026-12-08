@@ -1073,3 +1073,26 @@ html.prive #contacts .ct-nom, html.prive #contacts .ct-fiche { filter: blur(6px)
 .dp-jours { display: flex; flex-wrap: wrap; gap: 6px; } .dp-jours label { display: inline-flex; gap: 3px; align-items: center; font-size: 12.5px; }
 .dp-protegees li { display: flex; gap: 8px; align-items: center; }
 .dp-note { color: var(--nt-texte-2, #8a8f98); font-size: 12.5px; margin: 8px 0 0; }
+
+/* CHRONOS : scénarios de semaine (spec 6.15) */
+.sc-tete { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 10px; }
+.sc-tete select { background: var(--nt-surface); color: var(--nt-texte); border: 1px solid var(--nt-bord); border-radius: 8px; padding: 8px 10px; font: inherit; min-height: 40px; }
+.sc-meta { flex: 1; color: var(--nt-texte-2); font-size: 12.5px; }
+.sc-grille { width: 100%; height: auto; display: block; }
+.sc-grille .sc-j { fill: var(--nt-texte-2); font: 10px var(--nt-mono); }
+.sc-grille .sc-h { stroke: var(--nt-bord); stroke-width: 1; }
+.sc-legende, .sc-chiffres { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 12.5px; color: var(--nt-texte-2); margin: 8px 0; }
+.sc-chiffres { color: var(--nt-texte); font-size: 13.5px; }
+.sc-alerte { color: var(--nt-alerte); }
+.sc-pt { display: inline-block; width: 9px; height: 9px; border-radius: 2px; margin-right: 6px; vertical-align: middle; flex: none; }
+.sc-liste { list-style: none; margin: 0 0 10px; padding: 0; display: grid; gap: 4px; }
+.sc-liste li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 6px 0; border-bottom: 1px solid var(--nt-bord); }
+.sc-t { flex: 1 1 180px; display: grid; } .sc-t small { color: var(--nt-texte-2); font-size: 11.5px; }
+.sc-liste select, .sc-liste input { background: var(--nt-surface); color: var(--nt-texte); border: 1px solid var(--nt-bord); border-radius: 8px; padding: 5px 8px; font: inherit; min-height: 34px; }
+.sc-table { overflow-x: auto; }
+.sc-table table { border-collapse: collapse; width: 100%; font-size: 13px; font-variant-numeric: tabular-nums; }
+.sc-table th, .sc-table td { padding: 6px 10px; border-bottom: 1px solid var(--nt-bord); text-align: right; white-space: nowrap; }
+.sc-table th:first-child, .sc-table td:first-child { text-align: left; }
+.sc-table tr.actif td { color: var(--nt-chronos); } .sc-table tr.reel td { color: var(--nt-texte-2); }
+.sc-apercu ol { margin: 0 0 8px; padding-left: 20px; display: grid; gap: 4px; font-size: 13.5px; }
+.sc-btns { display: flex; gap: 12px; align-items: center; margin-top: 8px; }

@@ -997,6 +997,57 @@ test("CHRONOS : disponibilités (créneaux selon les règles, trajet saisi, plag
   }
 });
 
+test("CHRONOS : scénarios de semaine (copie isolée, déplacement, bloc fictif, conflit, comparaison, écarts à reporter)", { skip: !playwright && "Playwright absent" }, async () => {
+  const s = await serveur();
+  const navigateur = await playwright.chromium.launch();
+  try {
+    const page = await navigateur.newPage({ viewport: { width: 1440, height: 900 } });
+    const erreurs = [], versGitHub = [];
+    page.on("pageerror", (e) => erreurs.push(e.message));
+    page.on("request", (r) => { if (r.url().startsWith("https://api.github.com")) versGitHub.push(r.url()); });
+    await page.clock.install({ time: new Date(MAINTENANT) });
+    const d = donnees();
+    d.chronos.semaine = { lundi: "2026-12-07", evenements: [{ titre: "Réunion fictive", debut: "2026-12-08T10:00:00+01:00", minutes: 60 }, { titre: "Dîner fictif", debut: "2026-12-10T20:00:00+01:00", minutes: 120 }] };
+    await page.addInitScript((x) => { window.NEXUS_DEMO = x; sessionStorage.setItem("nexus-demarre", "1"); }, d);
+    await page.goto(`http://127.0.0.1:${s.address().port}/index.html`);
+    await page.waitForSelector("#appli:not([hidden])");
+    await page.keyboard.press("3");
+    await page.waitForSelector("#scenarios");
+    assert.match(await page.innerText("#scenarios"), /Aucun scénario/);
+    await page.fill('#scenarios [aria-label="Nom du scénario"]', "Scénario fictif");
+    await page.click('#scenarios button:has-text("Créer")');
+    await page.waitForSelector("#scenarios .sc-grille");
+    assert.match(await page.innerText("#scenarios .sc-chiffres"), /2 événements[\s\S]*3 h au total[\s\S]*0 conflit/);
+    // Déplacer la réunion au jeudi 20 h 30 : chevauche le dîner.
+    await page.click('#scenarios summary:has-text("Événements du scénario")');
+    await page.selectOption('[aria-label="Jour de Réunion fictive"]', "4");
+    await page.waitForFunction(() => document.querySelector('[aria-label="Jour de Réunion fictive"]')?.value === "4");
+    await page.waitForSelector('[aria-label="Début de Réunion fictive"]', { state: "visible" });
+    await page.fill('[aria-label="Début de Réunion fictive"]', "20:30");
+    await page.press('[aria-label="Début de Réunion fictive"]', "Tab");
+    await page.waitForSelector('#scenarios .dp-conflits li:has-text("se chevauchent")');
+    // Bloc fictif ajouté (la liste reste ouverte après chaque modification).
+    await page.fill('#scenarios [aria-label="Titre du bloc"]', "Sport fictif");
+    await page.click('#scenarios .sc-liste ~ form button:has-text("Ajouter")');
+    await page.waitForFunction(() => document.querySelector("#scenarios .sc-chiffres").innerText.includes("3 événements"));
+    const comp = await page.innerText("#scenarios .sc-table");
+    assert.match(comp, /Agenda réel\s+2\s+3 h[\s\S]*0/);
+    assert.match(comp, /Scénario fictif\s+3\s+4 h\s+jeu\.\s+3 h\s+1/);
+    // Application : liste des écarts, rien n'est envoyé.
+    await page.click('#scenarios button:has-text("Préparer l\'application")');
+    const ap = await page.innerText("#scenarios .sc-apercu");
+    assert.match(ap, /Déplacer « Réunion fictive »/);
+    assert.match(ap, /Ajouter « Sport fictif »/);
+    await page.click('#scenarios button:has-text("J\'ai reporté ces changements")');
+    await page.waitForSelector('#scenarios .sc-meta:has-text("reporté à la main")');
+    assert.deepEqual(versGitHub, []);
+    assert.deepEqual(erreurs, []);
+  } finally {
+    await navigateur.close();
+    s.close();
+  }
+});
+
 test("CHRONOS : routines (prévue, faite, reportée, annulée, bilan prévu / réalisé)", { skip: !playwright && "Playwright absent" }, async () => {
   const s = await serveur();
   const navigateur = await playwright.chromium.launch();
