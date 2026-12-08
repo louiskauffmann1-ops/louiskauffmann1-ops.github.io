@@ -1,130 +1,115 @@
-/* ARÈS : modèle musculaire 3D (spec 9.6), construit à partir de l'anatomie 2D (ares-anatomie.js).
-   Corps : sections elliptiques par région (tronc, bras, jambes, tête, pieds), surface lisse.
-   Muscles : chaque contour 2D est maillé, enroulé sur sa région et bombé selon la distance au bord,
-   donc la 3D et la 2D montrent exactement les mêmes muscles. Aucun modèle tiers (pas de licence à vérifier) ;
-   three.js (MIT) dans vendor/. Une seule toile WebGL, réutilisée à chaque redessin.
-   Styles : « technologique » (facettes, liserés) et « réaliste » (surfaces lisses, fibres, teinte chair). */
+/* ARÈS : modèle anatomique 3D (spec 9.6).
+   Géométrie réelle : muscles et os issus de BodyParts3D (© The Database Center for Life Science,
+   licence CC BY-SA 2.1 Japon), sélectionnés, simplifiés et regroupés par groupe Hevy dans ares-corps.bin
+   (même licence, voir vendor/ares-corps-LICENCE.txt). Le fichier ne décrit que le côté droit et l'axe médian ;
+   le côté gauche est obtenu par symétrie. three.js (MIT) dans vendor/. Une seule toile WebGL, réutilisée.
+   Styles : « technologique » (graphite, muscles métalliques) et « réaliste » (os ivoire, muscles chair). */
 (function () {
 "use strict";
-let vue = null;
+let vue = null, modele = null, chargement = null;
 const disponible = () => {
-  if (!window.TroisD || !window.AresAnatomie) return false;
+  if (!window.TroisD) return false;
   try { const c = document.createElement("canvas"); return !!(c.getContext("webgl2") || c.getContext("webgl")); } catch { return false; }
 };
+/* ---------- Lecture de ares-corps.bin ----------
+   « ARES », longueur de l'en-tête (uint32), en-tête JSON, puis positions int16 quantifiées (x, y, z),
+   puis indices uint16 par pièce. Repère source en mm : x vers la gauche du sujet, y vers l'arrière, z vers le haut. */
+function lire(buf) {
+  const dv = new DataView(buf);
+  if (String.fromCharCode(...new Uint8Array(buf, 0, 4)) !== "ARES") throw new Error("ares-corps.bin illisible");
+  const n = dv.getUint32(4, true), entete = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 8, n)));
+  const nv = entete.pieces.reduce((s, p) => s + p.v, 0), nf = entete.pieces.reduce((s, p) => s + p.f, 0);
+  let off = 8 + n;
+  const q = new Int16Array(buf, off, nv * 3); off += nv * 6 + (nv % 2 ? 2 : 0);
+  const ind = new Uint16Array(buf, off, nf * 3);
+  const lo = entete.min, hi = entete.max, cy = (lo[1] + hi[1]) / 2;
+  let v0 = 0, f0 = 0;
+  const pieces = entete.pieces.map((p) => {
+    const pos = new Float32Array(p.v * 3);
+    for (let i = 0; i < p.v; i++) {
+      const k = (v0 + i) * 3, x = lo[0] + (q[k] + 32768) / 65535 * (hi[0] - lo[0]), y = lo[1] + (q[k + 1] + 32768) / 65535 * (hi[1] - lo[1]), z = lo[2] + (q[k + 2] + 32768) / 65535 * (hi[2] - lo[2]);
+      // Vers three.js (m) : x à droite de l'écran vu de face, y vers le haut, z vers l'avant.
+      pos[i * 3] = x / 1000; pos[i * 3 + 1] = z / 1000; pos[i * 3 + 2] = -(y - cy) / 1000;
+    }
+    const idx = ind.slice(f0 * 3, (f0 + p.f) * 3);
+    v0 += p.v; f0 += p.f;
+    return { ...p, pos, idx };
+  });
+  return { entete, pieces };
+}
+/** Télécharge le modèle une fois (≈ 1 Mo). */
+function charger(url) {
+  return chargement ||= fetch(url).then((r) => { if (!r.ok) throw new Error("ares-corps.bin : " + r.status); return r.arrayBuffer(); })
+    .then((b) => { modele = lire(b); return modele; }, (e) => { chargement = null; throw e; });
+}
+/* ---------- Scène ---------- */
 function creer() {
   const T = window.TroisD, canvas = document.createElement("canvas");
   canvas.className = "ax-3d-canvas"; canvas.tabIndex = 0;
-  canvas.setAttribute("aria-label", "Modèle musculaire 3D : glisser pour tourner, molette ou pincement pour zoomer, clic pour choisir un muscle");
+  canvas.setAttribute("aria-label", "Modèle anatomique 3D : glisser pour tourner, molette ou pincement pour zoomer, clic pour choisir un muscle");
   const rendu = new T.WebGLRenderer({ canvas, antialias: true, alpha: true, preserveDrawingBuffer: true });
   rendu.setPixelRatio(Math.min(2, window.devicePixelRatio || 1)); rendu.outputColorSpace = T.SRGBColorSpace;
-  const scene = new T.Scene(), camera = new T.PerspectiveCamera(30, 1, 0.05, 20), corps = new T.Group();
-  scene.add(corps, new T.HemisphereLight(0xe8eef6, 0x16181c, 0.9));
-  const cle = new T.DirectionalLight(0xffffff, 2.1); cle.position.set(1.6, 2.6, 2.4); scene.add(cle);
-  const contre = new T.DirectionalLight(0x8fb2ff, 1.1); contre.position.set(-2.2, 1.4, -2.2); scene.add(contre);
-  const bas = new T.DirectionalLight(0xffd9c2, 0.35); bas.position.set(0, -2, 1.5); scene.add(bas);
+  const scene = new T.Scene(), camera = new T.PerspectiveCamera(28, 1, 0.05, 20), corps = new T.Group();
+  const ciel = new T.HemisphereLight(0xe8eef6, 0x16181c, 0.85);
+  const cle = new T.DirectionalLight(0xffffff, 2.2), contre = new T.DirectionalLight(0x9fbfff, 1.4), bas = new T.DirectionalLight(0xffe2cc, 0.35);
+  // Les lumières suivent la caméra : le modèle reste lisible sous tous les angles.
+  camera.add(cle, contre, bas); cle.position.set(1.4, 1.8, 1); contre.position.set(-2, 0.6, -1.6); bas.position.set(0, -2, 0.6);
+  scene.add(corps, ciel, camera);
   const controles = new T.OrbitControls(camera, canvas);
-  controles.enablePan = false; controles.minDistance = 0.9; controles.maxDistance = 5.5; controles.rotateSpeed = 0.8;
-  const initial = () => { camera.position.set(0, 1.0, 3.3); controles.target.set(0, 0.93, 0); controles.update(); };
+  controles.enablePan = false; controles.minDistance = 0.6; controles.maxDistance = 5.5; controles.rotateSpeed = 0.8;
+  const initial = () => { camera.position.set(0, 0.9, 3.4); controles.target.set(0, 0.83, 0); controles.update(); };
   initial();
-  vue = { T, canvas, rendu, scene, camera, corps, controles, initial, style: null, meshes: [], etat: {} };
+  vue = { T, canvas, rendu, scene, camera, corps, controles, initial, style: null, meshes: [], fonds: [], etat: {} };
   controles.addEventListener("change", dessiner);
   let depart = null;
   canvas.addEventListener("pointerdown", (e) => { depart = [e.clientX, e.clientY]; });
   canvas.addEventListener("pointerup", (e) => {
     if (!depart || Math.hypot(e.clientX - depart[0], e.clientY - depart[1]) > 5) return;
-    const m = viser(e.clientX, e.clientY); if (m && vue.etat.choisir) vue.etat.choisir(m);
+    const h = viser(e.clientX, e.clientY); if (h && vue.etat.choisir) vue.etat.choisir(h.userData.muscle);
   });
-  canvas.addEventListener("pointermove", (e) => { if (e.buttons) return; const m = viser(e.clientX, e.clientY); canvas.style.cursor = m ? "pointer" : "grab"; canvas.title = m ? (vue.etat.titres[m] || m) : ""; });
+  canvas.addEventListener("pointermove", (e) => {
+    if (e.buttons) return; const h = viser(e.clientX, e.clientY);
+    canvas.style.cursor = h ? "pointer" : "grab"; canvas.title = h ? (vue.etat.titres[h.userData.muscle] || h.userData.muscle) + " · " + h.userData.piece : "";
+  });
   new ResizeObserver(() => taille()).observe(canvas);
   return vue;
 }
+// Premier objet touché : les os et muscles neutres masquent ce qui est derrière eux.
 function viser(x, y) {
   const r = vue.canvas.getBoundingClientRect(), p = new vue.T.Vector2((x - r.left) / r.width * 2 - 1, -(y - r.top) / r.height * 2 + 1);
   const ray = new vue.T.Raycaster(); ray.setFromCamera(p, vue.camera);
-  const h = ray.intersectObjects(vue.corps.children.filter((m) => m.isMesh && m.material.opacity > 0.3), false)[0];
-  return h && h.object.userData.muscle || null;
+  const h = ray.intersectObjects(vue.corps.children.filter((m) => m.visible && m.material.opacity > 0.3), false)[0];
+  return h && h.object.userData.muscle ? h.object : null;
 }
-/* ---------- Géométrie ---------- */
-// Corps lisse : anneaux elliptiques le long de chaque région.
-function regionGeo(nom, gauche) {
-  const T = vue.T, A = window.AresAnatomie, r = A.REGIONS[nom], N = 40, E = A.ECHELLE, pos = [], idx = [];
-  const ys = []; for (let y = r.y0; y <= r.y1; y += 2) ys.push(y);
-  for (const y of ys) { const [cx, w] = r.f(y); for (let j = 0; j < N; j++) { const t = j / N * Math.PI * 2; let X = cx - 100 + w * Math.sin(t); if (gauche) X = -X; pos.push(X * E, (440 - y) * E, r.k * w * Math.cos(t) * E); } }
-  for (let i = 0; i < ys.length - 1; i++) for (let j = 0; j < N; j++) {
-    const a = i * N + j, b = i * N + (j + 1) % N, c = a + N, d = b + N;
-    idx.push(a, b, c, b, d, c);
+function geometrie(listes) {
+  const T = vue.T; let nv = 0, nf = 0;
+  for (const [p] of listes) { nv += p.v; nf += p.f; }
+  const pos = new Float32Array(nv * 3), idx = nv > 65535 ? new Uint32Array(nf * 3) : new Uint16Array(nf * 3);
+  let v = 0, f = 0;
+  for (const [p, gauche] of listes) {
+    for (let i = 0; i < p.v * 3; i += 3) { pos[v * 3 + i] = gauche ? -p.pos[i] : p.pos[i]; pos[v * 3 + i + 1] = p.pos[i + 1]; pos[v * 3 + i + 2] = p.pos[i + 2]; }
+    // Symétrie : on inverse l'ordre des sommets pour garder les faces tournées vers l'extérieur.
+    for (let i = 0; i < p.f * 3; i += 3) { idx[f * 3 + i] = v + p.idx[i]; idx[f * 3 + i + 1] = v + p.idx[gauche ? i + 2 : i + 1]; idx[f * 3 + i + 2] = v + p.idx[gauche ? i + 1 : i + 2]; }
+    v += p.v; f += p.f;
   }
-  for (const k of [0, ys.length - 1]) {
-    const [cx] = r.f(ys[k]), centre = pos.length / 3; pos.push(((gauche ? -1 : 1) * (cx - 100)) * E, (440 - ys[k]) * E, 0);
-    for (let j = 0; j < N; j++) { const a = k * N + j, b = k * N + (j + 1) % N; k === 0 ? idx.push(centre, b, a) : idx.push(centre, a, b); }
-  }
-  const g = new T.BufferGeometry(); g.setAttribute("position", new T.Float32BufferAttribute(pos, 3)); g.setIndex(idx);
-  return orienterVersExterieur(g, idx);
+  const g = new T.BufferGeometry(); g.setAttribute("position", new T.BufferAttribute(pos, 3)); g.setIndex(new T.BufferAttribute(idx, 1));
+  g.computeVertexNormals(); return g;
 }
-// Les normales doivent sortir du corps ; sinon on inverse les triangles.
-function orienterVersExterieur(g, idx, axeX = 0) {
-  g.computeVertexNormals();
-  const n = g.attributes.normal, p = g.attributes.position; let s = 0;
-  for (let i = 0; i < n.count; i += 5) s += n.getX(i) * (p.getX(i) - axeX) * 0.3 + n.getZ(i) * p.getZ(i);
-  if (s < 0) { for (let i = 0; i < idx.length; i += 3) [idx[i + 1], idx[i + 2]] = [idx[i + 2], idx[i + 1]]; g.setIndex(idx); g.computeVertexNormals(); }
-  return g;
-}
-// Muscle : contour lissé → triangulation → subdivision → bombé → enroulé sur la région.
-function muscleGeo(m, gauche, finesse) {
-  const T = vue.T, A = window.AresAnatomie, bord = A.lisser(m.pts, 8);
-  const forme = new T.Shape(bord.map(([x, y]) => new T.Vector2(x, y)));
-  let tri = Array.from(new T.ShapeGeometry(forme).toNonIndexed().attributes.position.array);
-  for (let tour = 0; tour < 10; tour++) {
-    const out = []; let coupe = false;
-    for (let i = 0; i < tri.length; i += 9) {
-      const p = [[tri[i], tri[i + 1]], [tri[i + 3], tri[i + 4]], [tri[i + 6], tri[i + 7]]];
-      const l = [0, 1, 2].map((k) => Math.hypot(p[k][0] - p[(k + 1) % 3][0], p[k][1] - p[(k + 1) % 3][1])), k = l.indexOf(Math.max(...l));
-      if (l[k] > finesse) { coupe = true; const a = p[k], b = p[(k + 1) % 3], c = p[(k + 2) % 3], mi = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
-        out.push(a[0], a[1], 0, mi[0], mi[1], 0, c[0], c[1], 0, mi[0], mi[1], 0, b[0], b[1], 0, c[0], c[1], 0); }
-      else for (let j = 0; j < 9; j++) out.push(tri[i + j]);
-    }
-    tri = out; if (!coupe) break;
-  }
-  const cles = new Map(), pts2 = [], idx = [];
-  for (let i = 0; i < tri.length; i += 3) { const k = Math.round(tri[i] * 50) + "," + Math.round(tri[i + 1] * 50);
-    if (!cles.has(k)) { cles.set(k, pts2.length); pts2.push([tri[i], tri[i + 1]]); } idx.push(cles.get(k)); }
-  const d = pts2.map((p) => A.distanceBord(p, bord)), dmax = Math.max(...d), D = Math.min(9, dmax * 0.95) || 1;
-  const dos = m.vue === "dos", pos = [], uv = [], a = m.fibre * Math.PI / 180;
-  pts2.forEach(([x, y], i) => {
-    const t = Math.min(1, d[i] / D), h = 0.35 + m.H * Math.sqrt(t) * (1 - 0.15 * t);
-    pos.push(...A.enrouler(m.region, x, y, h, dos, gauche));
-    uv.push((x * Math.cos(a) + y * Math.sin(a)) / 10, (-x * Math.sin(a) + y * Math.cos(a)) / 60);
-  });
-  const g = new T.BufferGeometry(); g.setAttribute("position", new T.Float32BufferAttribute(pos, 3)); g.setAttribute("uv", new T.Float32BufferAttribute(uv, 2)); g.setIndex(idx);
-  const r = A.REGIONS[m.region], axe = (r.f(m.pts[0][1])[0] - 100) * A.ECHELLE * (dos !== gauche ? -1 : 1);
-  orienterVersExterieur(g, idx, axe);
-  const liseré = bord.map(([x, y]) => new T.Vector3(...A.enrouler(m.region, x, y, 0.45, dos, gauche)));
-  return { g, liseré };
-}
-let texFibres = null;
-function fibres() {
-  if (texFibres) return texFibres;
-  const c = document.createElement("canvas"); c.width = 128; c.height = 128; const x = c.getContext("2d");
-  x.fillStyle = "#fff"; x.fillRect(0, 0, 128, 128);
-  for (let i = 0; i < 128; i += 2) { const v = 200 + ((i * 37) % 50); x.fillStyle = `rgb(${v},${v},${v})`; x.fillRect(i, 0, 1 + (i % 3 === 0), 128); }
-  texFibres = new vue.T.CanvasTexture(c); texFibres.wrapS = texFibres.wrapT = vue.T.RepeatWrapping; texFibres.colorSpace = vue.T.SRGBColorSpace;
-  return texFibres;
-}
+const cotes = (p) => p.milieu ? [false] : [false, true];
 function construire(style) {
-  const T = vue.T, A = window.AresAnatomie, c = vue.corps, tech = style !== "realiste";
-  for (const o of c.children) o.geometry && o.geometry.dispose();
-  c.clear(); vue.meshes = [];
-  const peau = new T.MeshStandardMaterial({ color: tech ? 0x15181d : 0x3a2624, roughness: tech ? 0.7 : 0.75, metalness: tech ? 0.35 : 0, transparent: true });
-  for (const [nom, deux] of [["tronc", false], ["tete", false], ["bras", true], ["jambe", true], ["pied", true]])
-    for (const g of deux ? [false, true] : [false]) { const m = new T.Mesh(regionGeo(nom, g), peau); m.userData.base = true; c.add(m); }
-  const finesse = 2.4;
-  const neutre = new T.MeshStandardMaterial({ color: tech ? 0x23272e : 0x4a302d, roughness: 0.6, metalness: tech ? 0.3 : 0, flatShading: tech, transparent: true });
-  for (const n of A.NEUTRES) for (const g of [false, true]) { const m = new T.Mesh(muscleGeo({ ...n, fibre: 90 }, g, finesse).g, neutre); m.userData.base = true; c.add(m); }
-  for (const mu of A.MUSCLES) for (const g of [false, true]) {
-    const { g: geo, liseré } = muscleGeo(mu, g, finesse);
-    const mat = new T.MeshStandardMaterial({ color: 0x3a3f48, roughness: tech ? 0.42 : 0.55, metalness: tech ? 0.35 : 0.02, flatShading: false, transparent: true, map: tech ? null : fibres() });
-    const m = new T.Mesh(geo, mat); m.userData.muscle = mu.g; m.userData.piece = mu.nom; m.userData.droite = !g;
-    if (tech) m.add(new T.LineLoop(new T.BufferGeometry().setFromPoints(liseré), new T.LineBasicMaterial({ color: 0x07080a, transparent: true, opacity: 0.9 })));
+  const T = vue.T, c = vue.corps, tech = style !== "realiste";
+  for (const o of c.children) { o.geometry.dispose(); o.material.dispose(); }
+  c.clear(); vue.meshes = []; vue.fonds = [];
+  const os = new T.MeshStandardMaterial({ color: tech ? 0x1d2026 : 0xd8cbb4, roughness: tech ? 0.38 : 0.62, metalness: tech ? 0.6 : 0, transparent: true });
+  const neutre = new T.MeshStandardMaterial({ color: tech ? 0x2b3038 : 0x7d3a32, roughness: tech ? 0.45 : 0.58, metalness: tech ? 0.45 : 0.02, transparent: true });
+  for (const [type, mat] of [["o", os], ["n", neutre]]) {
+    const m = new T.Mesh(geometrie(modele.pieces.filter((p) => p.type === type).flatMap((p) => cotes(p).map((g) => [p, g]))), mat);
+    c.add(m); vue.fonds.push(m);
+  }
+  for (const p of modele.pieces.filter((x) => x.type === "m")) for (const g of cotes(p)) {
+    const mat = new T.MeshStandardMaterial({ color: 0x3a3f48, roughness: tech ? 0.34 : 0.5, metalness: tech ? 0.42 : 0.03, transparent: true });
+    const m = new T.Mesh(geometrie([[p, g]]), mat);
+    m.userData = { muscle: p.g, piece: p.nom, droite: !g };
     c.add(m); vue.meshes.push(m);
   }
   vue.style = style;
@@ -133,12 +118,11 @@ function colorer() {
   const T = vue.T, e = vue.etat, tech = vue.style !== "realiste", iso = e.isole && e.choisi;
   for (const m of vue.meshes) {
     const g = m.userData.muscle, c = e.couleurs[g], cache = iso && g !== e.choisi;
-    m.material.color = new T.Color(c ? colorCss(c) : tech ? "#353a43" : "#7c3a33");
-    m.material.emissive = new T.Color(e.choisi === g ? (tech ? 0x2a2f38 : 0x2a1512) : 0x000000);
-    m.material.opacity = cache ? 0.06 : 1; m.material.depthWrite = !cache;
-    for (const l of m.children) l.material.opacity = cache ? 0.04 : 0.9;
+    m.material.color = new T.Color(c ? colorCss(c) : tech ? "#3b414b" : "#9a4237");
+    m.material.emissive = new T.Color(e.choisi === g ? (tech ? 0x30363f : 0x3a1a15) : 0x000000);
+    m.material.opacity = cache ? 0.05 : 1; m.material.depthWrite = !cache;
   }
-  for (const m of vue.corps.children) if (m.userData.base) m.material.opacity = iso ? 0.12 : 1;
+  for (const m of vue.fonds) { m.material.opacity = iso ? 0.1 : 1; m.material.depthWrite = !iso; }
 }
 // color-mix() (échelle neutre) n'est pas compris par THREE.Color : le navigateur calcule la couleur.
 function colorCss(c) {
@@ -154,8 +138,10 @@ function taille() {
   vue.rendu.setSize(r.width, r.height, false); vue.camera.aspect = r.width / r.height; vue.camera.updateProjectionMatrix(); dessiner();
 }
 function dessiner() { if (vue) vue.rendu.render(vue.scene, vue.camera); }
-/** Monte (ou réutilise) la vue 3D dans un conteneur. o : { couleurs, titres, choisi, choisir, style, isole }. */
+/** Monte (ou réutilise) la vue 3D dans un conteneur, une fois le modèle chargé (charger()).
+    o : { couleurs, titres, choisi, choisir, style, isole }. */
 function monter(conteneur, o) {
+  if (!modele) throw new Error("modèle non chargé");
   if (!vue) creer();
   if (vue.style !== o.style) construire(o.style);
   vue.etat = o; colorer();
@@ -166,15 +152,23 @@ function monter(conteneur, o) {
 function reinitialiser() { if (vue) { vue.initial(); dessiner(); } }
 /** Vue de face, de dos ou de profil. */
 function orienter(cote) {
-  if (!vue) return; const d = 3.3, a = { face: 0, dos: Math.PI, profil: Math.PI / 2 }[cote] ?? 0;
-  vue.camera.position.set(Math.sin(a) * d, 1.0, Math.cos(a) * d); vue.controles.target.set(0, 0.92, 0); vue.controles.update(); dessiner();
+  if (!vue) return; const d = 3.4, a = { face: 0, dos: Math.PI, profil: Math.PI / 2 }[cote] ?? 0;
+  vue.camera.position.set(Math.sin(a) * d, 0.9, Math.cos(a) * d); vue.controles.target.set(0, 0.83, 0); vue.controles.update(); dessiner();
 }
-/** Position à l'écran du centre d'un muscle (côté droit), pour l'accessibilité et les tests. */
+/** Position à l'écran d'un point visible d'un muscle (côté droit), pour l'accessibilité et les tests. */
 function position(muscle) {
-  if (!vue) return null; const m = vue.meshes.find((x) => x.userData.muscle === muscle && x.userData.droite); if (!m) return null;
-  m.geometry.computeBoundingBox(); const c = new vue.T.Vector3(); m.geometry.boundingBox.getCenter(c);
-  const v = c.project(vue.camera), r = vue.canvas.getBoundingClientRect();
-  return { x: r.left + (v.x + 1) / 2 * r.width, y: r.top + (1 - v.y) / 2 * r.height };
+  if (!vue) return null;
+  const r = vue.canvas.getBoundingClientRect(), v = new vue.T.Vector3();
+  for (const m of vue.meshes.filter((x) => x.userData.muscle === muscle && x.userData.droite)) {
+    const p = m.geometry.attributes.position, pas = Math.max(1, Math.floor(p.count / 60));
+    for (let i = 0; i < p.count; i += pas) {
+      v.fromBufferAttribute(p, i).project(vue.camera);
+      const x = r.left + (v.x + 1) / 2 * r.width, y = r.top + (1 - v.y) / 2 * r.height, h = viser(x, y);
+      if (h && h.userData.muscle === muscle) return { x, y };
+    }
+  }
+  return null;
 }
-window.AresTroisD = { disponible, monter, reinitialiser, orienter, position };
+const source = () => modele && modele.entete.source;
+window.AresTroisD = { disponible, charger, monter, reinitialiser, orienter, position, source, modele: () => modele };
 })();

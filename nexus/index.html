@@ -649,7 +649,7 @@ kbd {
 }
 </style>
 <link rel="stylesheet" href="noir-tech.css?v=3">
-<link rel="stylesheet" href="console-noir.css?v=35">
+<link rel="stylesheet" href="console-noir.css?v=36">
 </head>
 <body>
 <div class="ambiance" aria-hidden="true"><div class="balayage"></div>
@@ -820,7 +820,7 @@ kbd {
   </div>
 </aside>
 
-<script src="ares-anatomie.js?v=1"></script>
+<script src="ares-carte.js?v=1"></script>
 <script src="ares-moteur.js?v=3"></script>
 <script>
 "use strict";
@@ -3598,47 +3598,39 @@ function couleursCarte(j, attr, cfg, auj) {
   }
   return { out, titres, cl, parM, b, st };
 }
-/* Carte musculaire 2D : anatomie dessinée (ares-anatomie.js), la même que le modèle 3D.
-   Chaque muscle est un groupe cliquable ; un seul arrêt clavier par groupe et par vue. */
+/* Carte musculaire 2D : contours réels tirés du modèle anatomique 3D (ares-carte.js, BodyParts3D, CC BY-SA),
+   ombrage précalculé (ares-ombre-*.webp). Chaque partie visible de muscle est cliquable ; un seul arrêt clavier par groupe et par vue. */
 let idCarte = 0;
 function carteMusculaire(couleurs, titres, choisi, choisir) {
-  const A = window.AresAnatomie, realiste = lirePref("nexus-ares-style", "tech") === "realiste", n = ++idCarte;
-  const fond = realiste ? "#7c3a33" : "#353a43", contour = realiste ? "#160d0c" : "#090b0e";
+  const C = window.AresCarte, realiste = lirePref("nexus-ares-style", "tech") === "realiste", n = ++idCarte;
+  const teinte = realiste ? { corps: "#2c1a18", neutres: "#7a3a31", os: "#d6c9b2", muscle: "#9a4237", trait: "#2a110e" } : { corps: "#101317", neutres: "#424852", os: "#2a2e35", muscle: "#68717e", trait: "#07080a" };
   const vue = (cote, titre) => {
-    const id = (x) => "ax" + n + cote + "-" + x, angles = [...new Set(A.MUSCLES.filter((m) => m.vue === cote).map((m) => m.fibre))];
-    const defs = s("defs", null,
-      s("linearGradient", { id: id("lum"), x1: 0, y1: 0, x2: 0.4, y2: 1 }, s("stop", { offset: 0, "stop-color": "#fff", "stop-opacity": realiste ? 0.2 : 0.16 }), s("stop", { offset: 0.55, "stop-color": "#fff", "stop-opacity": 0 }), s("stop", { offset: 1, "stop-color": "#000", "stop-opacity": realiste ? 0.35 : 0.28 })),
-      s("radialGradient", { id: id("corps"), cx: 0.5, cy: 0.35, r: 0.75 }, s("stop", { offset: 0, "stop-color": realiste ? "#4a3532" : "#262b33" }), s("stop", { offset: 1, "stop-color": realiste ? "#2a1d1b" : "#14171c" })),
-      ...angles.map((a) => s("pattern", { id: id("f" + a), width: 3, height: 3, patternUnits: "userSpaceOnUse", patternTransform: "rotate(" + a + ")" }, s("rect", { width: 3, height: 1.1, fill: "#000", "fill-opacity": realiste ? 0.32 : 0.1 }))),
-      s("filter", { id: id("ombre"), x: "-10%", y: "-10%", width: "120%", height: "120%" },
-        s("feGaussianBlur", { in: "SourceAlpha", stdDeviation: 1.6, result: "f" }), s("feComposite", { in: "SourceAlpha", in2: "f", operator: "out", result: "b" }),
-        s("feFlood", { "flood-color": "#000", "flood-opacity": 0.55 }), s("feComposite", { in2: "b", operator: "in", result: "o" }),
-        s("feMerge", null, s("feMergeNode", { in: "SourceGraphic" }), s("feMergeNode", { in: "o" }))));
-    const remp = "url(#" + id("corps") + ")";
-    const corps = s("g", { "aria-hidden": "true" }, ["jambe", "bras", "pied"].flatMap((r) => [false, true].map((m) => s("path", { d: A.silhouetteRegion(r, m), fill: remp }))),
-      s("path", { d: A.silhouetteRegion("tronc", false), fill: remp }), s("path", { d: A.silhouetteRegion("tete", false), fill: remp }),
-      A.NEUTRES.filter((x) => x.vue === cote).flatMap((x) => [false, true].map((m) => s("path", { d: A.cheminSvg(x.pts, m), fill: realiste ? "#4d3431" : "#262a31", stroke: contour, "stroke-width": 0.8 }))));
-    const vus = new Set();
-    const muscles = A.MUSCLES.filter((m) => m.vue === cote).flatMap((m) => [false, true].map((mi) => {
-      const d = A.cheminSvg(m.pts, mi), c = couleurs[m.g], premier = !vus.has(m.g); vus.add(m.g);
-      return s("g", { class: "ax-zone mi" + (c ? " colore" : "") + (choisi === m.g ? " choisi" : ""), "data-muscle": m.g, role: premier ? "button" : null, tabindex: premier ? "0" : null,
-        "aria-label": premier ? (titres[m.g] || m.g) : null, onclick: () => choisir(m.g), onkeydown: (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); choisir(m.g); } } },
-        s("title", null, (titres[m.g] || m.g) + " · " + m.nom),
-        s("path", { d, class: "ax-m-fond", fill: c || fond, stroke: contour, "stroke-width": 1.1, filter: "url(#" + id("ombre") + ")" }),
-        s("path", { d, fill: "url(#" + id("f" + m.fibre) + ")", "pointer-events": "none" }),
-        s("path", { d, fill: "url(#" + id("lum") + ")", "pointer-events": "none" }),
+    const V = C.vues[cote], id = "ax" + n + cote + "-corps", vus = new Set();
+    const fond = s("g", { "aria-hidden": "true" },
+      s("path", { d: V.silhouette, fill: teinte.corps }),
+      s("path", { d: V.neutres, fill: teinte.neutres, stroke: teinte.trait, "stroke-width": 0.35 }),
+      s("path", { d: V.os, fill: teinte.os, stroke: teinte.trait, "stroke-width": 0.35 }));
+    const muscles = V.muscles.map(([g, k, gauche, d]) => {
+      const c = couleurs[g], premier = !vus.has(g); vus.add(g);
+      return s("g", { class: "ax-zone mi" + (c ? " colore" : "") + (choisi === g ? " choisi" : ""), "data-muscle": g, "data-cote": gauche ? "gauche" : "droit", role: premier ? "button" : null, tabindex: premier ? "0" : null,
+        "aria-label": premier ? (titres[g] || g) : null, onclick: () => choisir(g), onkeydown: (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); choisir(g); } } },
+        s("title", null, (titres[g] || g) + " · " + C.noms[k]),
+        s("path", { d, class: "ax-m-fond", fill: c || teinte.muscle, stroke: teinte.trait, "stroke-width": 0.45 }),
         s("path", { d, class: "ax-m-trait", fill: "none", "pointer-events": "none" }));
-    }));
-    return el("figure", { class: "ax-vue" }, s("svg", { viewBox: "8 0 184 440", role: "group", "aria-label": "Carte musculaire, vue de " + titre }, defs, corps, muscles), el("figcaption", null, titre));
+    });
+    // Ombrage du modèle 3D (gris neutre) posé sur les couleurs : relief réel des muscles et des os.
+    const ombre = s("image", { href: "ares-ombre-" + cote + ".webp?v=1", x: 0, y: 0, width: C.largeur, height: C.hauteur, class: "ax-ombre", preserveAspectRatio: "none", "pointer-events": "none", "aria-hidden": "true" });
+    const traits = s("g", { "aria-hidden": "true", "pointer-events": "none" }, V.muscles.filter(([g]) => g === choisi).map(([, , , d]) => s("path", { d, class: "ax-choix" })));
+    return el("figure", { class: "ax-vue" }, s("svg", { viewBox: "0 0 " + C.largeur + " " + C.hauteur, role: "group", "aria-label": "Carte musculaire, vue de " + titre }, fond, muscles, ombre, traits), el("figcaption", null, titre));
   };
   return el("div", { class: "ax-silhouette ax-anat" + (realiste ? " realiste" : "") }, vue("face", "face"), vue("dos", "dos"));
 }
-/* Mode 3D chargé à la demande (three.js ~140 ko compressé), seulement si on le choisit. */
+/* Mode 3D chargé à la demande (three.js ~140 ko compressé + modèle anatomique ~1 Mo), seulement si on le choisit. */
 let troisDPromesse = null;
 function chargerTroisD() {
   return troisDPromesse ||= new Promise((ok, ko) => {
     const charger = (src) => new Promise((o, k) => { const e = el("script", { src }); e.onload = o; e.onerror = () => k(new Error(src)); document.head.append(e); });
-    charger("vendor/three-ares.min.js?v=2").then(() => charger("ares-3d.js?v=2")).then(ok, (e) => { troisDPromesse = null; ko(e); });
+    charger("vendor/three-ares.min.js?v=3").then(() => charger("ares-3d.js?v=3")).then(() => AresTroisD.disponible() ? AresTroisD.charger("ares-corps.bin?v=1") : null).then(ok, (e) => { troisDPromesse = null; ko(e); });
   });
 }
 function zoneCarteMuscles(out, titres, ch, choisir, redessiner) {
@@ -3660,7 +3652,7 @@ function zoneCarteMuscles(out, titres, ch, choisir, redessiner) {
       el("button", { type: "button", class: "nt-lien", onclick: () => AresTroisD.reinitialiser() }, "Revenir à la vue de face"),
       el("button", { type: "button", class: "nt-lien", "aria-pressed": String(!!ch.isole), disabled: !ch.choisi, onclick: () => { ch.isole = !ch.isole; redessiner(); } }, ch.isole ? "Afficher tous les muscles" : "Isoler le muscle choisi"),
       el("span", { class: "ax-src" }, ch.choisi ? "Choisi : " + AX().NOMS[ch.choisi] : "Glisser pour tourner, molette ou pincement pour zoomer, clic sur un muscle pour le choisir.")),
-    el("p", { class: "ax-src" }, "Anatomie dessinée pour ARÈS, la même en 2D et en 3D (pas un atlas médical). Les chefs d'un muscle (deltoïdes, quadriceps, ischio-jambiers, triceps, mollets) et les obliques sont dessinés à part mais comptés dans leur groupe Hevy."));
+    el("p", { class: "ax-src" }, "Anatomie réelle : modèle BodyParts3D (© The Database Center for Life Science, licence CC BY-SA 2.1 Japon), simplifié pour ARÈS. Les chefs d'un muscle (deltoïdes, quadriceps, ischio-jambiers, triceps, mollets) sont des pièces séparées mais comptées dans leur groupe Hevy. Ce n'est pas un outil médical."));
 }
 function vueMuscles(a, d) {
   const j = a.journal;

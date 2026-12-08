@@ -1365,8 +1365,9 @@ test("ARÈS : onglets, classement par muscle, fiche, historique des objectifs, c
     assert.match(cl, /Triceps\s*sans objectif\s*2/, "secondaire pondéré 4 × 0,5, mais pas de classement sans objectif");
     assert.match(await page.innerText("#ax-muscles"), /1 série\(s\) d'exercices non classifiés, non évaluées/);
     // Silhouette colorée selon le niveau ; clic = fiche du muscle.
-    assert.equal(await page.locator('.ax-zone.mi.colore[data-muscle="chest"]').count(), 2);
-    await page.locator('.ax-zone.mi[data-muscle="lats"]').first().click();
+    const pecs = await page.locator('.ax-zone.mi[data-muscle="chest"]').count();
+    assert.ok(pecs >= 2); assert.equal(await page.locator('.ax-zone.mi.colore[data-muscle="chest"]').count(), pecs);
+    await page.locator('.ax-zone.mi[data-muscle="lats"]').last().click();
     const fiche = await page.innerText("#ax-detail");
     assert.match(fiche, /Dorsaux[\s\S]*Gold[\s\S]*Tractions/);
     // Semaine d'avant (objectif 8) : 1 série = 12,5 % = Bronze dans l'historique, sans réécrire le passé.
@@ -1585,11 +1586,12 @@ test("ARÈS : carte 3D interactive (choix au clic, isolation, retour), styles r�
     // Style réaliste en 2D : filtre de fibres.
     await page.click('[aria-label="Style anatomique"] [role="tab"]:has-text("Réaliste")');
     assert.equal(await page.locator(".ax-anat.realiste").count(), 1);
-    assert.ok(await page.locator(".ax-anat pattern").count() > 3, "fibres orientées par muscle");
-    // Anatomie dessinée : chefs séparés mais même groupe (quadriceps = 3 chefs × 2 côtés), un seul arrêt clavier par groupe et par vue.
-    assert.equal(await page.locator('.ax-anat .ax-zone[data-muscle="quadriceps"]').count(), 6);
-    assert.equal(await page.locator('.ax-anat .ax-zone[data-muscle="quadriceps"][tabindex="0"]').count(), 1);
-    await page.locator('.ax-anat .ax-zone[data-muscle="glutes"]').first().click();
+    assert.equal(await page.locator(".ax-anat image.ax-ombre").count(), 2, "relief du modèle 3D posé sur la carte");
+    // Anatomie réelle : chefs séparés mais même groupe (quadriceps : droit fémoral, vastes, des deux côtés), un seul arrêt clavier par groupe et par vue.
+    assert.ok(await page.locator('.ax-anat .ax-zone[data-muscle="quadriceps"]').count() >= 6);
+    assert.ok(await page.locator('.ax-anat .ax-zone[data-muscle="quadriceps"][data-cote="gauche"]').count() >= 3, "côté gauche obtenu par symétrie");
+    assert.deepEqual(await page.$$eval(".ax-anat .ax-vue", (vs) => vs.map((v) => v.querySelectorAll('.ax-zone[data-muscle="quadriceps"][tabindex="0"]').length)), [1, 1]);
+    await page.locator('.ax-anat .ax-zone[data-muscle="glutes"]').last().click();
     await page.waitForSelector("#ax-detail");
     assert.match(await page.innerText("#ax-detail"), /Fessiers/);
     assert.equal(await page.evaluate(() => localStorage.getItem("nexus-ares-style")), "realiste");
@@ -1598,7 +1600,9 @@ test("ARÈS : carte 3D interactive (choix au clic, isolation, retour), styles r�
     if (!(await page.evaluate(() => window.AresTroisD.disponible()))) return;  // pas de WebGL : la 2D de secours est couverte ailleurs
     await page.click('[aria-label="Style anatomique"] [role="tab"]:has-text("Technologique")');
     await page.waitForSelector(".ax-3d canvas.ax-3d-canvas");
+    assert.match(await page.evaluate(() => window.AresTroisD.source()), /BodyParts3D/);
     const p = await page.evaluate(() => window.AresTroisD.position("quadriceps"));
+    assert.ok(p, "un point visible du quadriceps");
     await page.mouse.click(p.x, p.y);
     await page.waitForSelector("#ax-detail");
     assert.match(await page.innerText("#ax-detail"), /Quadriceps/);
