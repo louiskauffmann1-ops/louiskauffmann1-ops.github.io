@@ -39,6 +39,7 @@ const I = {
   budgets: '<path d="M4 7h16v12H4z"/><path d="M4 7l3-4h10l3 4"/><path d="M9 12h6"/>',
   recurrents: '<path d="M17 2l4 4-4 4"/><path d="M3 11V9a3 3 0 0 1 3-3h15"/><path d="M7 22l-4-4 4-4"/><path d="M21 13v2a3 3 0 0 1-3 3H3"/>',
   simulations: '<path d="M4 20V4"/><path d="M4 20h16"/><path d="M7 15c3-1 4-6 7-7s4 1 6-2"/><path d="M7 17c3 0 5-3 8-3s3 1 5 0" stroke-dasharray="2 2.5"/>',
+  documents: '<path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4"/><rect x="9" y="12" width="6" height="5" rx="1"/><path d="M10.5 12v-1.5a1.5 1.5 0 0 1 3 0V12"/>',
   alerte: '<path d="M12 3 2 20h20z"/><path d="M12 10v4M12 17h.01"/>', fleche: '<path d="m9 6 6 6-6 6"/>',
 };
 /* Statuts en toutes lettres (contrat C17, C21) : jamais une coche seule. */
@@ -122,8 +123,8 @@ async function faire(action, { redessiner = true } = {}) {
 /* ---------------------------------------------------------------- Structure */
 // Fintech Premium : barre latérale sur ordinateur, pastilles en haut sur téléphone (la barre NEXUS occupe le bas).
 // Importer et Paramètres sont des boutons à part.
-const ONGLETS = [["apercu", "Vue globale", "apercu"], ["budgets", "Budgets", "budgets"], ["operations", "Opérations", "operations"], ["recurrents", "Récurrents", "recurrents"], ["prevision", "Prévision", "prevision"], ["revue", "Revue", "revue"], ["epargne", "Épargne", "epargne"], ["simulations", "Simulations", "simulations"], ["comptes", "Comptes", "comptes"]];
-const TITRES = { apercu: "Vue globale", budgets: "Budgets", operations: "Opérations", recurrents: "Récurrents et abonnements", prevision: "Prévision de trésorerie", revue: "Revue financière", epargne: "Épargne", simulations: "Simulations", comptes: "Comptes", importer: "Importer des relevés", reglages: "Paramètres" };
+const ONGLETS = [["apercu", "Vue globale", "apercu"], ["budgets", "Budgets", "budgets"], ["operations", "Opérations", "operations"], ["recurrents", "Récurrents", "recurrents"], ["prevision", "Prévision", "prevision"], ["revue", "Revue", "revue"], ["epargne", "Épargne", "epargne"], ["simulations", "Simulations", "simulations"], ["documents", "Documents", "documents"], ["comptes", "Comptes", "comptes"]];
+const TITRES = { apercu: "Vue globale", budgets: "Budgets", operations: "Opérations", recurrents: "Récurrents et abonnements", prevision: "Prévision de trésorerie", revue: "Revue financière", epargne: "Épargne", simulations: "Simulations", documents: "Documents", comptes: "Comptes", importer: "Importer des relevés", reglages: "Paramètres" };
 const MOIS_NOMS = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre"];
 function vue() {
   if (!P.racine) {
@@ -163,7 +164,7 @@ function dessiner() {
     case "cle": corps = vueCle(); break;
     case "ancienne-cle": corps = vueAncienneCle(); break;
     case "erreur": corps = carte("Coffre indisponible", null, el("p", null, P.erreur || "Erreur inconnue."), el("button", { class: "pl-btn", type: "button", onclick: () => location.reload() }, "Recharger")); break;
-    default: corps = ({ apercu: vueApercu, budgets: vueBudgets, operations: vueOperations, recurrents: vueRecurrents, prevision: vuePrevision, revue: vueRevue, epargne: vueEpargne, simulations: vueSimulations, comptes: vueComptes, importer: vueImporter, reglages: vueReglages }[P.onglet] || vueApercu)();
+    default: corps = ({ apercu: vueApercu, budgets: vueBudgets, operations: vueOperations, recurrents: vueRecurrents, prevision: vuePrevision, revue: vueRevue, epargne: vueEpargne, simulations: vueSimulations, documents: vueDocuments, comptes: vueComptes, importer: vueImporter, reglages: vueReglages }[P.onglet] || vueApercu)();
   }
   const recherche = pret ? el("label", { class: "pl-cherche-haut" }, ICONE(I.recherche),
     el("input", { type: "search", placeholder: "Rechercher une opération", "aria-label": "Rechercher une opération", value: P.onglet === "operations" ? P.filtres.q : "",
@@ -941,16 +942,19 @@ function formCredit(c) {
   const duree = el("input", { type: "text", inputmode: "numeric", value: c ? String(c.dureeMois) : "" });
   const debut = el("input", { type: "month", value: c ? c.debut : "" });
   const assurance = el("input", { type: "text", inputmode: "decimal", value: c ? v(c.assurance || 0) : "0" });
+  const jour = el("input", { type: "text", inputmode: "numeric", value: c && c.jour ? String(c.jour) : "", placeholder: "facultatif, ex. 5" });
   dialogue(c ? "Modifier le crédit" : "Ajouter un crédit", el("div", { class: "pl-form" },
     el("p", { class: "pl-doux" }, "Les informations de ton contrat de prêt. Le capital restant est ensuite calculé échéance par échéance : compare-le au tableau d'amortissement de ta banque."),
     el("label", null, "Nom", nom), el("label", null, "Capital emprunté (€)", capital), el("label", null, "Taux nominal annuel (%)", taux),
-    el("label", null, "Durée (mois)", duree), el("label", null, "Première échéance", debut), el("label", null, "Assurance par mois (€)", assurance)), [
+    el("label", null, "Durée (mois)", duree), el("label", null, "Première échéance", debut), el("label", null, "Assurance par mois (€)", assurance), el("label", null, "Jour du prélèvement (pour le calendrier)", jour)), [
     ["Annuler", (f) => f()],
     ["Enregistrer", async (f) => {
+      const j = jour.value.trim() ? Number(jour.value) : null;
+      if (j != null && !(Number.isInteger(j) && j >= 1 && j <= 31)) return avis("Jour du prélèvement : entre 1 et 31.", true);
       const cap = M.centimes(capital.value), ass = M.centimes(assurance.value || "0"), tx = Number(String(taux.value).replace(",", ".")), du = Number(duree.value);
       if (!nom.value.trim() || cap == null || cap <= 0 || !Number.isFinite(tx) || tx < 0 || !Number.isInteger(du) || du <= 0 || du > 600 || !/^\d{4}-\d{2}$/.test(debut.value) || ass == null || ass < 0)
         return avis("Vérifie le nom, le capital, le taux, la durée (en mois) et la première échéance.", true);
-      f(); await faire({ type: "credit", credit: { ...(c || {}), id: c ? c.id : "c" + uid(), nom: nom.value.trim(), capital: cap, taux: tx, dureeMois: du, debut: debut.value, assurance: ass, remboursements: c ? c.remboursements || [] : [] } });
+      f(); await faire({ type: "credit", credit: { ...(c || {}), id: c ? c.id : "c" + uid(), nom: nom.value.trim(), capital: cap, taux: tx, dureeMois: du, debut: debut.value, assurance: ass, jour: j, remboursements: c ? c.remboursements || [] : [] } });
       avis("Crédit enregistré.");
     }, true]]);
 }
@@ -1658,6 +1662,111 @@ function vueSimulations() {
   return view;
 }
 
+/* ---------------------------------------------------------------- Documents (spec 7.18) */
+// Chaque fichier est chiffré avec la clé du coffre avant d'être gardé (appareil, et dépôt privé s'il est relié).
+// Aucun calcul fiscal ici : les documents sont rangés, reliés et rappelés, pas interprétés.
+const CATEGORIES_DOC = [["releve", "Relevé"], ["justificatif", "Justificatif"], ["credit", "Contrat de crédit"], ["fiscal", "Document fiscal"], ["investissement", "Investissement"], ["facture", "Facture"], ["autre", "Autre"]];
+const TAILLE_MAX_DOC = 5 * 1024 * 1024;
+const tailleLisible = (o) => (o >= 1048576 ? (o / 1048576).toFixed(1).replace(".", ",") + " Mo" : Math.max(1, Math.round(o / 1024)) + " Ko");
+function libelleLien(etat, l) {
+  if (!l) return null;
+  if (l.type === "credit") { const c = (etat.config.credits || []).find((x) => x.id === l.id); return c ? "Crédit · " + c.nom : "Crédit retiré"; }
+  if (l.type === "actif") { const a = (etat.config.actifs || []).find((x) => x.id === l.id); return a ? "Actif · " + a.nom : "Actif retiré"; }
+  if (l.type === "operation") { const o = etat.operations[l.id]; return o ? "Opération · " + (o.commercant || o.libelle) + " " + euros(o.montant) + " du " + dateCourte(o.date) : "Opération introuvable"; }
+  if (l.type === "programme") { const p = (etat.config.programmes || []).find((x) => x.id === l.id); return p ? "Échéance · " + p.libelle + " le " + dateCourte(p.date) : "Échéance retirée"; }
+  return null;
+}
+async function ouvrirDocument(doc, telecharger) {
+  try {
+    const octets = await P.coffre.lireDocument(doc.id);
+    if (!octets) return avis("Fichier introuvable sur cet appareil et dans le dépôt.", true);
+    const url = URL.createObjectURL(new Blob([octets], { type: doc.mime || "application/octet-stream" }));
+    const a = el("a", { href: url, target: "_blank", rel: "noopener", download: telecharger ? doc.fichier || doc.nom : null });
+    document.body.append(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+  } catch (e) { avis("Impossible d'ouvrir le document : " + e.message, true); }
+}
+function formDocument(doc) {
+  const etat = E();
+  const fichier = doc ? null : el("input", { type: "file", "aria-label": "Fichier", accept: ".pdf,.png,.jpg,.jpeg,.webp,.csv,.txt,.xlsx,.xls,.doc,.docx" });
+  const nom = el("input", { type: "text", maxlength: 80, value: doc ? doc.nom : "", placeholder: "ex. Avis d'imposition 2026" });
+  const cat = el("select", null, CATEGORIES_DOC.map(([v, n]) => el("option", { value: v, selected: doc && doc.categorie === v }, n)));
+  const date = el("input", { type: "date", value: doc ? doc.date || "" : "" });
+  const options = [el("option", { value: "" }, "Aucun lien")];
+  for (const c of etat.config.credits || []) options.push(el("option", { value: "credit:" + c.id }, "Crédit · " + c.nom));
+  for (const a of etat.config.actifs || []) options.push(el("option", { value: "actif:" + a.id }, "Actif · " + a.nom));
+  for (const p of (etat.config.programmes || []).filter((x) => x.date >= aujourdhui())) options.push(el("option", { value: "programme:" + p.id }, "Échéance · " + p.libelle + " (" + dateCourte(p.date) + ")"));
+  const lien = el("select", null, options);
+  const opsListe = el("select", { "aria-label": "Opération liée" }, el("option", { value: "" }, "Choisis d'abord une date"));
+  const majOps = () => {
+    const d = date.value, ops = d ? Object.values(etat.operations).filter((o) => Math.abs((new Date(o.date) - new Date(d)) / 864e5) <= 15).sort((a, b) => a.date.localeCompare(b.date)).slice(0, 60) : [];
+    opsListe.replaceChildren(el("option", { value: "" }, d ? (ops.length ? "Aucune opération" : "Aucune opération à ± 15 jours") : "Choisis d'abord une date"),
+      ...ops.map((o) => el("option", { value: o.id, selected: doc && doc.liens && doc.liens.some((l) => l.type === "operation" && l.id === o.id) }, dateCourte(o.date) + " · " + (o.commercant || o.libelle).slice(0, 40) + " · " + euros(o.montant))));
+  };
+  date.onchange = majOps; majOps();
+  if (doc && doc.liens) { const l = doc.liens.find((x) => x.type !== "operation"); if (l) lien.value = l.type + ":" + l.id; }
+  const rappelDate = el("input", { type: "date", value: doc && doc.rappel ? doc.rappel.date : "" });
+  const rappelTexte = el("input", { type: "text", maxlength: 80, value: doc && doc.rappel ? doc.rappel.texte : "", placeholder: "ex. Déclarer les revenus" });
+  if (fichier) fichier.onchange = () => { const f = fichier.files[0]; if (f && !nom.value) nom.value = f.name.replace(/\.[^.]+$/, ""); };
+  dialogue(doc ? "Modifier le document" : "Ajouter un document", el("div", { class: "pl-form" },
+    doc ? null : el("p", { class: "pl-doux" }, "Le fichier est chiffré sur cet appareil avant d'être gardé. 5 Mo au plus."),
+    fichier ? el("label", null, "Fichier", fichier) : null,
+    el("label", null, "Nom", nom), el("label", null, "Catégorie", cat), el("label", null, "Date du document", date),
+    el("label", null, "Relié à", lien), el("label", null, "Opération liée (± 15 jours)", opsListe),
+    el("label", null, "Rappel le", rappelDate), el("label", null, "Texte du rappel", rappelTexte)), [
+    ["Annuler", (f) => f()],
+    ["Enregistrer", async (f) => {
+      const fi = fichier && fichier.files[0];
+      if (!doc && !fi) return avis("Choisis un fichier.", true);
+      if (fi && fi.size > TAILLE_MAX_DOC) return avis("Fichier trop lourd : 5 Mo au plus.", true);
+      if (!nom.value.trim()) return avis("Donne un nom au document.", true);
+      if (rappelDate.value && !rappelTexte.value.trim()) return avis("Écris le texte du rappel.", true);
+      const liens = [];
+      if (lien.value) { const [type, id] = lien.value.split(":"); liens.push({ type, id }); }
+      if (opsListe.value) liens.push({ type: "operation", id: opsListe.value });
+      const id = doc ? doc.id : "d" + uid().replace(/[^a-z0-9]/gi, "");
+      f();
+      try {
+        if (fi) await P.coffre.deposerDocument(id, new Uint8Array(await fi.arrayBuffer()));
+      } catch (e) { return avis("Document non enregistré : " + e.message, true); }
+      await faire({ type: "document", document: { ...(doc || {}), id, nom: nom.value.trim(), categorie: cat.value, date: date.value || null, liens,
+        rappel: rappelDate.value ? { date: rappelDate.value, texte: rappelTexte.value.trim() } : null,
+        ...(fi ? { fichier: fi.name, mime: fi.type || "application/octet-stream", taille: fi.size, ajoute: new Date().toISOString() } : {}) } });
+      avis(doc ? "Document modifié." : "Document chiffré et enregistré.");
+    }, true]]);
+}
+function vueDocuments() {
+  const etat = E(), auj = aujourdhui(), docs = (etat.config.documents || []).slice().sort((a, b) => (b.date || b.ajoute || "").localeCompare(a.date || a.ajoute || ""));
+  const filtre = P.filtreDocs || "";
+  const visibles = filtre ? docs.filter((d) => d.categorie === filtre) : docs;
+  const rappels = docs.filter((d) => d.rappel && d.rappel.date).sort((a, b) => a.rappel.date.localeCompare(b.rappel.date));
+  const nomCat = Object.fromEntries(CATEGORIES_DOC);
+  return el("div", { class: "pl-pile" },
+    carte("Documents", el("button", { type: "button", class: "pl-btn principal", onclick: () => formDocument(null) }, ICONE(I.plus), "Ajouter"),
+      el("div", { class: "pl-segments pl-sim-types", role: "tablist", "aria-label": "Catégorie" }, [["", "Tous"], ...CATEGORIES_DOC].map(([v, n]) =>
+        el("button", { type: "button", role: "tab", class: "pl-segment", "aria-selected": filtre === v ? "true" : "false", onclick: () => { P.filtreDocs = v; dessiner(); } }, n + (v ? "" : " (" + docs.length + ")")))),
+      visibles.length ? el("ul", { class: "pl-sim-liste pl-docs" }, visibles.map((d) => {
+        const conf = el("span", { hidden: true }, "Retirer ce document ? ", el("button", { type: "button", class: "pl-lien danger", onclick: async () => {
+          try { await P.coffre.supprimerDocument(d.id); } catch (e) { return avis("Fichier non retiré : " + e.message, true); }
+          await faire({ type: "document", document: { id: d.id, nom: d.nom }, supprimer: true }); avis("Document retiré."); } }, "Oui"),
+          el("button", { type: "button", class: "pl-lien", onclick: (e) => { e.target.parentNode.hidden = true; } }, "Non"));
+        return el("li", null,
+          el("span", { class: "pl-sim-nom" }, el("b", null, d.nom), el("span", { class: "pl-doux" }, " · " + (nomCat[d.categorie] || d.categorie) + (d.date ? " · " + dateLongue(d.date) : "") + (d.taille ? " · " + tailleLisible(d.taille) : "")),
+            (d.liens || []).map((l) => el("span", { class: "pl-doc-lien" }, libelleLien(etat, l))),
+            d.rappel ? el("span", { class: "pl-doc-lien" }, puce(d.rappel.date < auj ? "Rappel passé" : "Rappel", d.rappel.date < auj ? "corail" : "miel"), " " + dateLongue(d.rappel.date) + " · " + d.rappel.texte) : null),
+          el("span", { class: "pl-sim-btns" },
+            el("button", { type: "button", class: "pl-lien", onclick: () => ouvrirDocument(d, false) }, "Ouvrir"),
+            el("button", { type: "button", class: "pl-lien", onclick: () => ouvrirDocument(d, true) }, "Télécharger"),
+            el("button", { type: "button", class: "pl-lien", onclick: () => formDocument(d) }, "Modifier"),
+            el("button", { type: "button", class: "pl-lien danger", onclick: () => { conf.hidden = false; } }, "Retirer"), conf));
+      })) : el("p", { class: "pl-doux" }, filtre ? "Aucun document dans cette catégorie." : "Aucun document. Ajoute relevés, justificatifs, contrats, documents fiscaux ou factures : ils sont chiffrés avant d'être gardés.")),
+    rappels.length ? carte("Rappels", null, el("ul", { class: "pl-ech" }, rappels.map((d) => el("li", null,
+      el("span", { class: "pl-ech-date" }, d.rappel.date.slice(8, 10) + "/" + d.rappel.date.slice(5, 7)),
+      el("span", null, d.rappel.texte, el("span", { class: "pl-doux" }, " · " + d.nom)),
+      d.rappel.date < auj ? puce("Passé", "corail") : puce("À venir", "miel"))))) : null,
+    el("p", { class: "pl-doux pl-note" }, "Fichiers chiffrés avec la clé du coffre (AES-256-GCM) sur cet appareil" + (P.coffre && !P.coffre.local ? " et dans ton dépôt privé (dossier documents)" : "") + ". PLOUTOS ne lit pas leur contenu et ne fait aucun calcul fiscal : les règles fiscales changent et dépendent de ta situation. Les rappels apparaissent aussi dans la frise de CHRONOS."));
+}
+
 /* ---------------------------------------------------------------- Importer */
 let xlsxPromesse = null;
 function chargerXlsx() {
@@ -1941,6 +2050,27 @@ function echeances(horizon = 45) {
   if (P.phase !== "pret" || !P.etat) return null;
   return M.echeances(P.etat, aujourdhui(), horizon);
 }
+/** Calendrier financier (spec 7.19) pour la frise CHRONOS : flux programmés (confirmés), mensualités des crédits suivis
+ *  dont le jour de prélèvement est saisi (calculées d'après le contrat), rappels des documents. Les récurrences estimées
+ *  restent dans echeances(). Rien sans coffre ouvert. */
+function calendrier(horizon = 45) {
+  if (P.phase !== "pret" || !P.etat) return null;
+  const auj = aujourdhui(), fin = new Date(Date.parse(auj + "T12:00:00Z") + horizon * 864e5).toISOString().slice(0, 10), cfg = P.etat.config, res = [];
+  for (const p of cfg.programmes || []) if (p.date >= auj && p.date <= fin) res.push({ date: p.date, titre: p.libelle, sous: (p.montant > 0 ? "Rentrée " : "Dépense ") + euros(Math.abs(p.montant)) + " · date confirmée", nature: "confirme" });
+  for (const c of cfg.credits || []) {
+    if (!c.jour) continue;
+    const s = suiviCredit(c);
+    if (s.erreur) continue;
+    for (const l of s.lignes) {
+      const dernier = new Date(Date.UTC(+l.mois.slice(0, 4), +l.mois.slice(5, 7), 0)).getUTCDate();
+      const date = l.mois + "-" + String(Math.min(c.jour, dernier)).padStart(2, "0");
+      if (date >= auj && date <= fin) res.push({ date, titre: "Mensualité · " + c.nom, sous: euros(Math.round(l.mensualite * 100) + (c.assurance || 0)) + " · calculée d'après le contrat", nature: "calcule" });
+    }
+  }
+  for (const d of cfg.documents || []) if (d.rappel && d.rappel.date >= plusJoursIso(auj, -7) && d.rappel.date <= fin) res.push({ date: d.rappel.date, titre: d.rappel.texte, sous: "Rappel · " + d.nom, nature: "rappel" });
+  return res.sort((a, b) => a.date.localeCompare(b.date));
+}
+const plusJoursIso = (iso, n) => new Date(Date.parse(iso + "T12:00:00Z") + n * 864e5).toISOString().slice(0, 10);
 /** Chiffres vérifiés d'une période pour les bilans NEXUS (mêmes formules que M.indicateurs), si le coffre est ouvert. */
 function bilan(du, au) {
   if (P.phase !== "pret" || !P.etat) return null;
@@ -1955,5 +2085,5 @@ function bilan(du, au) {
 }
 /** Ouvre les opérations de la période dans PLOUTOS. */
 function voirPeriode(du, au) { aller("operations", { periode: "perso", du, au, compte: "", cible: "" }); }
-window.Ploutos = { vue, ouvrir, resume, echeances, bilan, voirPeriode, _etat: () => P };
+window.Ploutos = { vue, ouvrir, resume, echeances, calendrier, bilan, voirPeriode, _etat: () => P };
 })();

@@ -223,6 +223,7 @@ function fauxGithub() {
     let m;
     if ((m = chemin.match(/^\/git\/blobs\/(.+)$/))) { const v = [...fichiers.values()].find((x) => x.sha === m[1]); return rep(200, { content: v.contenu, encoding: "base64" }); }
     if ((m = chemin.match(/^\/contents\/(.+)$/))) {
+      if (!o.method || o.method === "GET") { const v = fichiers.get(m[1]); return v ? rep(200, { sha: v.sha, name: m[1] }) : rep(404, { message: "Not Found" }); }
       const nom = m[1], corps = JSON.parse(o.body), actuel = fichiers.get(nom);
       if (actuel && !corps.sha && o.method !== "DELETE") return rep(422, { message: "sha wasn't supplied" });
       if (actuel && corps.sha !== actuel.sha) return rep(409, { message: "sha mismatch" });
@@ -395,4 +396,26 @@ test("récurrences : abonnement mensuel, salaire, hausse de prix, choix de Louis
   M.appliquer(etat, { type: "recurrence", cle: abo.cle, statut: "resiliee", id: "r3" });
   assert.ok(M.recurrentes(etat, "2026-12-07").find((x) => x.cle === abo.cle).abonnement);
   assert.ok(!M.echeances(etat, "2026-12-07").some((x) => x.cle === abo.cle), "résilié : plus d'échéance");
+});
+
+test("coffre : documents chiffrés à part, relus sur un autre appareil, retirés", async () => {
+  const cle = await deriverCle("phrase de test du coffre", 1000);
+  const gh = fauxGithub();
+  const distant = { jeton: "x", depot: "moi/coffre" };
+  const pc = new Coffre({ cle, stockage: memoire(), distant, appareil: "pc", fetch: gh.fetch });
+  await pc.charger();
+  const octets = new TextEncoder().encode("%PDF-1.4 facture fictive 123,45 EUR");
+  await pc.deposerDocument("d1", octets);
+  assert.ok(gh.fichiers.has("documents/d1.json"));
+  assert.ok(!Buffer.from(gh.fichiers.get("documents/d1.json").contenu, "base64").toString().includes("facture"), "rien en clair dans le dépôt");
+  await pc.faire({ type: "document", document: { id: "d1", nom: "Facture fictive", categorie: "facture", taille: octets.length } });
+  await pc.synchroniser();
+  const tel = new Coffre({ cle, stockage: memoire(), distant, appareil: "tel", fetch: gh.fetch });
+  await tel.charger(); await tel.synchroniser();
+  assert.equal(tel.etat.config.documents[0].nom, "Facture fictive");
+  assert.deepEqual([...await tel.lireDocument("d1")], [...octets]);
+  assert.equal(await tel.lireDocument("inconnu"), null);
+  await tel.supprimerDocument("d1");
+  assert.ok(!gh.fichiers.has("documents/d1.json"));
+  await assert.rejects(pc.deposerDocument("../x", octets));
 });

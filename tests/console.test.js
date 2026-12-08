@@ -1048,6 +1048,61 @@ test("CHRONOS : scénarios de semaine (copie isolée, déplacement, bloc fictif,
   }
 });
 
+test("PLOUTOS : documents chiffrés (ajout, lien, rappel, ouverture) et calendrier financier dans la frise", { skip: !playwright && "Playwright absent" }, async () => {
+  const s = await serveur();
+  const navigateur = await playwright.chromium.launch();
+  try {
+    const page = await navigateur.newPage({ viewport: { width: 1440, height: 900 } });
+    const erreurs = [];
+    page.on("pageerror", (e) => erreurs.push(e.message));
+    await page.clock.install({ time: new Date(MAINTENANT) });
+    await page.addInitScript((x) => { window.NEXUS_DEMO = x; sessionStorage.setItem("nexus-demarre", "1"); }, donnees());
+    await page.goto(`http://127.0.0.1:${s.address().port}/index.html`);
+    await page.waitForSelector("#appli:not([hidden])");
+    await page.keyboard.press("4");
+    await page.waitForSelector(".pl-onglet");
+    // Un crédit avec jour de prélèvement : sa mensualité du 10 décembre va dans le calendrier.
+    await page.evaluate(async () => {
+      const P = window.Ploutos._etat();
+      await P.coffre.faire({ type: "credit", credit: { id: "c1", nom: "Prêt fictif", capital: 1200000, taux: 0, dureeMois: 12, debut: "2026-06", assurance: 0, jour: 10, remboursements: [] } });
+      await P.coffre.faire({ type: "programme", programme: { id: "p1", libelle: "Taxe fictive", date: "2026-12-12", montant: -30000 } });
+      P.etat = P.coffre.etat;
+    });
+    await page.click('.pl-onglet:has-text("Documents")');
+    assert.match(await page.innerText(".pl-corps"), /Aucun document/);
+    await page.click('.pl-carte:has-text("Documents") button:has-text("Ajouter")');
+    await page.setInputFiles('.pl-dialogue input[type="file"]', { name: "contrat-fictif.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.4 contrat fictif") });
+    assert.equal(await page.inputValue('.pl-form label:has-text("Nom") input'), "contrat-fictif");
+    await page.selectOption('.pl-form label:has-text("Catégorie") select', "credit");
+    await page.selectOption('.pl-form label:has-text("Relié à") select', "credit:c1");
+    await page.fill('.pl-form label:has-text("Rappel le") input', "2026-12-09");
+    await page.fill('.pl-form label:has-text("Texte du rappel") input', "Relire le contrat fictif");
+    await page.click('.pl-dialogue button:has-text("Enregistrer")');
+    await page.waitForSelector('.pl-docs li:has-text("contrat-fictif")');
+    const v = await page.innerText(".pl-corps");
+    assert.match(v, /Contrat de crédit/);
+    assert.match(v, /Crédit · Prêt fictif/);
+    assert.match(v, /Rappels[\s\S]*Relire le contrat fictif/);
+    // Le fichier relu est identique, et rien n'est en clair dans le stockage.
+    const relu = await page.evaluate(async () => { const P = window.Ploutos._etat(); const id = P.etat.config.documents[0].id; return new TextDecoder().decode(await P.coffre.lireDocument(id)); });
+    assert.equal(relu, "%PDF-1.4 contrat fictif");
+    const [telechargement] = await Promise.all([page.waitForEvent("download"), page.click('.pl-docs li button:has-text("Télécharger")')]);
+    assert.equal(telechargement.suggestedFilename(), "contrat-fictif.pdf");
+    // Frise CHRONOS : mensualité calculée, flux confirmé, rappel.
+    await page.keyboard.press("3");
+    await page.waitForSelector("#frise .fr-jours");
+    const frise = await page.innerText("#frise");
+    assert.match(frise, /Mensualité · Prêt fictif/);
+    assert.match(frise, /calculée d'après le contrat/);
+    assert.match(frise, /Taxe fictive/);
+    assert.match(frise, /Relire le contrat fictif/);
+    assert.deepEqual(erreurs, []);
+  } finally {
+    await navigateur.close();
+    s.close();
+  }
+});
+
 test("CHRONOS : routines (prévue, faite, reportée, annulée, bilan prévu / réalisé)", { skip: !playwright && "Playwright absent" }, async () => {
   const s = await serveur();
   const navigateur = await playwright.chromium.launch();
