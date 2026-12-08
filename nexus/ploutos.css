@@ -574,3 +574,4 @@ html.prive .pl-rec-tete .pl-montant, html.prive .pl-ech b, html.prive .pl-rec-in
 /* Documents (spec 7.18) */
 .pl-docs .pl-sim-nom { display: grid; gap: 3px; }
 .pl-doc-lien { font-size: 12.5px; color: var(--pl-doux); }
+.pl-sim-repere { font-size: 11.5px; color: var(--pl-doux); }

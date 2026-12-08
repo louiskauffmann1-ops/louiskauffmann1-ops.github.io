@@ -1317,6 +1317,51 @@ test("NEXUS : sauvegarde de l'appareil (export vérifié, fichier modifié refus
   }
 });
 
+test("Interconnexions : publications et jalons PHÉMÈ dans la frise, repère d'inflation dans PLOUTOS, actif vers la veille", { skip: !playwright && "Playwright absent" }, async () => {
+  const s = await serveur();
+  const navigateur = await playwright.chromium.launch();
+  try {
+    const page = await navigateur.newPage({ viewport: { width: 1440, height: 900 } });
+    const erreurs = [];
+    page.on("pageerror", (e) => erreurs.push(e.message));
+    await page.clock.install({ time: new Date(MAINTENANT) });
+    const d = donnees();
+    d.calendrier_eco = { source: "Eurostat", jours: 14, evenements: [{ date: "2026-12-09", heure: "11:00", titre: "Inflation fictive - flash", principal: true, lien: null }, { date: "2026-12-09", heure: null, titre: "Tourisme fictif", principal: false, lien: null }] };
+    d.macro = { indicateurs: [{ id: "hicp_fr", nom: "Inflation", zone: "France", unite: "%", source: "BCE", periode: "2026-10", valeur: 0.9, serie: [], revisions: [], erreur: false }], non_couverts: [] };
+    await page.addInitScript((x) => { window.NEXUS_DEMO = x; sessionStorage.setItem("nexus-demarre", "1");
+      localStorage.setItem("nexus-suivis", JSON.stringify([{ id: "s1", nom: "Suivi fictif", mots: "fictif", cree: "2026-12-01", articles: [], ignores: [], jalons: [{ date: "2026-12-10", texte: "Jalon fictif" }], note: "" }])); }, d);
+    await page.goto(`http://127.0.0.1:${s.address().port}/index.html`);
+    await page.waitForSelector("#appli:not([hidden])");
+    await page.keyboard.press("3");
+    await page.waitForSelector("#frise .fr-jours");
+    const frise = await page.innerText("#frise");
+    assert.match(frise, /Inflation fictive - flash[\s\S]*PHÉMÈ · Publication Eurostat · 11:00/);
+    assert.doesNotMatch(frise, /Tourisme fictif/, "seulement les publications principales");
+    assert.match(frise, /Jalon fictif[\s\S]*Jalon du suivi « Suivi fictif »/);
+    await page.keyboard.press("4");
+    await page.waitForSelector(".pl-onglet");
+    await page.click('.pl-onglet:has-text("Simulations")');
+    await page.waitForSelector(".pl-sim-repere");
+    assert.match(await page.innerText(".pl-sim-repere"), /inflation France 0,9 % sur un an \(oct\. 2026, BCE\)/);
+    await page.click('.pl-sim-repere button:has-text("Utiliser")');
+    await page.waitForFunction(() => document.querySelector('.pl-sim-champ:has(.pl-sim-repere) input').value === "0,9");
+    await page.evaluate(async () => { const P = window.Ploutos._etat(); await P.coffre.faire({ type: "actif", actif: { id: "x1", nom: "ETF fictif Monde", type: "etf", valeurs: [{ date: "2026-12-01", montant: 100000, methode: "releve" }] } }); P.etat = P.coffre.etat; });
+    await page.click('.pl-onglet:has-text("Comptes")');
+    await page.click('.pl-suivis li:has-text("ETF fictif Monde") button:has-text("Suivre l\'actualité")');
+    await page.fill('[aria-label="Mots-clés de la règle"]', "ETF fictif Monde, FR0000000000");
+    await page.click('.pl-dialogue button:has-text("Créer la règle")');
+    await page.waitForSelector('.pl-suivis li:has-text("Dans la veille PHÉMÈ")');
+    const regle = await page.evaluate(() => JSON.parse(localStorage.getItem("nexus-veille"))[0]);
+    assert.equal(regle.active, false);
+    assert.equal(regle.dossier, "Patrimoine");
+    assert.ok(!JSON.stringify(regle).includes("1000"), "aucun montant dans la règle");
+    assert.deepEqual(erreurs, []);
+  } finally {
+    await navigateur.close();
+    s.close();
+  }
+});
+
 test("CHRONOS : routines (prévue, faite, reportée, annulée, bilan prévu / réalisé)", { skip: !playwright && "Playwright absent" }, async () => {
   const s = await serveur();
   const navigateur = await playwright.chromium.launch();

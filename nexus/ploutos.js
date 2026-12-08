@@ -1006,6 +1006,24 @@ function simulerAnticipe(c, s) {
   memo.ecrire("sim-type", "anticipe");
   aller("simulations");
 }
+/* Actif → veille PHÉMÈ (spec 8.12, 11.8) : une règle est proposée avec le nom de l'actif, désactivée, à vérifier
+   et tester dans PHÉMÈ (un nom proche peut désigner un autre instrument). Aucun montant ne quitte PLOUTOS. */
+const dansVeille = (a) => { try { return JSON.parse(localStorage.getItem("nexus-veille") || "[]").some((r) => r.actif === a.id); } catch { return false; } };
+function proposerVeille(a) {
+  if (dansVeille(a)) return avis("Une règle de veille existe déjà pour cet actif : ouvre PHÉMÈ, onglet Veille.");
+  const mots = el("input", { type: "text", maxlength: 120, value: a.nom, "aria-label": "Mots-clés de la règle" });
+  dialogue("Suivre l'actualité · " + a.nom, el("div", { class: "pl-form" },
+    el("p", { class: "pl-doux" }, "Une règle de veille est créée dans PHÉMÈ, désactivée : teste-la puis active-la. Choisis des mots précis (nom exact, code ISIN, ticker) pour éviter un instrument au nom voisin. Seuls ces mots sont utilisés, jamais les montants."),
+    el("label", null, "Mots-clés (séparés par des virgules)", mots)), [
+    ["Annuler", (f) => f()],
+    ["Créer la règle", (f) => {
+      if (!mots.value.trim()) return avis("Ajoute au moins un mot-clé.", true);
+      const l = JSON.parse(localStorage.getItem("nexus-veille") || "[]");
+      l.push({ id: "v" + Date.now().toString(36), sujet: a.nom, mots: mots.value, exclus: "", dossier: "Patrimoine", source: "Tout", langue: "toutes", active: false, actif: a.id });
+      localStorage.setItem("nexus-veille", JSON.stringify(l));
+      f(); avis("Règle créée, désactivée, dans le dossier Patrimoine de la veille PHÉMÈ."); dessiner();
+    }, true]]);
+}
 function carteCreditsActifs(etat) {
   const credits = etat.config.credits || [], actifs = etat.config.actifs || [];
   const lignesCredits = credits.map((c) => {
@@ -1043,6 +1061,7 @@ function carteCreditsActifs(etat) {
         : el("span", { class: "pl-doux" }, "non disponible"),
       (a.valeurs || []).length > 1 ? el("span", { class: "pl-doux" }, (a.valeurs.length) + " valeurs datées") : null,
       el("span", { class: "pl-sim-btns" }, el("button", { type: "button", class: "pl-lien", onclick: () => formActif(a) }, "Nouvelle valeur"),
+        a.type === "actions" || a.type === "etf" ? el("button", { type: "button", class: "pl-lien", onclick: () => proposerVeille(a) }, dansVeille(a) ? "Dans la veille PHÉMÈ" : "Suivre l'actualité") : null,
         el("button", { type: "button", class: "pl-lien danger", onclick: () => { conf.hidden = false; } }, "Retirer"), conf));
   });
   return el("div", { class: "pl-grille deux pl-suivis" },
@@ -1582,6 +1601,14 @@ function partirDeMesDonnees(st) {
   st.source = "Capital pré-rempli : " + parts.join(" + ") + " = " + euros(total) + (manque ? ". " + manque + " élément(s) sans valeur connue non compté(s)." : ".") + " Comptes courants et crédits non comptés.";
   dessiner();
 }
+/** Dernière inflation publiée (PHÉMÈ, Eurostat / BCE), comme simple repère pour l'hypothèse d'inflation : jamais appliquée seule. */
+function repereInflation() {
+  const m = typeof donnees !== "undefined" && donnees && donnees.macro;
+  const i = m && (m.indicateurs || []).find((x) => (x.id === "hicp_fr" || x.id === "hicp_ea") && !x.erreur && x.valeur != null);
+  if (!i) return null;
+  const p = /^(\d{4})-(\d{2})$/.exec(i.periode || "");
+  return { valeur: i.valeur, texte: "inflation " + (i.zone || "") + " " + String(i.valeur).replace(".", ",") + " % sur un an (" + (p ? MOIS_COURTS[+p[2] - 1] + " " + p[1] : i.periode) + ", " + i.source + ")" };
+}
 function vueSimulations() {
   const S = SIM();
   if (!S) return carte("Simulations", null, el("p", { class: "pl-doux" }, "Non disponible : le module de simulation n'a pas pu être chargé."));
@@ -1596,7 +1623,9 @@ function vueSimulations() {
     const entree = c.unite === "choix"
       ? el("select", { onchange: (e) => { st.brut[c.k] = e.target.value; recalculer(); } }, c.choix.map(([v, n]) => el("option", { value: v, selected: v === val }, n)))
       : el("input", { type: "text", inputmode: "decimal", value: val, oninput: (e) => { st.brut[c.k] = e.target.value; recalculer(); } });
-    return el("label", { class: "pl-sim-champ" }, el("span", null, c.nom), el("span", { class: "pl-sim-entree" }, entree, c.unite !== "choix" ? el("em", null, c.unite) : null));
+    const repere = c.k === "inflation" ? repereInflation() : null;
+    return el("label", { class: "pl-sim-champ" }, el("span", null, c.nom), el("span", { class: "pl-sim-entree" }, entree, c.unite !== "choix" ? el("em", null, c.unite) : null),
+      repere ? el("small", { class: "pl-sim-repere" }, "Repère : " + repere.texte + " ", el("button", { type: "button", class: "pl-lien", onclick: (e) => { e.preventDefault(); st.brut.inflation = String(repere.valeur).replace(".", ","); dessiner(); } }, "Utiliser")) : null);
   }));
   const nom = el("input", { type: "text", maxlength: 60, value: st.nom, placeholder: "Nom du scénario", "aria-label": "Nom du scénario", oninput: (e) => { st.nom = e.target.value; } });
   const enregistrer = async (nouveau) => {
