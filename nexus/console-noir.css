@@ -765,3 +765,19 @@ button.bl-valeur:hover { text-decoration-color: var(--m); }
 .si-form input[type="text"] { flex: 1 1 120px; min-width: 0; }
 @media (max-width: 1100px) { .si-bas { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 760px) { .si-barre .nt-lien, .si-form .nt-lien, .si-blocs .nt-lien { min-height: 44px; } }
+
+/* ---------- HERMÈS : analyse (.an-*) ---------- */
+.an-hermes { margin-top: 22px; padding-top: 16px; border-top: 1px solid var(--nt-bord-doux); }
+.an-chiffres { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 12px; margin-bottom: 14px; }
+.an-chiffre { display: flex; flex-direction: column; gap: 2px; }
+.an-chiffre b { font: 600 22px var(--nt-police); }
+.an-chiffre span { font-size: 12.5px; color: var(--nt-texte-2); }
+.an-chiffre small { font-size: 11.5px; color: var(--nt-texte-3); }
+.an-table { display: grid; font-size: 13px; }
+.an-l { display: grid; grid-template-columns: minmax(120px, 1.5fr) repeat(5, minmax(0, 1fr)); gap: 10px; padding: 6px 0; border-top: 1px solid var(--nt-bord-doux); }
+.an-t { border-top: 0; font: 500 11px var(--nt-mono); letter-spacing: .05em; text-transform: uppercase; color: var(--nt-texte-3); }
+.an-l span:not(:first-child) { text-align: right; font-family: var(--nt-mono); }
+.an-l.courante { color: var(--nt-texte); font-weight: 600; }
+.an-l .alerte { color: var(--nt-alerte); }
+.an-l small { color: var(--nt-texte-3); }
+@media (max-width: 760px) { .an-l { grid-template-columns: minmax(0, 1.3fr) repeat(5, minmax(0, .7fr)); font-size: 12px; gap: 6px; } .an-t { font-size: 9.5px; } }
