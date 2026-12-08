@@ -1163,3 +1163,49 @@ test("ARÈS : analyse périodique (objectif au prorata des jours exacts, histori
     s.close();
   }
 });
+
+test("Météo : aucun appel sans ville, recherche, coordonnées arrondies, prévisions, source et heure, panne sans zéro", { skip: !playwright && "Playwright absent" }, async () => {
+  const s = await serveur();
+  const navigateur = await playwright.chromium.launch();
+  try {
+    const page = await navigateur.newPage({ viewport: { width: 1440, height: 900 } });
+    const erreurs = [], appels = [];
+    page.on("pageerror", (e) => erreurs.push(e.message));
+    await page.clock.install({ time: new Date(MAINTENANT) });
+    let enPanne = false;
+    await page.route("https://geocoding-api.open-meteo.com/**", (r) => { appels.push(r.request().url()); r.fulfill({ contentType: "application/json",
+      body: JSON.stringify({ results: [{ name: "Lyon", admin1: "Auvergne-Rhône-Alpes", country: "France", latitude: 45.74846, longitude: 4.84671 }] }) }); });
+    await page.route("https://api.open-meteo.com/**", (r) => { appels.push(r.request().url());
+      if (enPanne) return r.fulfill({ status: 503, body: "" });
+      r.fulfill({ contentType: "application/json", body: JSON.stringify({
+        current: { temperature_2m: 6.4, apparent_temperature: 3.2, weather_code: 3, wind_speed_10m: 14.6 },
+        daily: { time: ["2026-12-07", "2026-12-08", "2026-12-09"], weather_code: [3, 61, 0], temperature_2m_min: [2.1, 4, -1.4],
+          temperature_2m_max: [8.6, 9.2, 5], precipitation_probability_max: [10, 80, null] } }) }); });
+    await page.addInitScript((x) => { window.NEXUS_DEMO = x; sessionStorage.setItem("nexus-demarre", "1"); localStorage.setItem("nexus-mode", "matin"); }, donnees());
+    await page.goto(`http://127.0.0.1:${s.address().port}/index.html`);
+    await page.waitForSelector("[data-meteo]");
+    assert.deepEqual(appels, [], "aucun appel tant qu'aucune ville n'est choisie");
+    await page.fill("[data-meteo] input", "Lyon");
+    await page.click('[data-meteo] button:has-text("Chercher")');
+    await page.click('[data-meteo] .mt-resultats button:has-text("Lyon")');
+    await page.waitForSelector("[data-meteo] .mt-temp");
+    assert.match(appels.at(-1), /latitude=45\.75&longitude=4\.85/, "coordonnées arrondies");
+    const t = await page.innerText("[data-meteo]");
+    assert.match(t, /Météo · Lyon/);
+    assert.match(t, /6\u202f°C/);
+    assert.match(t, /Couvert/);
+    assert.match(t, /Demain[\s\S]*Pluie faible[\s\S]*4° \/ 9°[\s\S]*pluie 80 %/);
+    assert.match(t, /pluie non disponible/, "probabilité absente : pas de 0 %");
+    assert.match(t, /Open-Meteo · à l'instant/);
+    // Panne : on garde la dernière mesure, marquée comme telle.
+    enPanne = true;
+    await page.click('[data-meteo] button:has-text("Actualiser")');
+    await page.waitForSelector("[data-meteo] .nt-etat.alerte");
+    assert.match(await page.innerText("[data-meteo]"), /6\u202f°C[\s\S]*open-meteo injoignable/);
+    // Studio : la carte fait partie de la bibliothèque.
+    assert.deepEqual(erreurs, []);
+  } finally {
+    await navigateur.close();
+    s.close();
+  }
+});

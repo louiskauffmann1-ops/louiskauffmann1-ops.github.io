@@ -793,3 +793,22 @@ button.bl-valeur:hover { text-decoration-color: var(--m); }
 .ap-derniere span { font-size: 13.5px; color: var(--nt-texte-2); }
 .ap-derniere small { font-size: 12px; color: var(--nt-texte-3); }
 @media (max-width: 760px) { .ap-nav .nt-lien { min-width: 44px; min-height: 44px; } }
+
+/* Météo (Open-Meteo) */
+.mt-form { display: flex; gap: 8px; }
+.mt-champ { flex: 1; min-width: 0; background: var(--nt-surface); color: var(--nt-texte); border: 1px solid var(--nt-bord); border-radius: 8px; padding: 6px 9px; font: inherit; font-size: 13px; min-height: 36px; box-sizing: border-box; }
+.mt-resultats { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 2px; }
+.mt-resultats .nt-lien { display: flex; gap: 8px; align-items: baseline; width: 100%; text-align: left; min-height: 36px; }
+.mt-resultats small { color: var(--nt-texte-3); font-size: 12px; }
+.mt-note { font-size: 12px; color: var(--nt-texte-3); margin: 10px 0 0; }
+.mt-maintenant { display: flex; align-items: center; gap: 16px; }
+.mt-temp { font-size: 40px; font-weight: 600; white-space: nowrap; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+.mt-ciel { font-size: 15px; font-weight: 600; }
+.mt-detail { font-size: 12.5px; color: var(--nt-texte-2); margin-top: 3px; }
+.mt-jours { list-style: none; margin: 14px 0 0; padding: 0; display: grid; gap: 0; }
+.mt-jours li { display: grid; grid-template-columns: 7.5em 1fr auto auto; gap: 10px; align-items: baseline; padding: 7px 0; border-top: 1px solid var(--nt-bord); font-size: 13px; }
+.mt-jours .c { color: var(--nt-texte-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mt-jours .t { font-variant-numeric: tabular-nums; }
+.mt-jours .p { color: var(--nt-texte-3); font-size: 12px; min-width: 6.5em; text-align: right; }
+.mt-actions { display: inline-flex; gap: 14px; }
+[data-meteo] .nt-carte-pied { flex-wrap: wrap; row-gap: 8px; }

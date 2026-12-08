@@ -649,7 +649,7 @@ kbd {
 }
 </style>
 <link rel="stylesheet" href="noir-tech.css?v=3">
-<link rel="stylesheet" href="console-noir.css?v=27">
+<link rel="stylesheet" href="console-noir.css?v=28">
 </head>
 <body>
 <div class="ambiance" aria-hidden="true"><div class="balayage"></div>
@@ -1130,6 +1130,7 @@ function salutation() {
    (agenda, tâches + mails, budget, système, actualités, entraînement). Pas de score global, pas de zéro
    inventé : une donnée absente est dite « non disponible » avec sa raison. */
 const ICONES_CARTE = {
+  meteo: '<circle cx="9" cy="9" r="3.2"/><path d="M9 2.5v1.6M3.9 4.4 5 5.5M2.5 9h1.6M14.1 4.4 13 5.5"/><path d="M8 20h9a3.5 3.5 0 0 0 .4-7 5 5 0 0 0-9.6 1.2A3 3 0 0 0 8 20Z"/>',
   systeme: '<rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4"/>',
   taches: '<rect x="4" y="4" width="16" height="16" rx="3"/><path d="m8.5 12 2.5 2.5 4.5-5"/>',
   alerte: '<path d="M12 3 2 20h20Z"/><path d="M12 10v4M12 17v.01"/>',
@@ -1246,7 +1247,7 @@ function vueNexus(d) {
       return el("div", { class: "nx-widget" + (w.taille === "etendu" ? " etendu" : ""), "data-widget": w.id }, n);
     })));
   if (mode === "matin") return el("div", { class: "nx-mode-matin" }, invitation, tete, choixMode, studio, attention,
-    el("div", { class: "nx-grille" }, agenda, el("div", { class: "nx-colonne" }, cartePriorites(d, duJour), carteMailsImportants(d, duJour)), carteActualites(d), carteSysteme(sante)));
+    el("div", { class: "nx-grille" }, agenda, el("div", { class: "nx-colonne" }, cartePriorites(d, duJour), carteMailsImportants(d, duJour)), carteMeteo(), carteActualites(d), carteSysteme(sante)));
   if (mode === "soir") return el("div", { class: "nx-mode-soir" }, invitation, tete, choixMode, studio, attention,
     el("div", { class: "nx-grille" }, carteBilanJour(d), carteDemain(d), taches, carteEntrainement(d), carteBudget(d), carteSysteme(sante)));
   return el("div", null, invitation, tete, choixMode, studio, attention,
@@ -1257,6 +1258,7 @@ function vueNexus(d) {
    taille standard ou étendue), gardée sur cet appareil. Sans disposition enregistrée, l'accueil garde sa mise en page par défaut. */
 const WIDGETS = [
   { id: "agenda", nom: "Agenda du jour", module: "CHRONOS", faire: (c) => c.agenda },
+  { id: "meteo", nom: "Météo", module: "NEXUS", faire: () => carteMeteo() },
   { id: "prochain", nom: "Prochain rendez-vous", module: "CHRONOS", faire: (c) => carteProchain(c.d, c.prochain) },
   { id: "taches", nom: "Tâches à traiter", module: "HERMÈS", faire: (c) => c.taches },
   { id: "priorites", nom: "Priorités du jour", module: "HERMÈS", faire: (c) => cartePriorites(c.d, c.duJour) },
@@ -1274,7 +1276,7 @@ const WIDGETS = [
 ];
 // Disposition par défaut de chaque mode, dans le même ordre que la mise en page d'origine.
 const DISPOSITION_DEFAUT = {
-  matin: ["agenda", "priorites", "mails-importants", "actualites", "systeme"],
+  matin: ["agenda", "priorites", "mails-importants", "meteo", "actualites", "systeme"],
   journee: ["agenda", "taches", "mails", "budget", "systeme", "actualites", "entrainement", "rebours"],
   soir: ["bilan", "demain", "taches", "entrainement", "budget", "systeme"],
 };
@@ -1319,6 +1321,105 @@ function panneauStudio(mode) {
     el("div", { class: "nx-studio-pied" },
       el("button", { class: "nt-lien", type: "button", disabled: !dispositionPerso(mode), onclick: () => changer(null, "Disposition par défaut rétablie.") }, "Rétablir la disposition par défaut"),
       el("button", { class: "nt-btn", type: "button", onclick: basculerStudio }, "Terminer")));
+}
+/* Météo (Open-Meteo, service public gratuit et sans clé). La ville est choisie sur cet appareil ; seules ses coordonnées,
+   arrondies à 1 km environ, partent vers Open-Meteo. Le résultat est gardé 30 min et affiché avec son heure. */
+const METEO_CODES = { 0: "Ciel dégagé", 1: "Plutôt dégagé", 2: "Partiellement nuageux", 3: "Couvert", 45: "Brouillard", 48: "Brouillard givrant",
+  51: "Bruine légère", 53: "Bruine", 55: "Bruine dense", 56: "Bruine verglaçante", 57: "Bruine verglaçante", 61: "Pluie faible", 63: "Pluie",
+  65: "Pluie forte", 66: "Pluie verglaçante", 67: "Pluie verglaçante", 71: "Neige faible", 73: "Neige", 75: "Neige forte", 77: "Grains de neige",
+  80: "Averses faibles", 81: "Averses", 82: "Averses violentes", 85: "Averses de neige", 86: "Fortes averses de neige", 95: "Orage",
+  96: "Orage avec grêle", 99: "Orage avec forte grêle" };
+let meteoEtat = { charge: false, erreur: null, resultats: null, recherche: false };
+const meteoTexte = (c) => METEO_CODES[c] || "Conditions non disponibles";
+const meteoNombre = (v, unite) => typeof v === "number" && isFinite(v) ? Math.round(v).toLocaleString("fr-FR") + unite : "non disponible";
+function meteoAJour() {
+  const lieu = lireJson("nexus-meteo", null), c = lireJson("nexus-meteo-cache", null);
+  return lieu && c && c.lat === lieu.lat && c.lon === lieu.lon ? c : null;
+}
+async function chargerMeteo(force) {
+  const lieu = lireJson("nexus-meteo", null); if (!lieu || meteoEtat.charge) return;
+  const c = meteoAJour();
+  if (!force && c && Date.now() - c.t < 30 * 6e4) return;
+  if (!navigator.onLine) { meteoEtat.erreur = "Hors connexion"; return; }
+  meteoEtat = { ...meteoEtat, charge: true, erreur: null };
+  try {
+    const r = await fetch("https://api.open-meteo.com/v1/forecast?latitude=" + lieu.lat + "&longitude=" + lieu.lon
+      + "&current=temperature_2m,apparent_temperature,weather_code,wind_speed_10m&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max"
+      + "&timezone=Europe%2FParis&forecast_days=3");
+    if (!r.ok) throw new Error("HTTP " + r.status);
+    const j = await r.json();
+    if (!j.current || !j.daily) throw new Error("réponse incomplète");
+    garderJson("nexus-meteo-cache", { t: Date.now(), lat: lieu.lat, lon: lieu.lon, current: j.current, daily: j.daily });
+    meteoEtat = { ...meteoEtat, charge: false };
+  } catch { meteoEtat = { ...meteoEtat, charge: false, erreur: "Open-Meteo injoignable" }; }
+  redessinerMeteo();
+}
+async function chercherVille(nom) {
+  nom = (nom || "").trim(); if (nom.length < 2) return;
+  meteoEtat = { ...meteoEtat, resultats: null, erreur: null, charge: true };
+  redessinerMeteo();
+  try {
+    const r = await fetch("https://geocoding-api.open-meteo.com/v1/search?count=5&language=fr&format=json&name=" + encodeURIComponent(nom));
+    if (!r.ok) throw new Error("HTTP " + r.status);
+    meteoEtat = { ...meteoEtat, charge: false, resultats: ((await r.json()).results || []).slice(0, 5) };
+  } catch { meteoEtat = { ...meteoEtat, charge: false, erreur: "Recherche impossible (Open-Meteo injoignable)" }; }
+  redessinerMeteo();
+  setTimeout(() => document.querySelector("[data-meteo] .mt-resultats button, [data-meteo] input")?.focus(), 0);
+}
+function choisirVille(v) {
+  const arr = (x) => Math.round(x * 100) / 100;
+  garderJson("nexus-meteo", { nom: [v.name, v.admin1, v.country].filter(Boolean).filter((x, i, l) => l.indexOf(x) === i).join(", "), lat: arr(v.latitude), lon: arr(v.longitude) });
+  meteoEtat = { charge: false, erreur: null, resultats: null, recherche: false };
+  avis("Météo : " + v.name + " choisie.");
+  redessinerMeteo(); chargerMeteo(true);
+}
+function redessinerMeteo() {
+  document.querySelectorAll("[data-meteo]").forEach((n) => n.replaceWith(carteMeteo()));
+}
+function carteMeteo() {
+  const lieu = lireJson("nexus-meteo", null), c = meteoAJour();
+  if (lieu && (!c || Date.now() - c.t >= 30 * 6e4) && !meteoEtat.erreur) setTimeout(() => chargerMeteo(), 0);
+  let corps;
+  if (!lieu || meteoEtat.recherche) {
+    const champ = el("input", { type: "search", class: "mt-champ", placeholder: "Ville (ex. Lyon)", "aria-label": "Ville pour la météo", autocomplete: "off" });
+    corps = el("div", { class: "mt-choix" },
+      el("form", { class: "mt-form", onsubmit: (e) => { e.preventDefault(); chercherVille(champ.value); } }, champ,
+        el("button", { class: "nt-btn", type: "submit" }, "Chercher")),
+      meteoEtat.charge ? el("div", { class: "nt-vide" }, "Recherche…") : null,
+      meteoEtat.resultats ? (meteoEtat.resultats.length
+        ? el("ul", { class: "mt-resultats" }, meteoEtat.resultats.map((v) => el("li", null, el("button", { class: "nt-lien", type: "button", onclick: () => choisirVille(v) },
+          v.name, el("small", null, [v.admin1, v.country].filter(Boolean).join(", ")))))) 
+        : el("div", { class: "nt-vide" }, "Aucune ville trouvée.")) : null,
+      meteoEtat.erreur ? el("div", { class: "nt-vide" }, meteoEtat.erreur) : null,
+      el("p", { class: "mt-note" }, "Seules les coordonnées de la ville choisie sont envoyées à Open-Meteo. Rien n'est envoyé sans ce choix."),
+      lieu ? el("button", { class: "nt-lien", type: "button", onclick: () => { meteoEtat = { ...meteoEtat, recherche: false, resultats: null }; redessinerMeteo(); } }, "Annuler") : null);
+  } else if (!c) {
+    corps = el("div", { class: "nt-vide" }, meteoEtat.erreur ? "Météo non disponible : " + meteoEtat.erreur.toLowerCase() + "." : "Chargement de la météo…");
+  } else {
+    const cur = c.current || {}, dl = c.daily || {};
+    const nomJour = (iso, i) => i === 0 ? "Aujourd'hui" : i === 1 ? "Demain" : fmtJour.format(new Date(iso + "T12:00:00"));
+    corps = el("div", { class: "mt-corps" },
+      el("div", { class: "mt-maintenant" },
+        el("div", { class: "mt-temp" }, meteoNombre(cur.temperature_2m, "\u202f°C")),
+        el("div", null, el("div", { class: "mt-ciel" }, meteoTexte(cur.weather_code)),
+          el("div", { class: "mt-detail" }, "Ressenti " + meteoNombre(cur.apparent_temperature, " °C") + " · vent " + meteoNombre(cur.wind_speed_10m, " km/h")))),
+      el("ul", { class: "mt-jours" }, (dl.time || []).slice(0, 3).map((t, i) => el("li", null,
+        el("span", { class: "j" }, nomJour(t, i)),
+        el("span", { class: "c" }, meteoTexte(dl.weather_code?.[i])),
+        el("span", { class: "t" }, meteoNombre(dl.temperature_2m_min?.[i], "°") + " / " + meteoNombre(dl.temperature_2m_max?.[i], "°")),
+        el("span", { class: "p", title: "Probabilité de précipitations" }, typeof dl.precipitation_probability_max?.[i] === "number" ? "pluie " + dl.precipitation_probability_max[i] + " %" : "pluie non disponible")))));
+  }
+  const age = c ? Math.round((Date.now() - c.t) / 6e4) : null;
+  const etat = !c ? (meteoEtat.erreur ? "panne" : "alerte") : age <= 60 && !meteoEtat.erreur ? "ok" : "alerte";
+  const source = "Open-Meteo" + (c ? " · " + (age < 1 ? "à l'instant" : ilYa(new Date(c.t).toISOString())) : "") + (c && meteoEtat.erreur ? " · " + meteoEtat.erreur.toLowerCase() : "");
+  const n = carte("nexus", "meteo", lieu && !meteoEtat.recherche ? "Météo · " + lieu.nom.split(",")[0] : "Météo", corps,
+    lieu && !meteoEtat.recherche ? el("div", { class: "nt-carte-pied" },
+      el("span", { class: "mt-actions" },
+        el("button", { class: "nt-lien", type: "button", onclick: () => { meteoEtat = { ...meteoEtat, recherche: true, erreur: null }; redessinerMeteo(); setTimeout(() => document.querySelector("[data-meteo] input")?.focus(), 0); } }, "Changer de ville"),
+        el("button", { class: "nt-lien", type: "button", disabled: meteoEtat.charge, onclick: () => { meteoEtat.erreur = null; chargerMeteo(true); } }, "Actualiser")),
+      el("span", { class: "nt-etat " + etat, title: "Source et heure de la donnée" }, el("span", { class: "signe" }, etat === "ok" ? "●" : etat === "panne" ? "✕" : "◐"), source)) : null);
+  n.setAttribute("data-meteo", "");
+  return n;
 }
 function carteProchain(d, p) {
   return carte("chronos", "chronos", "Prochain rendez-vous",
