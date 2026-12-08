@@ -1151,3 +1151,4 @@ html.prive #contacts .ct-nom, html.prive #contacts .ct-fiche { filter: blur(6px)
 .rg-journal li small { margin-left: auto; color: var(--nt-texte-3); font-size: 12px; }
 .rg-quand { min-width: 70px; color: var(--nt-texte-3); font-size: 12px; }
 .rg-actions { display: inline-flex; gap: 10px; flex-wrap: wrap; }
+.ir-verite { margin: 16px 0; } .ir-autorite { font-weight: 600; } .ir-verite summary { cursor: pointer; font-weight: 600; font-size: 13px; padding: 6px 0; }

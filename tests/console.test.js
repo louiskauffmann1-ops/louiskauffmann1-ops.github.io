@@ -1271,6 +1271,8 @@ test("NEXUS : registre des intégrations (état, synchro, limites, coût ; incon
     assert.match(await ligne("Banques (relevés)"), /ouvre PLOUTOS/);
     assert.match(await ligne("Garmin"), /aucun import sur cet appareil[\s\S]*inconnue/);
     assert.match(await ligne("Claude (Anthropic)"), /aucune IA hors HERMÈS/);
+    await page.click(".ir-verite summary");
+    assert.match(await page.innerText(".ir-verite"), /Opérations financières\s+Banques \(relevés importés\)\s+jamais modifiées/);
     await page.keyboard.press("Escape");
     await page.waitForSelector("#fenetre-integrations", { state: "hidden" });
     assert.deepEqual(erreurs, []);
