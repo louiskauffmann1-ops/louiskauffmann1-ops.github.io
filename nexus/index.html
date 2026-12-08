@@ -3515,6 +3515,8 @@ function elementsFrise(d) {
   // Échéances PLOUTOS estimées (récurrences détectées), seulement si le coffre est ouvert sur cet appareil.
   const ech = window.Ploutos && window.Ploutos.echeances ? window.Ploutos.echeances(45) : null;
   for (const x of ech || []) items.push({ date: x.date, module: "ploutos", etat: "estime", titre: x.tiers, sous: (x.abonnement ? "Abonnement" : "Récurrent") + " · " + new Intl.NumberFormat("fr-FR", { style: "currency", currency: "EUR" }).format(x.montant / 100) + " · date estimée" });
+  const cal = window.Ploutos && window.Ploutos.calendrier ? window.Ploutos.calendrier(45) : null;
+  for (const x of cal || []) items.push({ date: x.date, module: "ploutos", etat: x.date < auj ? "passe" : "prevu", titre: x.titre, sous: x.sous });
   if (d.ploutos && d.ploutos.point_budget_date) items.push({ date: d.ploutos.point_budget_date, module: "ploutos", etat: d.ploutos.point_budget_date < auj ? "passe" : "prevu", titre: "Point budget du mois", sous: "Rendez-vous PLOUTOS" });
   // Sans doublon : une même chose vue par deux sources (ex. tâche bouclée côté serveur et cochée ici) n'apparaît qu'une fois.
   const vus = new Set();
@@ -3557,8 +3559,8 @@ function chargerPloutos() {
       const e = /\.css(\?|$)/.test(src) ? el("link", { rel: "stylesheet", href: src }) : el("script", { src });
       e.onload = ok; e.onerror = () => ko(new Error("Fichier introuvable : " + src)); document.head.append(e);
     });
-    await Promise.all([charger("ploutos.css?v=13"), charger("ploutos-moteur.js?v=13"), charger("ploutos-coffre.js?v=5"), charger("ploutos-simulateur.js?v=2")]);
-    await charger("ploutos.js?v=15");
+    await Promise.all([charger("ploutos.css?v=14"), charger("ploutos-moteur.js?v=14"), charger("ploutos-coffre.js?v=6"), charger("ploutos-simulateur.js?v=2")]);
+    await charger("ploutos.js?v=16");
     if (!window.Ploutos || !window.PloutosMoteur || !window.PloutosCoffre) throw new Error("PLOUTOS n'a pas pu démarrer");
   })().catch((e) => { ploutosPromesse = null; throw e; });
 }

@@ -1010,6 +1010,12 @@ M.appliquer = function (etat, action) {
       ent.resume = (action.supprimer ? "Actif retiré : " : "Actif enregistré : ") + action.actif.nom;
       break;
     }
+    case "document": {  // informations d'un document chiffré (le fichier lui-même est à part dans le coffre)
+      cfg.documents = (cfg.documents || []).filter((x) => x.id !== action.document.id);
+      if (!action.supprimer) cfg.documents.push(action.document);
+      ent.resume = (action.supprimer ? "Document retiré : " : "Document enregistré : ") + action.document.nom;
+      break;
+    }
     case "hypotheses": {
       cfg.hypotheses = { ...M.hypothesesParDefaut(), ...(cfg.hypotheses || {}), ...action.hypotheses };
       ent.resume = "Hypothèses de prévision modifiées";

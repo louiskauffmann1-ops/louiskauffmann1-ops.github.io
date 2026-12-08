@@ -44,6 +44,16 @@ async function ouvrirEnveloppe(cle, env) {
   return new TextDecoder().decode(octets);
 }
 
+/** Fichier binaire (document) chiffré tel quel, sans compression : enveloppe JSON portable. */
+async function scellerOctets(cle, octets) {
+  const iv = (racine.crypto || require("crypto").webcrypto).getRandomValues(new Uint8Array(12));
+  const chiffre = new Uint8Array(await subtle.encrypt({ name: "AES-GCM", iv }, cle, octets));
+  return { v: 1, z: false, binaire: true, iv: enBase64(iv), donnees: enBase64(chiffre) };
+}
+async function ouvrirOctets(cle, env) {
+  return new Uint8Array(await subtle.decrypt({ name: "AES-GCM", iv: depuisBase64(env.iv) }, cle, depuisBase64(env.donnees)));
+}
+
 /* ---------------------------------------------------------------- GitHub (dépôt privé du coffre) */
 class ErreurGithub extends Error {
   constructor(message, statut) { super(message); this.statut = statut; }
@@ -74,6 +84,7 @@ function github({ jeton, depot }, fetchFn) {
       return r.content.sha;
     },
     async supprimer(nom, sha, message) { await appel("/contents/" + nom, { method: "DELETE", body: JSON.stringify({ message, sha }) }); },
+    async info(nom) { try { return await appel("/contents/" + nom); } catch (e) { if (e.statut === 404) return null; throw e; } },
   };
 }
 
@@ -276,13 +287,36 @@ class Coffre {
   }
 
   /** Sauvegarde complète en clair, pour l'export. */
+  /* Documents (spec 7.18) : chaque fichier est chiffré à part, gardé sur l'appareil et, avec un dépôt, dans documents/<id>.json.
+     Ses informations (nom, catégorie, liens, rappel) passent par l'action « document » comme le reste. */
+  async deposerDocument(id, octets) {
+    if (!/^[a-z0-9]+$/i.test(id)) throw new Error("Identifiant de document invalide.");
+    const env = await scellerOctets(this.cle, octets);
+    await this.stockage.ecrire("doc:" + id, env);
+    if (this.gh) await this.gh.ecrire("documents/" + id + ".json", JSON.stringify(env), undefined, "PLOUTOS : document chiffré " + id);
+    return true;
+  }
+  async lireDocument(id) {
+    let env = await this.stockage.lire("doc:" + id);
+    if (!env && this.gh) {
+      const info = await this.gh.info("documents/" + id + ".json");
+      if (!info) return null;
+      env = JSON.parse(await this.gh.lire(info.sha));
+      await this.stockage.ecrire("doc:" + id, env);
+    }
+    return env ? ouvrirOctets(this.cle, env) : null;
+  }
+  async supprimerDocument(id) {
+    await this.stockage.effacer("doc:" + id);
+    if (this.gh) { const info = await this.gh.info("documents/" + id + ".json"); if (info) await this.gh.supprimer("documents/" + id + ".json", info.sha, "PLOUTOS : document retiré " + id); }
+  }
   exporter() {
     const { _index, _v, ...etat } = this.etat;
     return { format: "ploutos", version: M.VERSION, exporte: new Date().toISOString(), ...etat, operations: Object.values(etat.operations) };
   }
 }
 
-const API = { Coffre, deriverCle, sceller, ouvrirEnveloppe, ErreurGithub, ITERATIONS };
+const API = { Coffre, deriverCle, sceller, ouvrirEnveloppe, scellerOctets, ouvrirOctets, ErreurGithub, ITERATIONS };
 if (typeof module !== "undefined" && module.exports) module.exports = API;
 else racine.PloutosCoffre = API;
 })(typeof globalThis !== "undefined" ? globalThis : this);

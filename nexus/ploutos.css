@@ -570,3 +570,7 @@ html.prive .pl-rec-tete .pl-montant, html.prive .pl-ech b, html.prive .pl-rec-in
 .pl-actif-cours[hidden], .pl-form > label[hidden] { display: none; }
 .pl-actif-cours label { display: grid; gap: 6px; font: 600 13px/1.2 var(--pl-texte); color: var(--pl-doux); }
 @media (max-width: 900px) { .pl-suivis.pl-grille.deux { grid-template-columns: minmax(0, 1fr); } }
+
+/* Documents (spec 7.18) */
+.pl-docs .pl-sim-nom { display: grid; gap: 3px; }
+.pl-doc-lien { font-size: 12.5px; color: var(--pl-doux); }
