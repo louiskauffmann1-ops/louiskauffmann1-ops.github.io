@@ -85,3 +85,47 @@ test("historique : semaines non lues signalées, pas de zéro inventé ; derniè
   assert.ok(ds.muscles.includes("chest") && ds.muscles.includes("lats"));
   assert.equal(A.tonnage(journal.seances[0], attr), 80 * 5 * 2 + 60 * 8);
 });
+
+test("import MyFitnessPal : CSV par repas, détection des colonnes, somme par jour, jour vide jamais à zéro", () => {
+  const csv = "﻿Date,Meal,Calories,Fat (g),Saturated Fat,Carbohydrates (g),Protein (g),Note\n" +
+    "2026-12-01,Breakfast,500,20,5,60,30,\n2026-12-01,Lunch,\"1,200\",40,10,120,60,\"a, b\"\n2026-12-03,Dinner,800,30,8,70,50,\n";
+  const tab = A.lireTabulaire(csv);
+  const map = A.detecter(tab.entetes, A.CHAMPS_NUTRITION);
+  assert.deepEqual(map, { date: 0, cal: 2, prot: 6, gluc: 5, lip: 3 });
+  const r = A.agreger(tab, map, A.CHAMPS_NUTRITION, "somme");
+  assert.deepEqual(r.jours["2026-12-01"], { cal: 1700, prot: 90, gluc: 180, lip: 60 });
+  assert.equal(r.jours["2026-12-02"], undefined, "pas de ligne = pas de données, pas zéro");
+  const m = A.moyennes(r.jours, ["cal"], "2026-12-01", "2026-12-07");
+  assert.deepEqual([m.cal.moyenne, m.cal.n, m.joursRenseignes, m.joursPeriode], [1250, 2, 2, 7]);
+  // Format français : point-virgule, virgule décimale, date JJ/MM/AAAA.
+  const fr = A.lireTabulaire("Jour;Calories;Protéines;Glucides;Lipides\n01/12/2026;1 850,5;120;200;70\n");
+  const r2 = A.agreger(fr, A.detecter(fr.entetes, A.CHAMPS_NUTRITION), A.CHAMPS_NUTRITION, "somme");
+  assert.deepEqual(r2.jours["2026-12-01"], { cal: 1850.5, prot: 120, gluc: 200, lip: 70 });
+});
+
+test("import Garmin : JSON, phases de sommeil additionnées, valeurs vides ignorées ; fusion et retrait d'import", () => {
+  const json = JSON.stringify([{ calendarDate: "2026-12-01", deepSleepSeconds: 3600, lightSleepSeconds: 14400, remSleepSeconds: 7200, restingHeartRate: 52 },
+    { calendarDate: "2026-12-02", deepSleepSeconds: null, lightSleepSeconds: null, remSleepSeconds: null, restingHeartRate: 54 }]);
+  const tab = A.lireTabulaire(json);
+  const map = A.detecter(tab.entetes, A.CHAMPS_RECUP);
+  assert.equal(map.sommeil, undefined);
+  const r = A.agreger(tab, map, A.CHAMPS_RECUP, "dernier", { phases: A.phasesSommeil(tab.entetes) });
+  assert.deepEqual(r.jours["2026-12-01"], { sommeil: 420, fcRepos: 52 });
+  assert.deepEqual(r.jours["2026-12-02"], { fcRepos: 54 });
+  assert.equal(A.duree("7:30"), 450); assert.equal(A.duree("7h 15min"), 435); assert.equal(A.duree("27000"), 450); assert.equal(A.duree("7,5"), 450);
+  let b = A.fusionnerImport(null, r, { id: "i1", fichier: "a.json" });
+  b = A.fusionnerImport(b, { jours: { "2026-12-02": { fcRepos: 50 } }, du: "2026-12-02", au: "2026-12-02", n: 1 }, { id: "i2" });
+  assert.equal(b.jours["2026-12-02"].fcRepos, 50); assert.equal(b.jours["2026-12-02"].src, "i2");
+  b = A.retirerImport(b, "i1");
+  assert.deepEqual(Object.keys(b.jours), ["2026-12-02"]);
+});
+
+test("moyenne mobile, périodes, objectif daté, écart-type", () => {
+  const mm = A.moyenneMobile([{ date: "2026-12-01", valeur: 80 }, { date: "2026-12-03", valeur: 79 }, { date: "2026-12-10", valeur: 78 }], 7);
+  assert.deepEqual(mm.map((x) => [x.moyenne, x.n]), [[80, 1], [79.5, 2], [78, 1]]);
+  const p = A.parPeriode({ "2026-12-01": { cal: 2000 }, "2026-12-08": { cal: 1800 } }, ["cal"], "semaine", 2, "2026-12-09");
+  assert.equal(p[0].du, "2026-11-30"); assert.equal(p[0].cal.moyenne, 2000); assert.equal(p[1].partielle, true);
+  const h = [{ depuis: null, cal: 2500 }, { depuis: "2026-12-05", cal: 2200 }];
+  assert.equal(A.objectifDate(h, "2026-12-01").cal, 2500); assert.equal(A.objectifDate(h, "2026-12-06").cal, 2200);
+  assert.equal(A.ecartType([420, 480]), 42.4);
+});

@@ -1393,3 +1393,64 @@ test("ARÈS : onglets, classement par muscle, fiche, historique des objectifs, c
     s.close();
   }
 });
+
+test("ARÈS : import MyFitnessPal et Garmin, jours vides jamais à zéro, mesures du corps", { skip: !playwright && "Playwright absent" }, async () => {
+  const s = await serveur();
+  const navigateur = await playwright.chromium.launch();
+  try {
+    const page = await navigateur.newPage({ viewport: { width: 1440, height: 900 } });
+    const erreurs = [];
+    page.on("pageerror", (e) => erreurs.push(e.message));
+    await page.clock.install({ time: new Date(MAINTENANT) });
+    const d = donnees();
+    d.ares = { objectif: 4, derniere_seance: "2026-12-05", semaine: { seances: 1, volume: 5000, minutes: 60 }, semaines: [], records: [], dernieres: [] };
+    await page.addInitScript((x) => { window.NEXUS_DEMO = x; sessionStorage.setItem("nexus-demarre", "1"); localStorage.setItem("nexus-ares-onglet", "nutrition"); }, d);
+    await page.goto(`http://127.0.0.1:${s.address().port}/index.html`);
+    await page.waitForSelector("#appli:not([hidden])");
+    await page.keyboard.press("6");
+    await page.waitForSelector("#ax-nutrition");
+    assert.match(await page.innerText("#ax-nutrition"), /Aucune donnée nutritionnelle importée/);
+    assert.doesNotMatch(await page.innerText("#ax-nutrition"), /0 kcal/);
+    const csv = "Date,Meal,Calories,Fat (g),Carbohydrates (g),Protein (g)\n2026-12-05,Lunch,1000,30,100,60\n2026-12-05,Dinner,1200,40,120,80\n2026-12-07,Lunch,900,20,90,50\n";
+    await page.setInputFiles('[aria-label="Fichier MyFitnessPal"]', { name: "Nutrition-Summary.csv", mimeType: "text/csv", buffer: Buffer.from(csv) });
+    await page.waitForSelector("#ax-nutrition .ax-map");
+    assert.match(await page.innerText("#ax-nutrition .ax-map"), /2 jour\(s\) du sam\. 5 déc\. au lun\. 7 déc\., lignes du même jour additionnées/);
+    await page.click('#ax-nutrition button:has-text("Importer")');
+    await page.waitForSelector("#ax-nutrition .ax-n-kpi");
+    const n = await page.innerText("#ax-nutrition");
+    // Moyenne sur 7 jours = (2 200 + 900) / 2 jours renseignés, pas / 7.
+    assert.match(n, /1\s*550 kcal\s*2 jour\(s\) renseigné\(s\) sur 7/);
+    assert.equal(await page.locator("#ax-nutrition .ax-barres i.nl").count(), 12, "14 jours dont 2 renseignés");
+    assert.match(await page.textContent("#ax-nutrition"), /Nutrition-Summary\.csv/);
+    // Objectif : écart calculé.
+    await page.click('summary:has-text("Objectifs nutritionnels")');
+    await page.fill('[aria-label="Objectif Calories"]', "2000");
+    await page.click('#ax-nutrition button:has-text("Enregistrer")');
+    assert.match(await page.innerText("#ax-nutrition .ax-n-kpi"), /objectif 2\s*000 kcal \(-450\)/);
+    // Récupération : JSON Garmin avec phases de sommeil.
+    await page.click('.ax-onglets [role="tab"]:has-text("Récupération et corps")');
+    await page.waitForSelector("#ax-recup");
+    assert.match(await page.innerText("#ax-recup"), /Aucune donnée Garmin importée[\s\S]*dernier entraînement \(Hevy\)\s*2 j/);
+    const json = JSON.stringify([{ calendarDate: "2026-12-06", deepSleepSeconds: 3600, lightSleepSeconds: 14400, remSleepSeconds: 7200, restingHeartRate: 52 }]);
+    await page.setInputFiles('[aria-label="Fichier Garmin"]', { name: "sleepData.json", mimeType: "application/json", buffer: Buffer.from(json) });
+    await page.waitForSelector("#ax-recup .ax-map");
+    assert.match(await page.innerText("#ax-recup .ax-map"), /profond \+ léger \+ paradoxal/);
+    await page.click('#ax-recup button:has-text("Importer")');
+    const r = await page.innerText("#ax-recup");
+    assert.match(r, /Sommeil\s*7 h 00/);
+    assert.match(r, /FC au repos\s*52 bpm/);
+    assert.doesNotMatch(r.replace("Pas de score de récupération", ""), /score/i);
+    // Corps : deux pesées, moyenne mobile.
+    for (const [v, dt] of [["80", "2026-12-01"], ["79", "2026-12-05"]]) {
+      await page.fill('[aria-label="Valeur"]', v); await page.fill('[aria-label="Date de la mesure"]', dt);
+      await page.click('.ax-corps-form button[type="submit"]');
+    }
+    assert.match(await page.innerText("#ax-recup"), /Poids\s*sam\. 5 déc\. · mesure\s*79 kg/);
+    assert.equal(await page.locator("#ax-recup svg.ax-poids circle").count(), 2);
+    assert.equal(JSON.parse(await page.evaluate(() => localStorage.getItem("nexus-ares-corps"))).mesures.length, 2);
+    assert.deepEqual(erreurs, []);
+  } finally {
+    await navigateur.close();
+    s.close();
+  }
+});

@@ -900,3 +900,39 @@ button.bl-valeur:hover { text-decoration-color: var(--m); }
 .ax-obj-grille input[type=number] { width: 70px; text-align: right; font-family: var(--nt-mono); }
 .ax-obj-pied { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin-bottom: 10px; font-size: 12.5px; color: var(--nt-texte-2); }
 @media (max-width: 1100px) { .ax-det { grid-template-columns: minmax(0, 1fr); } .ax-attr-l { grid-template-columns: minmax(0, 1fr) 150px; } .ax-attr-l .sec { grid-column: 1 / -1; } }
+
+/* ARÈS : nutrition, récupération, corps */
+.ax-fichier { position: relative; cursor: pointer; }
+.ax-fichier input { position: absolute; inset: 0; opacity: 0; cursor: pointer; width: 100%; }
+.ax-fichier:focus-within { outline: 2px solid var(--nt-texte); outline-offset: 2px; }
+.ax-map { margin-top: 14px; }
+.ax-choix select { background: var(--nt-surface-haute); color: var(--nt-texte); border: 1px solid var(--nt-bord); border-radius: 6px; padding: 5px 7px; font: inherit; }
+.ax-src { color: var(--nt-texte-3); font-size: 11px; }
+.ax-n-kpi { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin-bottom: 14px; }
+.ax-n-kpi div { display: grid; gap: 4px; padding: 10px 12px; border: 1px solid var(--nt-bord-doux); border-radius: 8px; }
+.ax-n-kpi span { font-size: 11.5px; color: var(--nt-texte-3); }
+.ax-n-kpi b { font: 500 18px var(--nt-mono); }
+.ax-n-kpi small { font-size: 11px; color: var(--nt-texte-3); }
+.ax-barres { display: grid; gap: 4px; height: 110px; align-items: end; padding-bottom: 16px; }
+.ax-barres span { position: relative; height: 100%; display: flex; align-items: flex-end; }
+.ax-barres i { display: block; width: 100%; background: var(--nt-titane); border-radius: 2px 2px 0 0; }
+.ax-barres i.nl { background: repeating-linear-gradient(135deg, transparent 0 3px, var(--nt-bord-doux) 3px 4px); }
+.ax-barres b { position: absolute; left: -2px; right: -2px; height: 0; border-top: 2px solid var(--nt-ares); }
+.ax-barres small { position: absolute; bottom: -16px; left: 0; right: 0; text-align: center; font: 10px var(--nt-mono); color: var(--nt-texte-3); }
+.ax-tab-cadre { overflow-x: auto; }
+.ax-tab { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+.ax-tab th { font: 500 10.5px/1.2 var(--nt-mono); letter-spacing: .06em; text-transform: uppercase; color: var(--nt-texte-3); text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--nt-bord); }
+.ax-tab td { padding: 7px 8px; border-bottom: 1px solid var(--nt-bord-doux); white-space: nowrap; }
+.ax-tab td.num { font-family: var(--nt-mono); text-align: right; }
+.ax-tab td small { color: var(--nt-texte-3); font-size: 10.5px; }
+.ax-tab tr.vide td { color: var(--nt-texte-3); }
+.ax-poids { width: 100%; height: auto; display: block; margin-bottom: 8px; }
+.ax-poids-t { font: 10px var(--nt-mono); fill: var(--nt-texte-3); }
+.ax-corps-form { display: flex; flex-wrap: wrap; gap: 8px; margin: 14px 0 10px; }
+.ax-corps-form :is(select, input) { background: var(--nt-surface-haute); color: var(--nt-texte); border: 1px solid var(--nt-bord); border-radius: 6px; padding: 5px 7px; font: inherit; min-height: 36px; }
+.ax-corps-form input[type=number] { width: 90px; }
+.ax-corps-liste summary { cursor: pointer; font-size: 12.5px; color: var(--nt-texte-2); min-height: 32px; display: flex; align-items: center; }
+html.prive :is(.ax-n-kpi b, .ax-tab td.num, .ax-poids, .ax-barres, .ax-exo-chiffres b.num) { filter: blur(7px); }
+.ax-details > summary h2 { margin: 0; font-size: 16px; font-weight: 600; letter-spacing: -.01em; }
+.ax-details > summary .module { font-size: 11px; letter-spacing: .06em; color: var(--nt-texte-3); }
+.ax-corps-form :is(select, input, button), .ax-obj-grille :is(select, input), .ax-obj-pied input, .ax-attr-l select, .ax-choix select { font-size: 13px; }

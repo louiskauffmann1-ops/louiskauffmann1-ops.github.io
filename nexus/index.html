@@ -649,7 +649,7 @@ kbd {
 }
 </style>
 <link rel="stylesheet" href="noir-tech.css?v=3">
-<link rel="stylesheet" href="console-noir.css?v=30">
+<link rel="stylesheet" href="console-noir.css?v=31">
 </head>
 <body>
 <div class="ambiance" aria-hidden="true"><div class="balayage"></div>
@@ -820,7 +820,7 @@ kbd {
   </div>
 </aside>
 
-<script src="ares-moteur.js?v=1"></script>
+<script src="ares-moteur.js?v=2"></script>
 <script>
 "use strict";
 const $ = (id) => document.getElementById(id);
@@ -3745,6 +3745,178 @@ function carteReglagesMuscles(cfg, redessiner) {
     el("p", { class: "ax-mu-note" }, "Bronze : au-dessus de 0 % et sous le seuil Silver. Master : seuil atteint. Méthode : séries de travail (travail, échec, drop set ; échauffements exclus), muscle principal = 1, secondaire = poids choisi. Tonnage seulement pour les exercices à charge soulevée (pas poids du corps, assisté, durée)."),
     el("button", { type: "button", class: "nt-lien", onclick: () => { garder(null); avis("Réglages musculaires remis à la proposition de départ."); } }, "Revenir aux réglages de départ"));
 }
+/* ---------- ARÈS : Nutrition, Récupération et corps (spec 9.20 à 9.22) ----------
+   Pas d'API publique MyFitnessPal ni d'accès API Garmin ouvert ici : on importe les exports officiels (CSV ou JSON),
+   colonnes devinées puis confirmées à la main. Stockage sur cet appareil : nexus-ares-nutrition, nexus-ares-recup,
+   nexus-ares-corps. Un jour sans donnée n'est jamais compté à zéro. Pas de score de récupération, pas de diagnostic. */
+let importsAres = {};
+const nbArr = (x, n = 0) => x == null ? "—" : (Math.round(x * 10 ** n) / 10 ** n).toLocaleString("fr-FR", { maximumFractionDigits: n });
+const jourCourt = (iso) => fmtJour.format(new Date(iso + "T12:00:00"));
+const dureeFr = (min) => min == null ? "—" : Math.floor(min / 60) + " h " + String(Math.round(min % 60)).padStart(2, "0");
+function importeurAres(o, redessiner) {
+  const A = AX(), etat = importsAres[o.cle];
+  const lire = (f) => { const r = new FileReader(); r.onload = () => {
+    try { const tab = A.lireTabulaire(r.result); if (!tab.entetes.length || !tab.lignes.length) throw new Error("vide");
+      importsAres[o.cle] = { fichier: f.name, tab, map: A.detecter(tab.entetes, o.champs), phases: o.phases ? A.phasesSommeil(tab.entetes) : null, unite: "auto" };
+    } catch (e) { importsAres[o.cle] = null; avis("Fichier illisible : il faut un CSV ou un JSON exporté par " + o.source + ".", true); }
+    redessiner(); }; r.readAsText(f); };
+  const champ = el("input", { type: "file", accept: ".csv,.json,.txt", "aria-label": "Fichier " + o.source, onchange: (e) => e.target.files[0] && lire(e.target.files[0]) });
+  const corps = [el("p", { class: "ax-mu-note" }, o.aide), el("label", { class: "nt-btn ax-fichier" }, "Choisir un fichier " + o.source, champ)];
+  if (etat) {
+    const res = A.agreger(etat.tab, etat.map, o.champs, o.mode, { phases: etat.phases, uniteSommeil: etat.unite });
+    corps.push(el("div", { class: "ax-map" },
+      el("h4", { class: "ax-h4" }, "Colonnes de « " + etat.fichier + " » (" + etat.tab.lignes.length + " lignes)"),
+      el("div", { class: "ax-obj-grille" }, o.champs.map(([c, nom]) => el("label", null, nom,
+        el("select", { "aria-label": "Colonne " + nom, onchange: (e) => { if (e.target.value === "") delete etat.map[c]; else etat.map[c] = +e.target.value; redessiner(); } },
+          el("option", { value: "" }, c === "sommeil" && etat.phases ? "phases additionnées" : "— absente"), etat.tab.entetes.map((h, i) => el("option", { value: i, selected: etat.map[c] === i }, h)))))),
+      o.champs.some(([c]) => c === "sommeil") && etat.map.sommeil != null ? el("label", { class: "ax-choix" }, "Unité du sommeil ",
+        el("select", { onchange: (e) => { etat.unite = e.target.value; redessiner(); } }, [["auto", "automatique"], ["s", "secondes"], ["min", "minutes"], ["h", "heures"]].map(([v, n]) => el("option", { value: v, selected: etat.unite === v }, n)))) : null,
+      etat.map.sommeil == null && etat.phases ? el("p", { class: "ax-mu-note" }, "Sommeil = profond + léger + paradoxal (calcul ARÈS, éveils exclus).") : null,
+      el("p", { class: "ax-mu-note" }, etat.map.date == null ? "Choisis la colonne de date." : res.n ? res.n + " jour(s) du " + jourCourt(res.du) + " au " + jourCourt(res.au) + (o.mode === "somme" ? ", lignes du même jour additionnées (repas)" : "") + (res.ignorees ? ". " + res.ignorees + " ligne(s) sans date lisible ignorée(s)" : "") + ". Les jours déjà présents sur cette période seront remplacés." : "Aucune ligne exploitable avec ces colonnes."),
+      el("div", { class: "ax-obj-pied" },
+        el("button", { type: "button", class: "nt-btn", disabled: etat.map.date == null || !res.n, onclick: () => {
+          const meta = { id: "i" + Date.now().toString(36), source: o.source, fichier: etat.fichier, importe: new Date().toISOString() };
+          garderJson(o.cle, A.fusionnerImport(lireJson(o.cle, null), res, meta)); importsAres[o.cle] = null; redessiner(); avis(res.n + " jour(s) importé(s) depuis " + o.source + ".");
+        } }, "Importer"),
+        el("button", { type: "button", class: "nt-lien", onclick: () => { importsAres[o.cle] = null; redessiner(); } }, "Annuler"))));
+  }
+  const base = lireJson(o.cle, null);
+  if (base && base.imports.length) corps.push(el("h4", { class: "ax-h4" }, "Imports"), el("ul", { class: "ax-liste-s" }, base.imports.slice().reverse().map((x) => el("li", null,
+    el("span", null, x.fichier, el("small", { class: "ax-src" }, " " + x.source + " · importé le " + jourCourt(x.importe.slice(0, 10)) + " · " + (x.du ? jourCourt(x.du) + " – " + jourCourt(x.au) : "") + " · " + x.jours + " j")),
+    el("button", { type: "button", class: "nt-lien", onclick: () => { garderJson(o.cle, A.retirerImport(lireJson(o.cle, base), x.id)); redessiner(); avis("Import retiré ; ses jours encore présents sont supprimés."); } }, "Retirer")))));
+  return el("details", { class: "nt-carte ax-details", style: "--m:var(--nt-ares)", open: !base || !!etat },
+    el("summary", null, el("h2", null, "Importer depuis " + o.source), el("span", { class: "module" }, "Sur cet appareil")), ...corps);
+}
+/* Barres par jour, les jours sans données hachurés (pas de zéro). */
+function barresJours(jours, champ, dates, objectifDe, fmt) {
+  const v = dates.map((d) => jours[d] && jours[d][champ] != null ? jours[d][champ] : null), obj = dates.map(objectifDe);
+  const max = Math.max(1, ...v.filter((x) => x != null), ...obj.filter((x) => x != null));
+  return el("div", { class: "ax-barres", style: `grid-template-columns:repeat(${dates.length},1fr)`, role: "img", "aria-label": "Valeurs par jour, jours sans données hachurés" },
+    dates.map((d, i) => el("span", { title: jourCourt(d) + " : " + (v[i] == null ? "pas de données" : fmt(v[i])) + (obj[i] != null ? " (objectif " + fmt(obj[i]) + ")" : "") },
+      v[i] == null ? el("i", { class: "nl", style: "height:100%" }) : el("i", { style: `height:${Math.max(2, v[i] / max * 100)}%` }),
+      obj[i] != null ? el("b", { style: `bottom:${obj[i] / max * 100}%` }) : null,
+      el("small", null, jourCourt(d).split(" ")[1]))));
+}
+const CHAMPS_N = [["cal", "Calories", "kcal", 0], ["prot", "Protéines", "g", 0], ["gluc", "Glucides", "g", 0], ["lip", "Lipides", "g", 0], ["eau", "Eau", "ml", 0]];
+let nutritionChoix = { periode: "semaine" };
+function vueNutrition(a, d) {
+  const A = AX(), auj = jourParis(new Date()), base = lireJson("nexus-ares-nutrition", null);
+  const redessiner = () => { const z = $("ax-nutrition"); if (z) z.replaceChildren(vueNutrition(a, d)); };
+  const imp = importeurAres({ cle: "nexus-ares-nutrition", source: "MyFitnessPal", champs: A.CHAMPS_NUTRITION, mode: "somme",
+    aide: "MyFitnessPal n'a pas d'API publique. Exporte tes données depuis le site MyFitnessPal (Rapports ou Paramètres > Exporter les données ; l'export peut demander Premium), puis choisis le fichier « Nutrition Summary » (CSV). Rien n'est envoyé ailleurs : les chiffres restent sur cet appareil." }, redessiner);
+  if (!base || !Object.keys(base.jours).length) return el("div", null,
+    carte("ares", "ares", "Nutrition", el("div", { class: "nt-indispo" }, el("span", { style: "font-family:var(--nt-mono);color:var(--nt-texte-3)" }, "○"),
+      el("div", null, "Aucune donnée nutritionnelle importée. ARÈS n'affiche ni calories ni macros tant qu'il n'a pas de données : un jour sans donnée n'est pas un jour à zéro."))),
+    el("div", { style: "margin-top:18px" }, imp));
+  const objs = base.objectifs || [], objDe = (c) => (iso) => { const o = A.objectifDate(objs, iso); return o && o[c] != null ? o[c] : null; };
+  const dates = Array.from({ length: 14 }, (_, i) => decalerJour(auj, i - 13));
+  const champsPresents = CHAMPS_N.filter(([c]) => Object.values(base.jours).some((j) => j[c] != null));
+  const m7 = A.moyennes(base.jours, CHAMPS_N.map(([c]) => c), decalerJour(auj, -6), auj);
+  const recents = carte("ares", "ares", "14 derniers jours",
+    el("div", { class: "ax-n-kpi" }, champsPresents.map(([c, nom, u]) => { const o = objDe(c)(auj), x = m7[c];
+      return el("div", null, el("span", null, nom + " · moy. 7 j"), el("b", { class: "num" }, x ? nbArr(x.moyenne) + " " + u : "non disponible"),
+        el("small", null, x ? x.n + " jour(s) renseigné(s) sur 7" + (o != null ? " · objectif " + nbArr(o) + " " + u + " (" + (x.moyenne - o >= 0 ? "+" : "") + nbArr(x.moyenne - o) + ")" : "") : "aucun jour renseigné")); })),
+    el("h4", { class: "ax-h4" }, "Calories par jour (trait = objectif)"),
+    barresJours(base.jours, "cal", dates, objDe("cal"), (v) => nbArr(v) + " kcal"),
+    el("p", { class: "ax-mu-note" }, "Hachuré = pas de données ce jour-là (non saisi ou non importé), ce n'est pas zéro."),
+    piedInfo("Source : MyFitnessPal (import)", "dernier import " + jourCourt(base.imports[base.imports.length - 1].importe.slice(0, 10)), "ok"));
+  const per = A.parPeriode(base.jours, CHAMPS_N.map(([c]) => c), nutritionChoix.periode, nutritionChoix.periode === "semaine" ? 8 : 6, auj).reverse();
+  const ecartMoyen = (p, c) => { const v = Object.entries(base.jours).filter(([j, x]) => j >= p.du && j <= p.au && x[c] != null && objDe(c)(j) != null).map(([j, x]) => x[c] - objDe(c)(j)); return v.length ? v.reduce((t, x) => t + x, 0) / v.length : null; };
+  const moyennes = carte("ares", "ploutos", "Moyennes",
+    el("div", { class: "hx-barre ap-barre" }, segment([["semaine", "Par semaine"], ["mois", "Par mois"]], nutritionChoix.periode, (v) => { nutritionChoix.periode = v; redessiner(); }, "Période")),
+    el("div", { class: "ax-tab-cadre" }, el("table", { class: "ax-tab" },
+      el("thead", null, el("tr", null, el("th", null, "Période"), el("th", null, "Jours renseignés"), champsPresents.map(([, nom, u]) => el("th", null, nom + " (" + u + ")")), el("th", null, "Écart kcal / objectif"))),
+      el("tbody", null, per.map((p) => { const e = ecartMoyen(p, "cal");
+        return el("tr", { class: p.joursRenseignes ? "" : "vide" }, el("td", null, nutritionChoix.periode === "semaine" ? "Sem. du " + jourCourt(p.du) : fmtMois.format(new Date(p.du + "T12:00:00")) + " " + p.du.slice(0, 4), p.partielle ? el("small", null, " en cours") : null),
+          el("td", { class: "num" }, p.joursRenseignes + " / " + p.joursPeriode),
+          champsPresents.map(([c]) => el("td", { class: "num" }, p[c] ? nbArr(p[c].moyenne) : "—")),
+          el("td", { class: "num" }, e == null ? "—" : (e >= 0 ? "+" : "") + nbArr(e))); })))),
+    el("p", { class: "ax-mu-note" }, "Moyennes calculées par ARÈS sur les seuls jours renseignés. L'écart compare chaque jour à l'objectif qui s'appliquait ce jour-là."));
+  return el("div", null, el("div", { class: "ax-grille" }, recents, moyennes),
+    el("div", { style: "margin-top:18px" }, carteObjectifsDates("nexus-ares-nutrition", base, CHAMPS_N, "Objectifs nutritionnels", redessiner)),
+    el("div", { style: "margin-top:18px" }, imp));
+}
+/* Objectifs avec historique « à partir du » (jamais rétroactif). */
+function carteObjectifsDates(cleStock, base, champs, titre, redessiner) {
+  const A = AX(), auj = jourParis(new Date()), o = A.objectifDate(base.objectifs, auj) || {};
+  const ent = Object.fromEntries(champs.map(([c, nom, u]) => [c, el("input", { type: "number", min: 0, step: "any", value: o[c] ?? "", placeholder: "—", "aria-label": "Objectif " + nom })]));
+  const depuis = el("input", { type: "date", value: auj, "aria-label": "Objectif à partir du" });
+  return el("details", { class: "nt-carte ax-details", style: "--m:var(--nt-ares)" },
+    el("summary", null, el("h2", null, titre), el("span", { class: "module" }, (base.objectifs || []).length ? "actuel : " + champs.filter(([c]) => o[c] != null).map(([c, , u]) => nbArr(o[c]) + " " + u).join(" · ") || "aucun" : "aucun objectif")),
+    el("div", { class: "ax-obj-grille" }, champs.map(([c, nom, u]) => el("label", null, nom + " (" + u + "/jour)", ent[c]))),
+    el("div", { class: "ax-obj-pied" }, el("label", null, "À partir du ", depuis), el("button", { type: "button", class: "nt-btn", onclick: () => {
+      const x = { depuis: (base.objectifs || []).length ? depuis.value || auj : null }; for (const [c] of champs) { const v = parseFloat(ent[c].value); if (v > 0) x[c] = v; }
+      const b = lireJson(cleStock, base); b.objectifs = [...(b.objectifs || []).filter((y) => y.depuis !== x.depuis), x].sort((p, q) => (p.depuis || "").localeCompare(q.depuis || ""));
+      garderJson(cleStock, b); redessiner(); avis("Objectifs enregistrés ; les jours d'avant gardent leurs anciens objectifs.");
+    } }, "Enregistrer")),
+    el("p", { class: "ax-mu-note" }, (base.objectifs || []).length ? "Historique : " + base.objectifs.map((y) => (y.depuis ? "depuis le " + jourCourt(y.depuis) : "au départ") + " (" + champs.filter(([c]) => y[c] != null).map(([c, , u]) => nbArr(y[c]) + " " + u).join(", ") + ")").join(" · ") : "Aucun objectif : les écarts ne sont pas calculés."));
+}
+/* Récupération (Garmin) et corps (saisie). */
+const CHAMPS_R = [["sommeil", "Sommeil", "", 0], ["fcRepos", "FC au repos", "bpm", 0], ["vfc", "VFC", "ms", 0], ["pas", "Pas", "", 0]];
+const TYPES_CORPS = [["poids", "Poids", "kg"], ["masse_grasse", "Masse grasse", "%"], ["masse_musculaire", "Masse musculaire", "kg"], ["taille", "Tour de taille", "cm"], ["hanches", "Tour de hanches", "cm"], ["poitrine", "Tour de poitrine", "cm"], ["bras", "Tour de bras", "cm"], ["cuisse", "Tour de cuisse", "cm"]];
+function vueRecup(a, d) {
+  const A = AX(), auj = jourParis(new Date()), base = lireJson("nexus-ares-recup", null);
+  const redessiner = () => { const z = $("ax-recup"); if (z) z.replaceChildren(vueRecup(a, d)); };
+  const imp = importeurAres({ cle: "nexus-ares-recup", source: "Garmin", champs: A.CHAMPS_RECUP, mode: "dernier", phases: true,
+    aide: "Pas de connexion directe à Garmin ici. Importe un rapport exporté de Garmin Connect (Sommeil, Pas, Fréquence cardiaque au repos, VFC : bouton Exporter en CSV) ou un fichier JSON de l'export complet de tes données Garmin. Une valeur absente reste absente." }, redessiner);
+  const fmt = { sommeil: dureeFr, fcRepos: (v) => nbArr(v) + " bpm", vfc: (v) => nbArr(v) + " ms", pas: (v) => kg(v) };
+  const derniere = a.derniere_seance ? -joursEntre(a.derniere_seance) : null;
+  let recup;
+  if (!base || !Object.keys(base.jours).length) recup = carte("ares", "ares", "Récupération",
+    el("div", { class: "nt-indispo" }, el("span", { style: "font-family:var(--nt-mono);color:var(--nt-texte-3)" }, "○"), el("div", null, "Aucune donnée Garmin importée : sommeil, FC au repos, VFC et pas sont non disponibles.")),
+    el("ul", { class: "ax-exo-chiffres" }, el("li", null, el("span", null, "Temps depuis le dernier entraînement (Hevy)"), el("b", null, derniere == null ? "non disponible" : derniere === 0 ? "aujourd'hui" : derniere + " j"))));
+  else {
+    const dates = Array.from({ length: 14 }, (_, i) => decalerJour(auj, i - 13)), presents = CHAMPS_R.filter(([c]) => Object.values(base.jours).some((j) => j[c] != null));
+    const m7 = A.moyennes(base.jours, presents.map(([c]) => c), decalerJour(auj, -6), auj), m28 = A.moyennes(base.jours, presents.map(([c]) => c), decalerJour(auj, -27), auj);
+    const dernierJour = (c) => Object.keys(base.jours).sort().reverse().find((j) => base.jours[j][c] != null);
+    const reg = A.ecartType(Object.entries(base.jours).filter(([j, x]) => j > decalerJour(auj, -28) && x.sommeil != null).map(([, x]) => x.sommeil));
+    recup = carte("ares", "ares", "Récupération",
+      el("div", { class: "ax-tab-cadre" }, el("table", { class: "ax-tab" },
+        el("thead", null, el("tr", null, el("th", null, "Mesure"), el("th", null, "Dernière valeur (Garmin)"), el("th", null, "Moy. 7 j (ARÈS)"), el("th", null, "Moy. 28 j (ARÈS)"))),
+        el("tbody", null, presents.map(([c, nom]) => { const j = dernierJour(c);
+          return el("tr", null, el("td", null, nom), el("td", { class: "num" }, j ? fmt[c](base.jours[j][c]) : "—", j ? el("small", null, " " + jourCourt(j)) : null),
+            el("td", { class: "num" }, m7[c] ? fmt[c](m7[c].moyenne) : "—", m7[c] ? el("small", null, " n=" + m7[c].n) : null),
+            el("td", { class: "num" }, m28[c] ? fmt[c](m28[c].moyenne) : "—", m28[c] ? el("small", null, " n=" + m28[c].n) : null)); })))),
+      presents.some(([c]) => c === "sommeil") ? [el("h4", { class: "ax-h4" }, "Sommeil, 14 dernières nuits"), barresJours(base.jours, "sommeil", dates, () => null, dureeFr)] : null,
+      el("ul", { class: "ax-exo-chiffres", style: "margin-top:12px" },
+        el("li", null, el("span", null, "Régularité de la durée de sommeil (écart-type 28 j, calcul ARÈS)"), el("b", null, reg == null ? "non disponible" : "± " + nbArr(reg) + " min")),
+        el("li", null, el("span", null, "Temps depuis le dernier entraînement (Hevy)"), el("b", null, derniere == null ? "non disponible" : derniere === 0 ? "aujourd'hui" : derniere + " j"))),
+      el("p", { class: "ax-mu-note" }, "Valeurs Garmin telles qu'importées ; moyennes et régularité calculées par ARÈS sur les jours renseignés (n). Pas de score de récupération et rien de médical : ce sont des tendances personnelles."),
+      piedInfo("Source : Garmin (import)", "dernier import " + jourCourt(base.imports[base.imports.length - 1].importe.slice(0, 10)), "ok"));
+  }
+  return el("div", null, el("div", { class: "ax-grille" }, recup, carteCorps(redessiner)), el("div", { style: "margin-top:18px" }, imp));
+}
+function courbePoids(mm) {
+  if (mm.length < 2) return null;
+  const w = 520, h = 140, t0 = Date.parse(mm[0].date), t1 = Date.parse(mm[mm.length - 1].date) || t0 + 1, v = mm.flatMap((x) => [x.valeur, x.moyenne]);
+  const min = Math.min(...v) - 0.5, max = Math.max(...v) + 0.5, X = (dt) => 8 + (Date.parse(dt) - t0) / (t1 - t0 || 1) * (w - 16), Y = (x) => h - 14 - (x - min) / (max - min) * (h - 28);
+  return s("svg", { viewBox: `0 0 ${w} ${h}`, class: "ax-poids", role: "img", "aria-label": "Poids mesuré (points) et moyenne mobile 7 jours (ligne)" },
+    s("polyline", { points: mm.map((x) => X(x.date) + "," + Y(x.moyenne)).join(" "), fill: "none", stroke: "var(--nt-titane)", "stroke-width": 2 }),
+    ...mm.map((x) => s("circle", { cx: X(x.date), cy: Y(x.valeur), r: 2.6, fill: "var(--nt-ares)" }, s("title", null, jourCourt(x.date) + " : " + nbArr(x.valeur, 1) + " kg (moyenne 7 j " + nbArr(x.moyenne, 1) + ")"))),
+    s("text", { x: 8, y: 10, class: "ax-poids-t" }, nbArr(max - 0.5, 1) + " kg"), s("text", { x: 8, y: h - 2, class: "ax-poids-t" }, nbArr(min + 0.5, 1) + " kg"));
+}
+function carteCorps(redessiner) {
+  const A = AX(), auj = jourParis(new Date()), base = lireJson("nexus-ares-corps", { mesures: [] });
+  const type = el("select", { "aria-label": "Type de mesure" }, TYPES_CORPS.map(([v, n, u]) => el("option", { value: v }, n + " (" + u + ")")));
+  const valeur = el("input", { type: "number", step: "0.1", min: 0, "aria-label": "Valeur", placeholder: "valeur" }), date = el("input", { type: "date", value: auj, "aria-label": "Date de la mesure" });
+  const methode = el("select", { "aria-label": "Nature" }, el("option", { value: "mesure" }, "mesure directe"), el("option", { value: "estimation" }, "estimation (ex. balance à impédance)"));
+  const source = el("input", { type: "text", maxlength: 40, placeholder: "source (balance, mètre ruban…)", "aria-label": "Source" });
+  const poids = A.moyenneMobile(base.mesures.filter((x) => x.type === "poids"), 7);
+  const dernieres = TYPES_CORPS.map(([t, n, u]) => [n, u, base.mesures.filter((x) => x.type === t).sort((p, q) => q.date.localeCompare(p.date))[0]]).filter((x) => x[2]);
+  return carte("ares", "ares", "Corps",
+    dernieres.length ? el("ul", { class: "ax-exo-chiffres" }, dernieres.map(([n, u, x]) => el("li", null, el("span", null, n, el("small", { class: "ax-src" }, " " + jourCourt(x.date) + " · " + (x.methode === "estimation" ? "estimation" : "mesure") + (x.source ? " · " + x.source : ""))), el("b", { class: "num" }, nbArr(x.valeur, 1) + " " + u))))
+      : el("div", { class: "nt-vide" }, "Aucune mesure. Le suivi du corps est facultatif."),
+    poids.length ? [el("h4", { class: "ax-h4" }, "Poids et moyenne mobile 7 jours (calcul ARÈS)"), courbePoids(poids.slice(-60)) || el("p", { class: "ax-mu-note" }, "Une deuxième pesée affichera la courbe.")] : null,
+    el("form", { class: "ax-corps-form", onsubmit: (e) => { e.preventDefault(); const v = parseFloat(valeur.value); if (!(v > 0) || !date.value) return avis("Indique une valeur et une date.", true);
+      const b = lireJson("nexus-ares-corps", { mesures: [] }); b.mesures.push({ id: "c" + Date.now().toString(36), date: date.value, type: type.value, valeur: v, methode: methode.value, source: source.value.trim() || null });
+      garderJson("nexus-ares-corps", b); redessiner(); avis("Mesure ajoutée."); } },
+      type, valeur, date, methode, source, el("button", { type: "submit", class: "nt-btn" }, "Ajouter")),
+    base.mesures.length ? el("details", { class: "ax-corps-liste" }, el("summary", null, base.mesures.length + " mesure(s) enregistrée(s)"),
+      el("ul", { class: "ax-liste-s" }, base.mesures.slice().sort((p, q) => q.date.localeCompare(p.date)).slice(0, 40).map((x) => { const t = TYPES_CORPS.find(([k]) => k === x.type);
+        return el("li", null, el("span", null, jourCourt(x.date) + " · " + t[1], el("small", { class: "ax-src" }, " " + (x.methode === "estimation" ? "estimation" : "mesure") + (x.source ? " · " + x.source : ""))),
+          el("span", null, el("b", null, nbArr(x.valeur, 1) + " " + t[2]), " ", el("button", { type: "button", class: "nt-lien", "aria-label": "Supprimer la mesure", onclick: () => { const b = lireJson("nexus-ares-corps", base); b.mesures = b.mesures.filter((y) => y.id !== x.id); garderJson("nexus-ares-corps", b); redessiner(); } }, "✕"))); }))) : null,
+    el("p", { class: "ax-mu-note" }, "Saisie manuelle, sur cet appareil. Les estimations (balance à impédance, formules) sont marquées comme telles. Les photos de progression ne sont pas proposées : elles ne seraient pas assez protégées ici."));
+}
 function vueAres(d) {
   const a = d.ares;
   if (!a || a.erreur) return el("div", { class: "ax" }, carte("ares", "ares", "Entraînement",
@@ -3790,6 +3962,8 @@ function vueAres(d) {
     a.calendrier ? el("div", { style: "margin-top:18px", id: "ax-regularite" }, carteRegularite(a, d)) : null,
     a.calendrier ? el("div", { style: "margin-top:18px", id: "ax-periodes" }, carteAnalyseAres(a, d)) : null,
     !a.exercices && !a.calendrier ? el("div", { class: "nt-vide" }, "Le détail par exercice arrive au prochain passage du tableau de bord.") : null];
+  else if (onglet === "nutrition") corps = [el("div", { id: "ax-nutrition" }, vueNutrition(a, d))];
+  else if (onglet === "recup") corps = [el("div", { id: "ax-recup" }, vueRecup(a, d))];
   else corps = [
     el("div", { class: "ax-grille" }, semaine, tendance),
     el("div", { class: "ax-grille", style: "margin-top:18px" }, records, seances)];
@@ -3797,7 +3971,7 @@ function vueAres(d) {
     el("div", { class: "ax-onglets" }, segment(ONGLETS_ARES, onglet, changer, "Sections d'ARÈS")),
     ...corps);
 }
-const ONGLETS_ARES = [["ensemble", "Vue d'ensemble"], ["muscles", "Muscles"], ["entrainement", "Entraînement"]];
+const ONGLETS_ARES = [["ensemble", "Vue d'ensemble"], ["muscles", "Muscles"], ["entrainement", "Entraînement"], ["nutrition", "Nutrition"], ["recup", "Récupération et corps"]];
 /* Analyse périodique ARÈS (spec 9.14) : dernière séance, semaine, mois, trimestre, année, dates choisies.
    L'objectif d'une période est calculé semaine par semaine avec l'objectif applicable à chaque semaine, au prorata
    des jours exacts couverts (jamais « objectif × 4 » pour un mois). L'historique des objectifs est noté sur cet appareil

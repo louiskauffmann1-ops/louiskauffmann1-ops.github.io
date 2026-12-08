@@ -185,6 +185,157 @@ A.tonnage = (s, attr) => Math.round(s.exercices.reduce((t, e) => {
   return t + e.s.filter((x) => TRAVAIL.has(x[0]) && x[1] > 0 && x[2] > 0).reduce((u, x) => u + x[1] * x[2], 0);
 }, 0));
 
+/* ---------- Imports tabulaires (MyFitnessPal, Garmin) : lecture, détection des colonnes, agrégation par jour ----------
+   Aucun format n'est supposé figé : les colonnes sont devinées par leur nom, puis confirmées ou corrigées à la main. */
+const sansAcc = (t) => String(t).normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
+const cle = (t) => sansAcc(t).replace(/\([^)]*\)/g, "").replace(/[^a-z0-9]+/g, " ").trim();
+A.lireCSV = function (texte) {
+  texte = String(texte).replace(/^﻿/, "");
+  const premiere = texte.split(/\r?\n/)[0] || "";
+  const sep = [";", "\t", ","].map((c) => [c, premiere.split(c).length]).sort((a, b) => b[1] - a[1])[0][0];
+  const lignes = []; let ligne = [], champ = "", guillemets = false;
+  for (let i = 0; i < texte.length; i++) {
+    const c = texte[i];
+    if (guillemets) { if (c === '"') { if (texte[i + 1] === '"') { champ += '"'; i++; } else guillemets = false; } else champ += c; continue; }
+    if (c === '"') guillemets = true;
+    else if (c === sep) { ligne.push(champ); champ = ""; }
+    else if (c === "\n" || c === "\r") { if (c === "\r" && texte[i + 1] === "\n") i++; ligne.push(champ); champ = ""; if (ligne.some((x) => x !== "")) lignes.push(ligne); ligne = []; }
+    else champ += c;
+  }
+  ligne.push(champ); if (ligne.some((x) => x !== "")) lignes.push(ligne);
+  return { entetes: (lignes.shift() || []).map((x) => x.trim()), lignes };
+};
+/** CSV ou JSON (tableau d'objets, éventuellement dans une propriété). Les objets imbriqués sont aplatis (a.b). */
+A.lireTabulaire = function (texte) {
+  const t = String(texte).replace(/^﻿/, "").trim();
+  if (t[0] !== "[" && t[0] !== "{") return A.lireCSV(t);
+  let v = JSON.parse(t);
+  if (!Array.isArray(v)) v = Object.values(v).find(Array.isArray) || [v];
+  const plat = (o, pre = "", out = {}) => { for (const [k, x] of Object.entries(o || {})) { if (x && typeof x === "object" && !Array.isArray(x)) plat(x, pre + k + ".", out); else if (!Array.isArray(x)) out[pre + k] = x; } return out; };
+  const objets = v.filter((x) => x && typeof x === "object").map((x) => plat(x));
+  const entetes = [...new Set(objets.flatMap(Object.keys))];
+  return { entetes, lignes: objets.map((o) => entetes.map((k) => o[k] == null ? "" : String(o[k]))) };
+};
+A.nombre = function (v) {
+  if (v == null) return null;
+  if (typeof v === "number") return isFinite(v) ? v : null;
+  let t = String(v).replace(/[\s  ]/g, "");
+  if (!t || t === "-" || t === "--") return null;
+  if (/^-?\d{1,3}(,\d{3})+(\.\d+)?$/.test(t)) t = t.replace(/,/g, "");
+  t = t.replace(",", ".").replace(/[^0-9.\-]/g, "");
+  const n = parseFloat(t); return isFinite(n) ? n : null;
+};
+/** Date du jour : AAAA-MM-JJ, JJ/MM/AAAA (format français), horodatage en ms ou ISO complet. */
+A.dateIso = function (v) {
+  if (v == null || v === "") return null;
+  const t = String(v).trim();
+  let m = t.match(/^(\d{4})-(\d{2})-(\d{2})/); if (m) return m[1] + "-" + m[2] + "-" + m[3];
+  m = t.match(/^(\d{1,2})[/.](\d{1,2})[/.](\d{4})/); if (m) return m[3] + "-" + m[2].padStart(2, "0") + "-" + m[1].padStart(2, "0");
+  if (/^\d{12,13}$/.test(t)) return new Date(+t).toISOString().slice(0, 10);
+  return null;
+};
+/** Durée en minutes : « 7:30 », « 7h 30min », secondes (> 1 440), heures (≤ 24) ou minutes. */
+A.duree = function (v, unite = "auto") {
+  if (v == null || v === "") return null;
+  const t = String(v).trim();
+  let m = t.match(/^(\d+):(\d{2})(?::\d{2})?$/); if (m) return +m[1] * 60 + +m[2];
+  m = t.match(/^(?:(\d+)\s*h)?\s*(?:(\d+)\s*m(?:in)?)?$/i); if (m && (m[1] || m[2])) return (+m[1] || 0) * 60 + (+m[2] || 0);
+  const n = A.nombre(t); if (n == null) return null;
+  const u = unite !== "auto" ? unite : n > 1440 ? "s" : n <= 24 ? "h" : "min";
+  return Math.round(u === "s" ? n / 60 : u === "h" ? n * 60 : n);
+};
+A.CHAMPS_NUTRITION = [
+  ["date", "Date", ["date", "jour", "day", "calendardate"]],
+  ["cal", "Calories (kcal)", ["calories", "kcal", "energie", "energy", "calories kcal"]],
+  ["prot", "Protéines (g)", ["protein", "proteins", "proteines", "proteine"]],
+  ["gluc", "Glucides (g)", ["carbohydrates", "carbs", "glucides", "carbohydrate"]],
+  ["lip", "Lipides (g)", ["fat", "total fat", "lipides", "graisses", "matieres grasses"]],
+  ["eau", "Eau (ml)", ["water", "eau", "hydratation", "hydration"]],
+];
+A.CHAMPS_RECUP = [
+  ["date", "Date", ["calendardate", "date", "jour", "day"]],
+  ["sommeil", "Sommeil (durée)", ["sleep duration", "total sleep", "duree du sommeil", "sommeil", "sleeptimeseconds", "duration", "sleep time"]],
+  ["fcRepos", "FC au repos (bpm)", ["restingheartrate", "resting heart rate", "fc au repos", "frequence cardiaque au repos", "resting hr"]],
+  ["vfc", "VFC (ms)", ["hrv", "lastnightavg", "vfc", "hrv status", "overnight hrv", "weeklyavg"]],
+  ["pas", "Pas", ["totalsteps", "steps", "pas", "nombre de pas", "actual"]],
+];
+A.detecter = function (entetes, champs) {
+  const k = entetes.map(cle), out = {};
+  for (const [c, , alias] of champs) {
+    let i = k.findIndex((x) => alias.includes(x));
+    if (i < 0) i = k.findIndex((x) => alias.some((a) => x === a.replace(/ /g, "") || x.split(" ").pop() === a));
+    if (i < 0 && c !== "lip") i = k.findIndex((x) => alias.some((a) => a.length > 3 && x.startsWith(a)));
+    if (i >= 0 && !Object.values(out).includes(i)) out[c] = i;
+  }
+  return out;
+};
+/** Garmin découpe parfois le sommeil en phases (deep/light/rem en secondes) : somme = calcul ARÈS, signalé comme tel. */
+A.phasesSommeil = function (entetes) {
+  const k = entetes.map((x) => sansAcc(x).replace(/[^a-z]/g, ""));
+  const idx = ["deepsleepseconds", "lightsleepseconds", "remsleepseconds"].map((n) => k.findIndex((x) => x.endsWith(n)));
+  return idx.every((i) => i >= 0) ? idx : null;
+};
+/** Agrège par jour. mode « somme » (repas MyFitnessPal) ou « dernier » (une valeur par jour). Une cellule vide n'est jamais un zéro. */
+A.agreger = function (tab, mapping, champs, mode, options = {}) {
+  const jours = {}; let ignorees = 0;
+  for (const l of tab.lignes) {
+    const d = A.dateIso(l[mapping.date]);
+    if (!d) { ignorees++; continue; }
+    const j = jours[d] ||= {};
+    for (const [c] of champs) {
+      if (c === "date") continue;
+      let v;
+      if (c === "sommeil" && mapping.sommeil == null && options.phases) { const p = options.phases.map((i) => A.nombre(l[i])); v = p.every((x) => x == null) ? null : Math.round(p.reduce((t, x) => t + (x || 0), 0) / 60); }
+      else if (mapping[c] == null) continue;
+      else v = c === "sommeil" ? A.duree(l[mapping[c]], options.uniteSommeil) : A.nombre(l[mapping[c]]);
+      if (v == null) continue;
+      j[c] = mode === "somme" && j[c] != null ? arrondi(j[c] + v) : v;
+    }
+    if (!Object.keys(j).length) delete jours[d];
+  }
+  const dates = Object.keys(jours).sort();
+  return { jours, ignorees, du: dates[0] || null, au: dates[dates.length - 1] || null, n: dates.length };
+};
+/** Fusionne un import : les jours qu'il couvre remplacent les anciens (provenance gardée par jour). */
+A.fusionnerImport = function (base, res, meta) {
+  const b = { imports: [...(base && base.imports || [])], jours: { ...(base && base.jours || {}) }, objectifs: base && base.objectifs || [] };
+  for (const [d, v] of Object.entries(res.jours)) b.jours[d] = { ...v, src: meta.id };
+  b.imports.push({ ...meta, du: res.du, au: res.au, jours: res.n });
+  return b;
+};
+A.retirerImport = function (base, id) {
+  const jours = Object.fromEntries(Object.entries(base.jours).filter(([, v]) => v.src !== id));
+  return { ...base, imports: base.imports.filter((x) => x.id !== id), jours };
+};
+/** Moyennes sur les seuls jours renseignés, avec le nombre de jours (jamais de jour vide compté à zéro). */
+A.moyennes = function (jours, champs, du, au) {
+  const out = {}, liste = Object.entries(jours || {}).filter(([d]) => d >= du && d <= au);
+  for (const c of champs) { const v = liste.map(([, x]) => x[c]).filter((x) => x != null); out[c] = v.length ? { moyenne: arrondi(v.reduce((t, x) => t + x, 0) / v.length), n: v.length, min: Math.min(...v), max: Math.max(...v) } : null; }
+  out.joursRenseignes = liste.length;
+  out.joursPeriode = Math.round((jour(au) - jour(du)) / 864e5) + 1;
+  return out;
+};
+/** Découpe en semaines (lundi) ou mois, les plus récents en dernier. */
+A.parPeriode = function (jours, champs, type, nombre, auj) {
+  const out = [];
+  for (let i = nombre - 1; i >= 0; i--) {
+    let du, au;
+    if (type === "semaine") { du = plusJours(lundi(auj), -7 * i); au = plusJours(du, 6); }
+    else { const [a, m] = auj.split("-").map(Number), x = new Date(Date.UTC(a, m - 1 - i, 1)); du = x.toISOString().slice(0, 10); au = new Date(Date.UTC(x.getUTCFullYear(), x.getUTCMonth() + 1, 0)).toISOString().slice(0, 10); }
+    out.push({ du, au: au > auj ? auj : au, partielle: au > auj, ...A.moyennes(jours, champs, du, au > auj ? auj : au) });
+  }
+  return out;
+};
+/** Objectif applicable à une date (historique « à partir du », jamais rétroactif). */
+A.objectifDate = (historique, iso) => { let o = null; for (const x of historique || []) if (!x.depuis || x.depuis <= iso) o = x; return o; };
+/** Moyenne mobile des mesures (ex. poids) sur n jours glissants, calculée seulement sur les mesures présentes. */
+A.moyenneMobile = function (mesures, n = 7) {
+  const tri = [...mesures].sort((a, b) => a.date.localeCompare(b.date));
+  return tri.map((m) => { const f = tri.filter((x) => x.date <= m.date && x.date > plusJours(m.date, -n)); return { date: m.date, valeur: m.valeur, moyenne: arrondi(f.reduce((t, x) => t + x.valeur, 0) / f.length, 2), n: f.length }; });
+};
+/** Écart-type (régularité) : calcul ARÈS. */
+A.ecartType = (v) => { if (v.length < 2) return null; const m = v.reduce((t, x) => t + x, 0) / v.length; return arrondi(Math.sqrt(v.reduce((t, x) => t + (x - m) ** 2, 0) / (v.length - 1))); };
+
 if (typeof module !== "undefined" && module.exports) module.exports = A;
 else racine.AresMoteur = A;
 })(typeof globalThis !== "undefined" ? globalThis : this);
