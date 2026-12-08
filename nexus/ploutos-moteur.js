@@ -1019,6 +1019,25 @@ M.appliquer = function (etat, action) {
       ent.resume = "Méthode de budget : " + (M.METHODES_BUDGET[action.methode] || action.methode) + " à partir de " + action.depuis;
       break;
     }
+    case "repartition-budget": {  // 50/30/20 personnalisable : pourcentages datés, le passé n'est jamais réécrit
+      const x = { depuis: action.depuis, besoins: action.besoins, envies: action.envies, epargne: action.epargne, t: action.t || null };
+      if ([x.besoins, x.envies, x.epargne].some((v) => !Number.isFinite(v) || v < 0) || x.besoins + x.envies + x.epargne !== 100) throw new Error("La répartition doit faire 100 %.");
+      cfg.repartition = { ...(cfg.repartition || {}), historique: ((cfg.repartition || {}).historique || []).filter((h) => h.depuis !== action.depuis).concat(x).sort((a, b) => a.depuis.localeCompare(b.depuis)) };
+      ent.resume = "Répartition " + x.besoins + "/" + x.envies + "/" + x.epargne + " à partir de " + action.depuis;
+      break;
+    }
+    case "repartition-groupe": {  // rôle d'un groupe de dépenses : besoins, envies, ou null (non affecté)
+      const roles = { ...((cfg.repartition || {}).groupes || {}) };
+      if (action.role) roles[action.groupe] = action.role; else delete roles[action.groupe];
+      cfg.repartition = { ...(cfg.repartition || {}), groupes: roles };
+      ent.resume = "Groupe " + ((M.groupe(etat, action.groupe) || { nom: action.groupe }).nom) + " : " + ({ besoins: "besoins", envies: "envies" }[action.role] || "non affecté");
+      break;
+    }
+    case "epargne-avant": {  // « Épargne d'abord » : montant mensuel mis de côté en premier, daté
+      cfg.epargneAvant = ((cfg.epargneAvant || []).filter((h) => h.depuis !== action.depuis)).concat({ depuis: action.depuis, montant: action.montant, t: action.t || null }).sort((a, b) => a.depuis.localeCompare(b.depuis));
+      ent.resume = "Épargne d'abord : " + (action.montant / 100).toFixed(2).replace(".", ",") + " € par mois à partir de " + action.depuis;
+      break;
+    }
     case "objectif-supprimer": {
       const o = (cfg.objectifs || []).find((x) => x.id === action.objectifId);
       cfg.objectifs = (cfg.objectifs || []).filter((x) => x.id !== action.objectifId);
@@ -1490,7 +1509,8 @@ M.prevision = function (etat, auj, horizon = 90) {
  *  consommé un mois passe au mois suivant, un dépassement ne se reporte pas). L'historique des méthodes est gardé.
  *  Une catégorie qui a son propre budget sort du budget de son groupe : une dépense n'est jamais comptée deux fois. */
 const moisPlus = (m, n) => new Date(Date.UTC(Number(m.slice(0, 4)), Number(m.slice(5, 7)) - 1 + n, 1)).toISOString().slice(0, 7);
-M.METHODES_BUDGET = { categories: "Par catégorie", enveloppes: "Enveloppes" };
+M.METHODES_BUDGET = { categories: "Par catégorie", enveloppes: "Enveloppes", "503020": "50/30/20", zero: "Base zéro", epargne: "Épargne d'abord" };
+M.ORDRE_METHODES = ["categories", "enveloppes", "503020", "zero", "epargne"];  // « 503020 » serait sinon listé en premier
 const parDepuis = (a, b) => a.depuis.localeCompare(b.depuis);
 M.methodeBudget = function (etat, mois) {
   let m = "categories";
@@ -1543,6 +1563,36 @@ M.budgetMois = function (etat, mois) {
   return { mois, methode, lignes, total, depensesMois: { valeur: r.depenses.valeur, ids: r.depenses.ids },
     horsBudget: { valeur: r.depenses.valeur - total.depense, ids: r.depenses.ids.filter((id) => !dansBudget.has(id)) },
     couvert: !ops.length || mois < premiere ? "aucun" : mois === premiere ? "partiel" : "complet", premiere: ops.length ? premiere : null };
+};
+
+/** Méthodes fondées sur les revenus du mois (spec 7.7). Revenus = M.indicateurs (salaire rattaché selon la règle du 25,
+ *  aides, remboursements exclus). Sans revenu importé ce mois-là, rien n'est calculé : « non disponible », jamais 0.
+ *  - 50/30/20 : besoins / envies / épargne en % des revenus ; les groupes de dépenses sont affectés à la main ;
+ *    l'épargne réelle = versements vers les comptes d'épargne suivis.
+ *  - Base zéro : revenus − (budgets du mois + épargne d'abord) = reste à affecter, qui doit tomber à 0.
+ *  - Épargne d'abord : montant mis de côté en premier ; reste à dépenser = revenus − ce montant − dépenses. */
+const valeurDatee = (hist, mois) => { let v = null; for (const h of [...(hist || [])].sort(parDepuis)) if (h.depuis <= mois) v = h; return v; };
+M.REPARTITION_DEFAUT = { besoins: 50, envies: 30, epargne: 20 };
+M.methodeRevenus = function (etat, mois) {
+  const ops = Object.values(etat.operations), r = M.indicateurs(etat, ops.filter((o) => M.moisDe(etat, o) === mois));
+  const b = M.budgetMois(etat, mois), rep = valeurDatee((etat.config.repartition || {}).historique, mois) || { ...M.REPARTITION_DEFAUT, depuis: null };
+  const roles = (etat.config.repartition || {}).groupes || {}, eav = valeurDatee(etat.config.epargneAvant, mois);
+  const revenus = r.revenus.valeur > 0 ? { valeur: r.revenus.valeur, ids: r.revenus.ids } : null;
+  const seaux = { besoins: { valeur: 0, ids: [] }, envies: { valeur: 0, ids: [] }, nonAffecte: { valeur: 0, ids: [], groupes: [] } };
+  for (const [g, x] of Object.entries(r.parGroupe)) {
+    const role = roles[g], s2 = role === "besoins" || role === "envies" ? seaux[role] : seaux.nonAffecte;
+    s2.valeur += x.valeur; s2.ids.push(...x.ids); if (s2 === seaux.nonAffecte && x.valeur) s2.groupes.push((M.groupe(etat, g) || { nom: g }).nom);
+  }
+  const epargneReelle = { valeur: r.misDeCote.valeur, ids: r.misDeCote.ids };
+  const cible = (pct) => revenus ? Math.round(revenus.valeur * pct / 100) : null;
+  const planifie = b.lignes.reduce((t, l) => t + l.montant, 0) + (eav && eav.montant ? eav.montant : 0);
+  return {
+    mois, revenus, couvert: b.couvert, repartition: rep, epargneAvant: eav ? eav.montant : null,
+    regle: { besoins: { ...seaux.besoins, cible: cible(rep.besoins), pct: rep.besoins }, envies: { ...seaux.envies, cible: cible(rep.envies), pct: rep.envies },
+      epargne: { ...epargneReelle, cible: cible(rep.epargne), pct: rep.epargne }, nonAffecte: seaux.nonAffecte },
+    zero: { planifie, budgets: b.lignes.reduce((t, l) => t + l.montant, 0), aAffecter: revenus ? revenus.valeur - planifie : null },
+    avant: { prevu: eav ? eav.montant : null, reel: epargneReelle, resteADepenser: revenus && eav ? revenus.valeur - eav.montant - r.depenses.valeur : null, depenses: r.depenses.valeur },
+  };
 };
 
 M.bornesRevue = function (type, auj, decalage = 0) {

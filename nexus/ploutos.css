@@ -528,3 +528,8 @@ html.prive .pl-rec-tete .pl-montant, html.prive .pl-ech b, html.prive .pl-rec-in
 .pl-bud-actions { margin-left: auto; display: inline-flex; gap: 14px; }
 .pl-bud.depasse .pl-obj-barre span { background: var(--pl-corail); }
 .pl-bud:not(.depasse) .pl-obj-barre span { background: var(--pl-neige); opacity: .75; }
+/* Réglages des méthodes sur revenus (50/30/20, base zéro, épargne d'abord) */
+.pl-form > h4 { margin: 6px 0 -6px; font: 600 13px var(--pl-texte); color: var(--pl-neige); }
+.pl-form .pl-ligne { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.pl-form .pl-grille-champs { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 10px; }
+.pl-form .pl-ligne label, .pl-form .pl-grille-champs label { display: grid; gap: 6px; font: 600 12.5px/1.2 var(--pl-texte); color: var(--pl-doux); }
