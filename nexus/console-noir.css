@@ -1036,3 +1036,12 @@ html[data-theme="clair"] .ax-3d { background: radial-gradient(ellipse at 50% 40%
 .ct-confirme { font-size: 12.5px; color: var(--nt-texte-2); display: inline-flex; gap: 10px; align-items: center; }
 @media (max-width: 700px) { .ct-fiche { padding-left: 4px; } .ct-identite { grid-template-columns: minmax(0, 1fr); } }
 html.prive #contacts .ct-nom, html.prive #contacts .ct-fiche { filter: blur(6px); }
+/* PHÉMÈ · Calendrier économique */
+.ce-jours { display: grid; gap: 14px; }
+.ce-jour h4 { margin: 0 0 6px; font: 500 11px var(--nt-mono); letter-spacing: .08em; text-transform: uppercase; color: var(--nt-texte-3); }
+.ce-liste { list-style: none; margin: 0; padding: 0; }
+.ce { display: grid; grid-template-columns: 64px minmax(0, 1fr) auto; gap: 10px; align-items: baseline; padding: 7px 0; border-top: 1px solid var(--nt-bord-doux); font-size: 13.5px; }
+.ce:first-child { border-top: 0; }
+.ce-heure { color: var(--nt-texte-3); font-size: 12px; }
+.ce.principal > :nth-child(2) { font-weight: 600; }
+.ce-badge { font: 500 10px var(--nt-mono); letter-spacing: .08em; text-transform: uppercase; color: var(--nt-pheme); border: 1px solid color-mix(in srgb, var(--nt-pheme) 40%, transparent); border-radius: 99px; padding: 1px 7px; }
