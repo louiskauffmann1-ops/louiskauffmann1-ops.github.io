@@ -649,7 +649,7 @@ kbd {
 }
 </style>
 <link rel="stylesheet" href="noir-tech.css?v=3">
-<link rel="stylesheet" href="console-noir.css?v=26">
+<link rel="stylesheet" href="console-noir.css?v=27">
 </head>
 <body>
 <div class="ambiance" aria-hidden="true"><div class="balayage"></div>
@@ -3345,7 +3345,86 @@ function vueAres(d) {
     el("div", { class: "ax-grille", style: "margin-top:18px" }, records, seances),
     el("div", { style: "margin-top:18px" }, carteMuscles(a, d)),
     a.calendrier ? el("div", { style: "margin-top:18px", id: "ax-regularite" }, carteRegularite(a, d)) : null,
-    a.exercices ? el("div", { style: "margin-top:18px", id: "ax-exercices" }, carteExercices(a, d)) : null);
+    a.exercices ? el("div", { style: "margin-top:18px", id: "ax-exercices" }, carteExercices(a, d)) : null,
+    a.calendrier ? el("div", { style: "margin-top:18px", id: "ax-periodes" }, carteAnalyseAres(a, d)) : null);
+}
+/* Analyse périodique ARÈS (spec 9.14) : dernière séance, semaine, mois, trimestre, année, dates choisies.
+   L'objectif d'une période est calculé semaine par semaine avec l'objectif applicable à chaque semaine, au prorata
+   des jours exacts couverts (jamais « objectif × 4 » pour un mois). L'historique des objectifs est noté sur cet appareil
+   à chaque changement ; avant la première valeur notée, l'objectif actuel est appliqué et c'est dit. */
+let analyseAres = { periode: "mois", decalage: 0, du: "", au: "" };
+function objectifsAres(a) {
+  const h = lireJson("nexus-ares-objectifs", []);
+  if (a.objectif != null && (!h.length || h[h.length - 1].objectif !== a.objectif)) { h.push({ depuis: h.length ? jourParis(new Date()) : null, objectif: a.objectif }); garderJson("nexus-ares-objectifs", h); }
+  return h;
+}
+function objectifAu(h, iso) { let o = null; for (const x of h) if (!x.depuis || x.depuis <= iso) o = x.objectif; return o; }
+function bornesAres(choix, auj) {
+  const [a, m] = auj.split("-").map(Number), fin = (an, mo) => new Date(Date.UTC(an, mo, 0)).toISOString().slice(0, 10), k = choix.decalage;
+  if (choix.periode === "semaine") { const l = decalerJour(auj, -(jourSemaine(auj) - 1) + 7 * k); return { du: l, au: decalerJour(l, 6) }; }
+  if (choix.periode === "mois") { const x = new Date(Date.UTC(a, m - 1 + k, 1)); return { du: x.toISOString().slice(0, 10), au: fin(x.getUTCFullYear(), x.getUTCMonth() + 1) }; }
+  if (choix.periode === "trimestre") { const x = new Date(Date.UTC(a, Math.floor((m - 1) / 3) * 3 + 3 * k, 1)); return { du: x.toISOString().slice(0, 10), au: fin(x.getUTCFullYear(), x.getUTCMonth() + 3) }; }
+  if (choix.periode === "annee") return { du: `${a + k}-01-01`, au: `${a + k}-12-31` };
+  const du = choix.du || decalerJour(auj, -29), au = choix.au && choix.au >= du ? choix.au : auj;
+  return { du, au };
+}
+function statsAres(a, h, du, au, auj) {
+  const fin = au < auj ? au : auj, jours = a.calendrier.jours.filter((j) => j.date >= du && j.date <= fin);
+  const depuis = a.calendrier.depuis, debutLu = depuis && depuis > du ? depuis : du;
+  // Objectif : pour chaque semaine (lundi-dimanche) touchée, objectif applicable × jours couverts / 7.
+  let objectif = 0, semainesPleines = 0, aLObjectif = 0, sansObjectif = false;
+  for (let l = decalerJour(debutLu, -(jourSemaine(debutLu) - 1)); l <= fin; l = decalerJour(l, 7)) {
+    const d1 = l < debutLu ? debutLu : l, d2 = decalerJour(l, 6) > fin ? fin : decalerJour(l, 6);
+    const n = Math.round((Date.parse(d2) - Date.parse(d1)) / 864e5) + 1, o = objectifAu(h, l);
+    if (o == null) { sansObjectif = true; continue; }
+    objectif += o * n / 7;
+    if (n === 7) { semainesPleines++; if (a.calendrier.jours.filter((j) => j.date >= l && j.date <= decalerJour(l, 6)).reduce((t2, j) => t2 + j.seances, 0) >= o) aLObjectif++; }
+  }
+  return { seances: jours.reduce((t2, j) => t2 + j.seances, 0), joursActifs: jours.length, minutes: jours.reduce((t2, j) => t2 + (j.minutes || 0), 0),
+    volume: jours.reduce((t2, j) => t2 + (j.volume || 0), 0), objectif: Math.round(objectif * 10) / 10, semainesPleines, aLObjectif, sansObjectif,
+    partiel: depuis && depuis > du, futur: au > auj, debutLu };
+}
+function carteAnalyseAres(a, d) {
+  const auj = jourParis(new Date()), h = objectifsAres(a);
+  const redessiner = () => { const z = $("ax-periodes"); if (z) z.replaceChildren(carteAnalyseAres(a, d)); };
+  const ch = analyseAres;
+  const PERIODES = [["derniere", "Dernière séance"], ["semaine", "Semaine"], ["mois", "Mois"], ["trimestre", "Trimestre"], ["annee", "Année"], ["perso", "Dates choisies"]];
+  const barre = el("div", { class: "hx-barre ap-barre" },
+    segment(PERIODES, ch.periode, (v) => { ch.periode = v; ch.decalage = 0; redessiner(); }, "Période d'analyse"),
+    ["semaine", "mois", "trimestre", "annee"].includes(ch.periode) ? el("span", { class: "ap-nav" },
+      el("button", { type: "button", class: "nt-lien", "aria-label": "Période précédente", onclick: () => { ch.decalage--; redessiner(); } }, "‹"),
+      el("button", { type: "button", class: "nt-lien", "aria-label": "Période suivante", disabled: ch.decalage >= 0, onclick: () => { ch.decalage++; redessiner(); } }, "›")) : null,
+    ch.periode === "perso" ? el("span", { class: "ap-dates" },
+      el("input", { type: "date", value: bornesAres(ch, auj).du, "aria-label": "Du", onchange: (e) => { ch.du = e.target.value; redessiner(); } }),
+      el("input", { type: "date", value: bornesAres(ch, auj).au, "aria-label": "Au", onchange: (e) => { ch.au = e.target.value; redessiner(); } })) : null);
+  const fmtMin = (m) => Math.floor(m / 60) + " h " + String(Math.round(m % 60)).padStart(2, "0");
+  let corps;
+  if (ch.periode === "derniere") {
+    const x = a.dernieres && a.dernieres[0];
+    corps = x ? el("div", { class: "ap-derniere" }, el("b", null, x.titre), el("span", null, fmtJourLong.format(new Date(x.date)) + " · " + x.minutes + " min · " + kg(x.volume) + " kg"),
+      el("span", { class: "ap-exos" }, (x.exercices || []).join(" · ") || "exercices non détaillés"),
+      el("small", null, "Il y a " + -joursEntre(jourParis(new Date(x.date))) + " jour(s)."))
+      : el("div", { class: "nt-vide" }, "Aucune séance lue.");
+  } else {
+    const b = bornesAres(ch, auj), st = statsAres(a, h, b.du, b.au, auj);
+    const nb = Math.round((Date.parse(b.au) - Date.parse(b.du)) / 864e5) + 1, pd = decalerJour(b.du, -nb), pa = decalerJour(b.du, -1);
+    const prec = statsAres(a, h, pd, pa, auj);
+    const cmp = (v, p) => p == null || prec.partiel && prec.seances === 0 ? "" : v > p ? " ▲ " + (v - p) : v < p ? " ▼ " + (p - v) : " =";
+    const nomP = (ch.periode === "perso" ? "Du " : "") + fmtJour.format(new Date(b.du + "T12:00:00")) + " au " + fmtJour.format(new Date(b.au + "T12:00:00"));
+    corps = el("div", null,
+      el("h3", { class: "ap-titre" }, nomP),
+      st.partiel ? el("p", { class: "hx-note" }, "Historique Hevy lu à partir du " + fmtJour.format(new Date(st.debutLu + "T12:00:00")) + " : avant, la donnée n'est pas disponible (ce n'est pas du repos).") : null,
+      el("div", { class: "an-chiffres" },
+        el("div", { class: "an-chiffre" }, el("b", null, String(st.seances)), el("span", null, "Séances" + cmp(st.seances, prec.seances)), el("small", null, st.objectif ? "objectif " + String(st.objectif).replace(".", ",") + " sur la période" : "objectif non disponible")),
+        el("div", { class: "an-chiffre" }, el("b", null, String(st.joursActifs)), el("span", null, "Jours actifs")),
+        el("div", { class: "an-chiffre" }, el("b", null, fmtMin(st.minutes)), el("span", null, "Temps d'entraînement")),
+        el("div", { class: "an-chiffre" }, el("b", null, kg(st.volume) + " kg"), el("span", null, "Volume")),
+        el("div", { class: "an-chiffre" }, el("b", null, st.semainesPleines ? st.aLObjectif + " / " + st.semainesPleines : "—"), el("span", null, "Semaines complètes à l'objectif"))),
+      el("p", { class: "hx-note" }, "Objectif = pour chaque semaine, l'objectif applicable × jours couverts ÷ 7." +
+        (h.length && !h[0].depuis ? " Objectif actuel (" + h[0].objectif + " séances / semaine) appliqué à tout l'historique : aucun changement enregistré avant." : "") +
+        (st.futur ? " La période n'est pas finie : comptée jusqu'à aujourd'hui, objectif sur toute la période." : "") + " Comparaison avec la période précédente de même durée."));
+  }
+  return carte("ares", "ares", "Analyse périodique", barre, corps, piedInfo("Séances notées dans Hevy", "Hevy " + sync(d), fraicheur().etat === "ok" ? "ok" : "alerte"));
 }
 /* Régularité (heatmap) : un carré par jour. Plein = entraînement, vide = pas de séance notée dans Hevy,
    pointillés = avant la période lue (donnée indisponible, pas un jour de repos). */

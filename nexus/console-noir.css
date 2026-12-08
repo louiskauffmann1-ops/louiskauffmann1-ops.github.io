@@ -781,3 +781,15 @@ button.bl-valeur:hover { text-decoration-color: var(--m); }
 .an-l .alerte { color: var(--nt-alerte); }
 .an-l small { color: var(--nt-texte-3); }
 @media (max-width: 760px) { .an-l { grid-template-columns: minmax(0, 1.3fr) repeat(5, minmax(0, .7fr)); font-size: 12px; gap: 6px; } .an-t { font-size: 9.5px; } }
+
+/* ---------- ARÈS : analyse périodique (.ap-*) ---------- */
+.ap-barre { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; }
+.ap-nav .nt-lien { font-size: 18px; min-width: 36px; min-height: 36px; justify-content: center; }
+.ap-dates { display: inline-flex; gap: 8px; }
+.ap-dates input { background: var(--nt-surface); color: var(--nt-texte); border: 1px solid var(--nt-bord); border-radius: 8px; padding: 6px 9px; font: inherit; font-size: 13px; min-height: 36px; }
+.ap-titre { margin: 14px 0 6px; font-size: 16px; font-weight: 600; }
+.ap-derniere { display: flex; flex-direction: column; gap: 4px; padding: 10px 0; }
+.ap-derniere b { font-size: 17px; }
+.ap-derniere span { font-size: 13.5px; color: var(--nt-texte-2); }
+.ap-derniere small { font-size: 12px; color: var(--nt-texte-3); }
+@media (max-width: 760px) { .ap-nav .nt-lien { min-width: 44px; min-height: 44px; } }
