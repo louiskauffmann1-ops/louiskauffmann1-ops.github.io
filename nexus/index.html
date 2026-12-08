@@ -649,7 +649,7 @@ kbd {
 }
 </style>
 <link rel="stylesheet" href="noir-tech.css?v=3">
-<link rel="stylesheet" href="console-noir.css?v=36">
+<link rel="stylesheet" href="console-noir.css?v=37">
 </head>
 <body>
 <div class="ambiance" aria-hidden="true"><div class="balayage"></div>
@@ -821,6 +821,7 @@ kbd {
 </aside>
 
 <script src="ares-carte.js?v=1"></script>
+<script src="contacts-moteur.js?v=1"></script>
 <script src="ares-moteur.js?v=3"></script>
 <script>
 "use strict";
@@ -2168,6 +2169,7 @@ function vueHermes(d) {
     el("div", { class: "hx-grille hx-bas" }, el("div", { id: "en-attente" }, carteAttente(d)), el("div", { id: "decisions" }, carteDecisions())),
     el("div", { id: "engagements", style: "margin-top:18px" }, carteEngagements(d)),
     el("div", { id: "projets", style: "margin-top:18px" }, carteProjets(d)),
+    el("div", { id: "contacts", style: "margin-top:18px" }, carteContacts(d)),
     h.bilan ? el("div", { class: "s12", style: "margin-top:18px" }, panneau("Bilan des tâches", el("span", { class: "meta" }, h.bilan.faites_total + " BOUCLÉES AU TOTAL"), "", bilanTaches(h.bilan), analyseHermes(d))) : null);
 }
 
@@ -2463,6 +2465,116 @@ function carteEngagements(d) {
       : el("div", { class: "nt-vide" }, tous.length ? "Rien dans ce filtre." : "Aucun engagement noté.", el("span", { class: "sous" }, tous.length ? "" : "Note ce que tu as promis et ce qu'on t'a promis, avec une échéance.")),
     el("p", { class: "hx-note" }, "Aucune détection automatique : un engagement noté depuis un mail reste « potentiel » tant que tu ne l'as pas validé."),
     piedInfo(n("depasse") ? n("depasse") + " dépassé" + (n("depasse") > 1 ? "s" : "") : tous.length + " engagement" + (tous.length > 1 ? "s" : ""), "Sur cet appareil", n("depasse") ? "alerte" : "inconnu"));
+}
+
+/* Contacts (§5.13) : une fiche par personne, à partir des adresses vues dans les données (mails reçus 3 jours,
+   envoyés 30 jours, invités d'agenda) et des fiches enregistrées sur cet appareil (nexus-contacts).
+   Moteur sans IA dans contacts-moteur.js. Espace perso / pro choisi à la main, jamais deviné ;
+   les doublons sont proposés, fusionnés seulement après confirmation, et la fusion s'annule. */
+const lireContacts = () => lireJson("nexus-contacts", { fiches: [], pasDoublons: [], ignorees: [] });
+let contactsChoix = { espace: "tous", recherche: "", ouvert: null, edition: false, nouveau: false, fusion: null, suppression: null };
+// Aperçu avant fusion : ce qui sera gardé, ce qui sera réuni.
+function apercuFusion(x, confirmer, annuler) {
+  const a = x.a, b = x.b, adresses = [...new Set([...a.adresses, ...b.adresses])];
+  return el("div", { class: "ct-apercu", role: "group", "aria-label": "Aperçu de la fusion" },
+    el("p", null, "Après fusion : ", el("b", null, a.nom), " · " + adresses.join(", ")),
+    el("ul", null, el("li", null, "Entreprise : " + (a.entreprise || b.entreprise || "non renseignée")), el("li", null, "Espace : " + ESPACES_CONTACT[a.espace || b.espace || ""]),
+      el("li", null, "Historique : " + (a.echanges.length + b.echanges.length) + " échange(s), " + (a.rendezVous.length + b.rendezVous.length) + " rendez-vous"),
+      el("li", null, "Notes : " + ([a.notes, b.notes].filter(Boolean).length ? "les deux sont gardées, l'une après l'autre" : "aucune"))),
+    el("div", { class: "dl-boutons" }, el("button", { type: "button", class: "nt-btn", onclick: confirmer }, "Confirmer la fusion"), el("button", { type: "button", class: "nt-lien", onclick: annuler }, "Annuler")),
+    el("small", { class: "pr-regle" }, "La fusion s'annule à tout moment avec « Séparer » sur la fiche."));
+}
+const ESPACES_CONTACT = { pro: "Pro", perso: "Perso", "": "Non classé" };
+function sourcesContacts(d) {
+  const sem = d.chronos.semaine, vus = new Set(), evenements = [];
+  for (const e of [...d.chronos.aujourdhui, ...d.chronos.bientot, ...(sem && !sem.erreur ? sem.evenements || [] : [])]) {
+    if (!(e.participants || []).length) continue; const k = (e.debut || e.date) + "|" + e.titre; if (vus.has(k)) continue; vus.add(k); evenements.push(e);
+  }
+  return { mails: d.hermes.mails || [], envoyes: ((d.hermes.envoyes || {}).fils) || [], evenements, projets: lireProjets(), engagements: lireEngagements(), decisions: lireDecisions(), maintenant: new Date().toISOString() };
+}
+function carteContacts(d) {
+  const C = window.NexusContacts, ch = contactsChoix, store = lireContacts();
+  const redessiner = () => { const z = $("contacts"); if (z) z.replaceChildren(carteContacts(d)); };
+  const garder = (s2) => { garderJson("nexus-contacts", s2); redessiner(); };
+  const tous = C.annuaire(sourcesContacts(d), store), doubles = C.doublons(tous, store);
+  const q = C.sansAccent(ch.recherche);
+  const filtre = (c) => (ch.espace === "tous" || (ch.espace === "detectes" ? !c.fiche : (c.espace || "") === (ch.espace === "nonclasse" ? "" : ch.espace)))
+    && (!q || C.sansAccent([c.nom, c.entreprise, c.fonction, ...c.adresses].join(" ")).includes(q));
+  const visibles = tous.filter(filtre);
+  const n = (k) => k === "tous" ? tous.length : k === "detectes" ? tous.filter((c) => !c.fiche).length : tous.filter((c) => (c.espace || "") === (k === "nonclasse" ? "" : k)).length;
+  const derniere = (c) => c.derniere ? (c.derniere.genre === "reçu" ? "mail reçu " : c.derniere.genre === "envoyé" ? "mail envoyé " : "rendez-vous ") + quand(c.derniere.quand) : "aucune interaction dans les données lues";
+  const recherche = el("input", { type: "search", placeholder: "Chercher un nom, une adresse, une entreprise", "aria-label": "Chercher un contact", value: ch.recherche,
+    oninput: (e) => { ch.recherche = e.target.value; const pos = e.target.selectionStart; redessiner(); const r = document.querySelector("#contacts input[type=search]"); if (r) { r.focus(); r.setSelectionRange(pos, pos); } } });
+  const ouvert = ch.ouvert && tous.find((c) => c.id === ch.ouvert);
+  return carte("hermes", "hermes", "Contacts",
+    el("div", { class: "hx-barre" }, segment([["tous", "Carnet complet", n("tous")], ["pro", "Pro", n("pro")], ["perso", "Perso", n("perso")], ["nonclasse", "Non classés", n("nonclasse")], ["detectes", "Détectés", n("detectes")]],
+      ch.espace, (v) => { ch.espace = v; redessiner(); }, "Espace des contacts"),
+      el("button", { type: "button", class: "nt-lien", onclick: () => { ch.nouveau = true; ch.ouvert = null; redessiner(); } }, "+ Nouvelle fiche")),
+    recherche,
+    doubles.length ? el("div", { class: "ct-doublons", role: "group", "aria-label": "Doublons possibles" }, doubles.slice(0, 5).map((x) => el("div", { class: "ct-doublon" },
+      el("span", null, "Doublon possible (" + x.raison + ") : ", el("b", null, x.a.nom), " ", el("small", null, x.a.adresses.join(", ")), " et ", el("b", null, x.b.nom), " ", el("small", null, x.b.adresses.join(", "))),
+      x.bloque ? el("small", { class: "ct-bloque" }, x.bloque) : el("button", { type: "button", class: "nt-lien", onclick: () => { ch.fusion = C.clePaire(x.a.id, x.b.id); redessiner(); } }, "Fusionner…"),
+      el("button", { type: "button", class: "nt-lien", onclick: () => { garder({ ...store, pasDoublons: [...(store.pasDoublons || []), C.clePaire(x.a.id, x.b.id)] }); avis("Noté : ce ne sont pas les mêmes personnes."); } }, "Pas la même personne"),
+      ch.fusion === C.clePaire(x.a.id, x.b.id) && !x.bloque ? apercuFusion(x, () => { ch.fusion = null; garder(C.fusionner(store, x.a, x.b)); avis("Contacts fusionnés. « Séparer » sur la fiche annule la fusion."); }, () => { ch.fusion = null; redessiner(); }) : null))) : null,
+    ch.nouveau ? formContact(null, store, garder) : null,
+    visibles.length ? el("ul", { class: "ct-liste" }, visibles.slice(0, 60).map((c) => el("li", { class: "ct" + (ouvert && ouvert.id === c.id ? " ouvert" : ""), "data-contact": c.id },
+      el("button", { type: "button", class: "ct-tete", "aria-expanded": String(!!(ouvert && ouvert.id === c.id)), onclick: () => { ch.ouvert = ch.ouvert === c.id ? null : c.id; ch.edition = false; ch.nouveau = false; redessiner(); } },
+        el("span", { class: "ct-initiales", "aria-hidden": "true" }, c.nom.split(/[\s.]+/).filter(Boolean).slice(0, 2).map((x) => x[0].toUpperCase()).join("")),
+        el("span", { class: "ct-nom" }, el("b", null, c.nom), el("small", null, [c.entreprise, c.fonction].filter(Boolean).join(" · ") || c.adresses[0] || "sans adresse")),
+        el("span", { class: "ct-espace " + (c.fiche ? c.espace || "nonclasse" : "detecte") }, c.fiche ? ESPACES_CONTACT[c.espace || ""] : "Détecté"),
+        el("small", { class: "ct-derniere" }, derniere(c))),
+      ouvert && ouvert.id === c.id ? ficheContact(c, store, garder) : null)))
+      : el("div", { class: "nt-vide" }, tous.length ? "Aucun contact dans ce filtre." : "Aucun contact pour l'instant.", el("span", { class: "sous" }, tous.length ? "" : "Les adresses des mails et des invitations apparaîtront ici ; tu peux aussi créer une fiche.")),
+    visibles.length > 60 ? el("p", { class: "hx-note" }, (visibles.length - 60) + " autres : affine la recherche.") : null,
+    el("p", { class: "hx-note" }, "Rien n'est classé perso ou pro automatiquement, et rien n'est fusionné sans ta confirmation. L'entreprise n'est jamais devinée : le domaine de l'adresse n'est qu'un indice."),
+    piedInfo(tous.filter((c) => c.fiche).length + " fiche" + (tous.filter((c) => c.fiche).length > 1 ? "s" : "") + " · " + n("detectes") + " détecté" + (n("detectes") > 1 ? "s" : ""),
+      "Gmail et Google Agenda " + sync(d) + " · fiches sur cet appareil", doubles.length ? "alerte" : "inconnu"));
+}
+function formContact(c, store, garder) {
+  const C = window.NexusContacts, ch = contactsChoix;
+  const champ = (nom, etiquette, valeur, attrs = {}) => el("label", { class: "ct-champ" }, etiquette, el("input", { name: nom, value: valeur || "", ...attrs }));
+  const espace = el("select", { name: "espace" }, Object.entries(ESPACES_CONTACT).map(([v, t]) => el("option", { value: v, selected: ((c && c.espace) || "") === v }, t)));
+  return el("form", { class: "ct-form", "aria-label": c ? "Modifier la fiche" : "Nouvelle fiche", onsubmit: (e) => {
+    e.preventDefault(); const f = new FormData(e.target), nom = f.get("nom").trim(); if (!nom) return;
+    const champs = { nom, entreprise: f.get("entreprise").trim(), fonction: f.get("fonction").trim(), espace: f.get("espace"), notes: f.get("notes").trim(), adresses: f.get("adresses").split(/[\s,;]+/) };
+    const r = C.enregistrer(store, c || { fiche: false, nom, adresses: [] }, champs);
+    ch.ouvert = r.id; ch.edition = false; ch.nouveau = false; garder(r.store); avis("Fiche enregistrée.");
+  } },
+    el("div", { class: "ct-grille" }, champ("nom", "Nom", c && c.nom, { required: true, maxlength: 80 }), champ("adresses", "Adresses mail (séparées par des virgules)", c && c.adresses.join(", "), { maxlength: 300 }),
+      champ("entreprise", "Entreprise", c && c.entreprise, { maxlength: 80, placeholder: c && c.indice ? "indice : " + c.indice : "" }), champ("fonction", "Fonction", c && c.fonction, { maxlength: 80 }),
+      el("label", { class: "ct-champ" }, "Espace", espace)),
+    el("label", { class: "ct-champ" }, "Notes", el("textarea", { name: "notes", rows: 3, maxlength: 2000 }, (c && c.notes) || "")),
+    el("div", { class: "dl-boutons" }, el("button", { class: "nt-btn", type: "submit" }, "Enregistrer"),
+      el("button", { class: "nt-lien", type: "button", onclick: () => { ch.edition = false; ch.nouveau = false; garder(lireContacts()); } }, "Annuler")));
+}
+function ficheContact(c, store, garder) {
+  const C = window.NexusContacts, ch = contactsChoix;
+  if (ch.edition) return el("div", { class: "ct-fiche" }, formContact(c, store, garder));
+  const section = (titre, regle, items, vide) => el("section", { class: "ct-section", "aria-label": titre }, el("h4", null, titre),
+    items.length ? el("ul", { class: "pr-liste" }, items) : el("p", { class: "pr-vide" }, vide), el("small", { class: "pr-regle" }, regle));
+  const ligne = (x) => el("li", null, x.lien ? lien(x.lien, { class: "nt-lien" }, x.titre || "(sans objet)") : el("span", null, x.titre || "(sans objet)"), el("small", null, x.genre + " · " + quand(x.quand) + (x.aVenir ? " · à venir" : "")));
+  return el("div", { class: "ct-fiche" },
+    el("dl", { class: "ct-identite" },
+      el("dt", null, "Adresse" + (c.adresses.length > 1 ? "s" : "")), el("dd", null, c.adresses.length ? c.adresses.map((a) => el("a", { href: "mailto:" + a, class: "nt-lien" }, a)) : "aucune"),
+      el("dt", null, "Entreprise"), el("dd", null, c.entreprise || (c.indice ? el("span", { class: "ct-indice" }, "non renseignée (domaine : " + c.indice + ")") : "non renseignée")),
+      el("dt", null, "Fonction"), el("dd", null, c.fonction || "non renseignée"),
+      el("dt", null, "Espace"), el("dd", null, c.fiche ? ESPACES_CONTACT[c.espace || ""] : "non classé (contact détecté, pas encore enregistré)"),
+      el("dt", null, "Dernière interaction"), el("dd", null, c.derniere ? c.derniere.genre + " · " + quand(c.derniere.quand) + " · " + c.derniere.source : "aucune dans les données lues")),
+    c.notes ? el("p", { class: "ct-notes" }, c.notes) : null,
+    el("div", { class: "bl-grille" },
+      section("Échanges", "mails reçus (3 derniers jours) et envoyés (30 jours) avec une de ses adresses", c.echanges.slice(0, 10).map(ligne), "Aucun échange dans les mails lus."),
+      section("Rendez-vous", "invitations Google Agenda (semaine en cours et 7 prochains jours) où il est invité", c.rendezVous.slice(0, 8).map(ligne), "Aucun rendez-vous dans l'agenda lu."),
+      section("Projets associés", "projets dont le champ « contacts » cite son nom ou son adresse", c.projets.map((p) => el("li", null, el("b", null, p.nom), el("small", null, p.statut || ""))), "Aucun projet ne le cite."),
+      section("Engagements", "engagements notés avec son adresse ou son nom", c.engagements.map((x) => el("li", null, el("span", null, x.texte), el("small", null, (x.qui === "moi" ? "promis par moi" : "promis par lui ou elle") + " · " + NOMS_ENGAGEMENT[etatEngagement(x)]))), "Aucun engagement noté."),
+      section("Décisions", "décisions du journal dont les participants le citent", c.decisions.map((x) => el("li", null, el("span", null, x.titre), el("small", null, x.date || ""))), "Aucune décision ne le cite.")),
+    el("div", { class: "dl-boutons" },
+      el("button", { type: "button", class: "nt-btn", onclick: () => { ch.edition = true; garder(lireContacts()); } }, c.fiche ? "Modifier la fiche" : "Enregistrer en fiche"),
+      c.fusion ? el("button", { type: "button", class: "nt-lien", onclick: () => { garder(C.separer(store, c.id)); avis("Fusion annulée."); } }, "Séparer (annuler la fusion du " + fmtJour.format(new Date(c.fusion.t)) + ")") : null,
+      c.fiche ? (ch.suppression === c.id
+        ? el("span", { class: "ct-confirme" }, "Ses notes seront perdues. ", el("button", { type: "button", class: "nt-lien danger", onclick: () => { ch.ouvert = null; ch.suppression = null; garder({ ...store, fiches: store.fiches.filter((f) => f.id !== c.id) }); avis("Fiche supprimée."); } }, "Confirmer la suppression"),
+          el("button", { type: "button", class: "nt-lien", onclick: () => { ch.suppression = null; garder(lireContacts()); } }, "Annuler"))
+        : el("button", { type: "button", class: "nt-lien danger", onclick: () => { ch.suppression = c.id; garder(lireContacts()); } }, "Supprimer la fiche"))
+        : el("button", { type: "button", class: "nt-lien", onclick: () => { ch.ouvert = null; garder({ ...store, ignorees: [...(store.ignorees || []), ...c.adresses] }); avis("Adresse masquée des contacts."); } }, "Masquer cette adresse")));
 }
 
 /* Préparation d'un rendez-vous (§5.14) : uniquement par associations et règles, sans synthèse générée.

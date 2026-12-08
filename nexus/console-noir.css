@@ -1000,3 +1000,39 @@ html[data-theme="clair"] .ax-3d { background: radial-gradient(ellipse at 50% 40%
 .ax-anat .ax-vue svg { max-height: 520px; margin: 0 auto; }
 .ax-mi .ax-mu-corps { grid-template-columns: minmax(340px, 440px) minmax(0, 1fr); }
 @media (max-width: 1100px) { .ax-mi .ax-mu-corps { grid-template-columns: minmax(0, 1fr); } }
+/* HERMÈS · Contacts (§5.13) */
+#contacts input[type=search] { width: 100%; box-sizing: border-box; background: var(--nt-surface); color: var(--nt-texte); border: 1px solid var(--nt-bord); border-radius: 8px; padding: 8px 10px; font: inherit; font-size: 13px; margin: 4px 0 10px; }
+.ct-liste { list-style: none; margin: 0; padding: 0; }
+.ct { border-top: 1px solid var(--nt-bord-doux); }
+.ct:first-child { border-top: 0; }
+.ct-tete { width: 100%; display: grid; grid-template-columns: 34px minmax(0, 1fr) auto; gap: 2px 12px; align-items: center; background: none; border: 0; color: inherit; font: inherit; text-align: left; padding: 10px 4px; cursor: pointer; min-height: 44px; }
+.ct-tete:hover { background: var(--nt-surface); }
+.ct-initiales { grid-row: span 2; width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; font: 600 11.5px var(--nt-mono); color: var(--nt-texte-2); background: var(--nt-surface-haute); border: 1px solid var(--nt-bord); }
+.ct-nom { display: flex; flex-direction: column; min-width: 0; }
+.ct-nom b { font-weight: 600; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ct-nom small, .ct-derniere { font-size: 12px; color: var(--nt-texte-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ct-derniere { grid-column: 2 / -1; }
+.ct-espace { font: 500 10.5px var(--nt-mono); letter-spacing: .08em; text-transform: uppercase; color: var(--nt-texte-2); border: 1px solid var(--nt-bord); border-radius: 99px; padding: 2px 8px; justify-self: end; }
+.ct-espace.pro { color: var(--nt-hermes); border-color: color-mix(in srgb, var(--nt-hermes) 40%, transparent); }
+.ct-espace.perso { color: var(--nt-chronos); border-color: color-mix(in srgb, var(--nt-chronos) 40%, transparent); }
+.ct-espace.detecte { border-style: dashed; color: var(--nt-texte-3); }
+.ct-fiche { padding: 4px 4px 16px 46px; }
+.ct-identite { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 6px 16px; margin: 4px 0 12px; font-size: 13px; }
+.ct-identite dt { color: var(--nt-texte-3); font: 500 11px var(--nt-mono); letter-spacing: .06em; text-transform: uppercase; padding-top: 2px; }
+.ct-identite dd { margin: 0; display: flex; flex-wrap: wrap; gap: 4px 12px; }
+.ct-indice { color: var(--nt-texte-3); }
+.ct-notes { white-space: pre-wrap; font-size: 13px; background: var(--nt-surface); border-left: 2px solid var(--nt-hermes); padding: 8px 10px; border-radius: 0 8px 8px 0; }
+.ct-section h4 { margin: 0 0 6px; font-size: 13px; }
+.ct-doublons { display: flex; flex-direction: column; gap: 6px; margin-bottom: 10px; }
+.ct-doublon { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; font-size: 13px; padding: 8px 10px; border: 1px dashed color-mix(in srgb, var(--nt-alerte, #DDB32C) 50%, var(--nt-bord)); border-radius: 8px; }
+.ct-doublon small { color: var(--nt-texte-3); }
+.ct-bloque { color: var(--nt-alerte, #DDB32C) !important; }
+.ct-apercu { flex-basis: 100%; background: var(--nt-surface); border-radius: 8px; padding: 10px 12px; font-size: 13px; }
+.ct-apercu ul { margin: 6px 0; padding-left: 18px; color: var(--nt-texte-2); }
+.ct-form { display: flex; flex-direction: column; gap: 10px; margin: 6px 0 14px; }
+.ct-grille { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px; }
+.ct-champ { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--nt-texte-3); }
+.ct-champ input, .ct-champ select, .ct-champ textarea { background: var(--nt-surface); color: var(--nt-texte); border: 1px solid var(--nt-bord); border-radius: 8px; padding: 8px 10px; font: inherit; font-size: 13px; }
+.ct-confirme { font-size: 12.5px; color: var(--nt-texte-2); display: inline-flex; gap: 10px; align-items: center; }
+@media (max-width: 700px) { .ct-fiche { padding-left: 4px; } .ct-identite { grid-template-columns: minmax(0, 1fr); } }
+html.prive #contacts .ct-nom, html.prive #contacts .ct-fiche { filter: blur(6px); }

@@ -1619,3 +1619,65 @@ test("ARÈS : carte 3D interactive (choix au clic, isolation, retour), styles r�
     s.close();
   }
 });
+
+test("HERMÈS : contacts détectés, fiche, espace manuel, doublon avec aperçu, fusion puis séparation", { skip: !playwright && "Playwright absent" }, async () => {
+  const s = await serveur();
+  const navigateur = await playwright.chromium.launch();
+  try {
+    const page = await navigateur.newPage({ viewport: { width: 1440, height: 900 } });
+    const erreurs = [];
+    page.on("pageerror", (e) => erreurs.push(e.message));
+    await page.clock.install({ time: new Date(MAINTENANT) });
+    const d = donnees();
+    d.hermes.mails[0] = { ...d.hermes.mails[0], de: "Alice Fictive", adresse: "alice.fictive@atlas-exemple.fr", objet: "Devis Atlas" };
+    d.hermes.mails[1] = { ...d.hermes.mails[1], de: "alice.fictive@gmail.com", adresse: "alice.fictive@gmail.com", objet: "Dîner samedi" };
+    d.hermes.envoyes = { fils: [{ fil: "f1", id: "x1", a: "Alice Fictive", a_adresse: "alice.fictive@atlas-exemple.fr", objet: "Planning Atlas", envoye: "2026-12-05T10:00:00+00:00", messages: 1, repondu: false, reponse: null, lien: "https://mail.google.com/mail/u/0/#all/f1" }] };
+    d.chronos.bientot[0] = { ...d.chronos.bientot[0], titre: "Point projet Atlas", participants: [{ nom: "Alice Fictive", adresse: "alice.fictive@atlas-exemple.fr", reponse: "accepted" }] };
+    await page.addInitScript((x) => { window.NEXUS_DEMO = x; sessionStorage.setItem("nexus-demarre", "1");
+      localStorage.setItem("nexus-projets", JSON.stringify([{ id: "pj1", nom: "Atlas", statut: "actif", contacts: "Alice Fictive", jalons: [], sousTaches: [], taches: [], cree: "2026-12-01T10:00:00Z", historique: [] }])); }, d);
+    await page.goto(`http://127.0.0.1:${s.address().port}/index.html`);
+    await page.waitForSelector("#appli:not([hidden])");
+    await page.keyboard.press("2");
+    await page.waitForSelector("#contacts .ct-liste");
+    // Deux adresses détectées, rien de classé ni de fusionné d'office.
+    assert.equal(await page.locator("#contacts .ct").count(), 2);
+    assert.equal(await page.locator("#contacts .ct-espace.detecte").count(), 2);
+    assert.match(await page.innerText("#contacts .ct-doublons"), /Doublon possible \(même identifiant avant @\)/);
+    // Fiche : échanges, rendez-vous à venir, projet associé, indice de domaine (jamais pour gmail).
+    await page.click('#contacts [data-contact="d:alice.fictive@atlas-exemple.fr"] .ct-tete');
+    const fiche = await page.innerText("#contacts .ct-fiche");
+    assert.match(fiche, /non renseignée \(domaine : atlas-exemple\.fr\)/);
+    assert.match(fiche, /Devis Atlas/); assert.match(fiche, /Planning Atlas/);
+    assert.match(fiche, /Point projet Atlas[\s\S]*à venir/);
+    assert.match(fiche, /Projets associés\s*Atlas/);
+    // Enregistrer en fiche, espace Pro choisi à la main.
+    await page.click('#contacts button:has-text("Enregistrer en fiche")');
+    await page.fill('#contacts .ct-form input[name="entreprise"]', "Atlas");
+    await page.selectOption('#contacts .ct-form select[name="espace"]', "pro");
+    await page.fill('#contacts .ct-form textarea[name="notes"]', "Interlocutrice principale");
+    await page.click('#contacts .ct-form button[type="submit"]');
+    assert.equal(await page.locator("#contacts .ct-espace.pro").count(), 1);
+    await page.click('#contacts [role="tab"]:has-text("Pro")');
+    assert.equal(await page.locator("#contacts .ct").count(), 1);
+    await page.click('#contacts [role="tab"]:has-text("Carnet complet")');
+    // Fusion : aperçu, confirmation, puis séparation.
+    await page.click('#contacts button:has-text("Fusionner…")');
+    assert.match(await page.innerText("#contacts .ct-apercu"), /alice\.fictive@atlas-exemple\.fr, alice\.fictive@gmail\.com/);
+    assert.equal(await page.locator("#contacts .ct").count(), 2, "rien n'a bougé avant confirmation");
+    await page.click('#contacts button:has-text("Confirmer la fusion")');
+    assert.equal(await page.locator("#contacts .ct").count(), 1);
+    // La fiche fusionnée reste ouverte : l'historique des deux adresses est réuni.
+    assert.match(await page.innerText("#contacts .ct-fiche"), /Dîner samedi/);
+    await page.click('#contacts button:has-text("Séparer")');
+    assert.equal(await page.locator("#contacts .ct").count(), 2);
+    const store = JSON.parse(await page.evaluate(() => localStorage.getItem("nexus-contacts")));
+    assert.equal(store.fiches.length, 1); assert.equal(store.fiches[0].notes, "Interlocutrice principale");
+    // Recherche.
+    await page.fill("#contacts input[type=search]", "gmail");
+    assert.equal(await page.locator("#contacts .ct").count(), 1);
+    assert.deepEqual(erreurs, []);
+  } finally {
+    await navigateur.close();
+    s.close();
+  }
+});
