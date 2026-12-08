@@ -649,7 +649,7 @@ kbd {
 }
 </style>
 <link rel="stylesheet" href="noir-tech.css?v=3">
-<link rel="stylesheet" href="console-noir.css?v=46">
+<link rel="stylesheet" href="console-noir.css?v=47">
 </head>
 <body>
 <div class="ambiance" aria-hidden="true"><div class="balayage"></div>
@@ -5661,10 +5661,28 @@ function ouvrirIntegrations() {
       el("td", null, el("b", null, x.nom), el("small", null, x.type + " · " + x.comptes + (x.version ? " · " + x.version : ""))),
       el("td", null, el("span", { class: "ir-etat" }, mots[x.etat[0]] || x.etat[0]), el("small", null, x.etat[1])),
       el("td", null, x.synchro ? quand(x.synchro) : "inconnue"), el("td", null, x.frequence), el("td", null, x.autorisations), el("td", null, x.donnees), el("td", null, x.limites), el("td", null, x.cout)))))),
-    sectionSauvegarde());
+    sectionVerite(), sectionSauvegarde());
   $("fenetre-integrations").hidden = false; $("integrations-fermer").focus();
 }
 function fermerIntegrations() { $("fenetre-integrations").hidden = true; }
+/* Sources de vérité (spec 11.9) : qui fait autorité pour chaque type de donnée, et ce que NEXUS y ajoute.
+   NEXUS n'écrit jamais dans une source quand une annotation gardée chez lui suffit. */
+const SOURCES_VERITE = [
+  ["Mails", "Gmail", "libellés et archivage demandés par toi ; tâches tirées des mails, suivi « En attente de », espaces perso / pro gardés dans NEXUS"],
+  ["Événements externes", "Google Agenda", "aucune écriture sans ton clic (création seulement après nouvelle autorisation) ; préparation, scénarios et trajets gardés dans NEXUS"],
+  ["Entraînements saisis", "Hevy", "lecture seule ; objectifs, planning, cycles, correction exercice → muscle gardés dans NEXUS"],
+  ["Nutrition", "MyFitnessPal (export)", "lecture d'un fichier ; objectifs datés gardés dans NEXUS"],
+  ["Sommeil, FC, pas", "Garmin (export)", "lecture d'un fichier ; aucune valeur recalculée à la place de Garmin"],
+  ["Opérations financières", "Banques (relevés importés)", "jamais modifiées ; catégories, justifications, budgets, crédits et documents gardés dans le coffre PLOUTOS chiffré"],
+  ["Indicateurs et calendrier économiques", "Eurostat, BCE", "lecture seule ; révisions repérées et gardées par NEXUS"],
+  ["Actualités", "Flux RSS des éditeurs", "titres et liens seulement ; veille, suivis et bibliothèque gardés dans NEXUS"],
+  ["Préférences, associations, entités propres", "NEXUS", "tâches manuelles, projets, engagements, contacts, routines, règles : NEXUS fait autorité"],
+];
+function sectionVerite() {
+  return el("details", { class: "ir-verite" }, el("summary", null, "Sources de vérité : qui fait autorité"),
+    el("div", { class: "ir-table" }, el("table", null, el("thead", null, el("tr", null, ["Donnée", "Fait autorité", "Ce que NEXUS ajoute, et où"].map((h) => el("th", null, h)))),
+      el("tbody", null, SOURCES_VERITE.map(([a, b2, c]) => el("tr", null, el("td", null, a), el("td", { class: "ir-autorite" }, b2), el("td", null, c)))))));
+}
 /* Règles et automatisations (spec 11.8). Moteur déterministe dans regles-moteur.js ; ici, les faits lus dans les
    modules et l'affichage. Une règle ne fait qu'afficher (signal) ou proposer (suggestion) : rien n'est envoyé, créé
    ni modifié sans un clic. Prefs : nexus-regles (règles), nexus-regles-etat (sorties montrées, écartées, reportées),
