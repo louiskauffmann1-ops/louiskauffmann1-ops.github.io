@@ -1200,6 +1200,54 @@ test("PHÉMÈ : observatoire macro (valeur, période, source, révision, panne, 
   }
 });
 
+test("PHÉMÈ : suivi d'événements (propositions par mots-clés, ajout, ignorer, jalon, chronologie, note)", { skip: !playwright && "Playwright absent" }, async () => {
+  const s = await serveur();
+  const navigateur = await playwright.chromium.launch();
+  try {
+    const page = await navigateur.newPage({ viewport: { width: 1440, height: 900 } });
+    const erreurs = [];
+    page.on("pageerror", (e) => erreurs.push(e.message));
+    await page.clock.install({ time: new Date(MAINTENANT) });
+    const d = donnees();
+    d.pheme = [{ source: "Le Monde", rubrique: "À la une", erreur: false, articles: [
+      { titre: "Budget fictif : le vote approche", lien: "https://example.com/b1", date: "2026-12-06T08:00+00:00", resume: "" },
+      { titre: "Budget fictif, la réforme des retraites en débat", lien: "https://example.com/b2", date: "2026-12-07T08:00+00:00", resume: "" },
+      { titre: "Météo fictive", lien: "https://example.com/m", date: "2026-12-07T08:00+00:00", resume: "" }] }];
+    await page.addInitScript((x) => { window.NEXUS_DEMO = x; sessionStorage.setItem("nexus-demarre", "1"); }, d);
+    await page.goto(`http://127.0.0.1:${s.address().port}/index.html`);
+    await page.waitForSelector("#appli:not([hidden])");
+    await page.keyboard.press("5");
+    await page.click('[role="tab"]:has-text("Suivis")');
+    await page.fill('[aria-label="Événement à suivre"]', "Budget fictif");
+    await page.fill('[aria-label="Mots-clés du suivi"]', "budget fictif");
+    await page.click('button:has-text("Suivre")');
+    await page.waitForSelector(".sv-liste");
+    let v = await page.innerText(".sv-liste");
+    assert.match(v, /le vote approche[\s\S]*à confirmer/);
+    assert.doesNotMatch(v, /Météo/);
+    await page.click('.sv-liste li:has-text("le vote approche") button:has-text("Ajouter")');
+    await page.click('.sv-liste li:has-text("retraites") button:has-text("Ignorer")');
+    await page.waitForSelector('.nt-vide:has-text("Aucun nouvel article")');
+    await page.fill('[aria-label="Date du jalon"]', "2026-12-15");
+    await page.fill('[aria-label="Texte du jalon"]', "Vote fictif");
+    await page.click('button:has-text("Ajouter un jalon")');
+    await page.waitForSelector('.sv-frise li.jalon');
+    v = await page.innerText(".sv-frise");
+    assert.match(v, /15\/12\/26\s+Vote fictif[\s\S]*06\/12\/26\s+Budget fictif : le vote approche/);
+    await page.fill('[aria-label="Notes du suivi"]', "Note fictive");
+    await page.press('[aria-label="Notes du suivi"]', "Tab");
+    await attendre(page, () => JSON.parse(localStorage.getItem("nexus-suivis"))[0].note === "Note fictive");
+    const sv = await page.evaluate(() => JSON.parse(localStorage.getItem("nexus-suivis"))[0]);
+    assert.equal(sv.articles.length, 1);
+    assert.deepEqual(sv.ignores, ["https://example.com/b2"]);
+    assert.ok(!JSON.stringify(sv).includes("resume"), "pas de contenu d'article gardé");
+    assert.deepEqual(erreurs, []);
+  } finally {
+    await navigateur.close();
+    s.close();
+  }
+});
+
 test("CHRONOS : routines (prévue, faite, reportée, annulée, bilan prévu / réalisé)", { skip: !playwright && "Playwright absent" }, async () => {
   const s = await serveur();
   const navigateur = await playwright.chromium.launch();
