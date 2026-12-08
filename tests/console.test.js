@@ -950,6 +950,53 @@ test("PLOUTOS : crédits et actifs suivis (contrat, capital restant estimé, rem
   }
 });
 
+test("CHRONOS : disponibilités (créneaux selon les règles, trajet saisi, plage protégée, conflits, rien d'écrit)", { skip: !playwright && "Playwright absent" }, async () => {
+  const s = await serveur();
+  const navigateur = await playwright.chromium.launch();
+  try {
+    const page = await navigateur.newPage({ viewport: { width: 1440, height: 900 } });
+    const erreurs = [], versGitHub = [];
+    page.on("pageerror", (e) => erreurs.push(e.message));
+    page.on("request", (r) => { if (r.url().startsWith("https://api.github.com")) versGitHub.push(r.url()); });
+    await page.clock.install({ time: new Date(MAINTENANT) });
+    await page.addInitScript((x) => { window.NEXUS_DEMO = x; sessionStorage.setItem("nexus-demarre", "1"); }, donnees());
+    await page.goto(`http://127.0.0.1:${s.address().port}/index.html`);
+    await page.waitForSelector("#appli:not([hidden])");
+    await page.keyboard.press("3");
+    await page.waitForSelector("#disponibilites");
+    // Lundi 15 h à Paris : rendez-vous 16–17 h, mardi 10–11 h. Horaires pro 9–18 h, marge 15 min, pause 12 h 30–13 h 30.
+    await page.click('#disponibilites button:has-text("Trouver des créneaux")');
+    await page.waitForSelector(".dp-liste");
+    let v = await page.innerText(".dp-liste");
+    assert.match(v.split("\n")[0], /11:15 – 12:15/);
+    assert.match(v, /mardi 8 décembre/);
+    assert.doesNotMatch(v, /lundi 7 décembre/, "lundi : 45 min libres seulement autour du rendez-vous");
+    // Trajet saisi pour l'événement de mardi : 90 min → le créneau de 9 h n'existe toujours pas, rien d'estimé.
+    await page.click('#disponibilites summary:has-text("Temps de trajet")');
+    await page.fill('[aria-label="Trajet pour Événement fictif (minutes)"]', "90");
+    await page.press('[aria-label="Trajet pour Événement fictif (minutes)"]', "Enter");
+    await attendre(page, () => JSON.parse(localStorage.getItem("nexus-trajets") || "{}")["Événement fictif|2026-12-08T10:00:00+01:00"]?.minutes === 90);
+    // Plage protégée qui croise le rendez-vous de lundi → conflit signalé avec sa règle.
+    await page.click('#disponibilites summary:has-text("Règles")');
+    await page.fill('[aria-label="Nom de la plage protégée"]', "Sport fictif");
+    await page.fill('[aria-label="Début de la plage protégée"]', "16:30");
+    await page.fill('[aria-label="Fin de la plage protégée"]', "18:00");
+    await page.click('#disponibilites button:has-text("Protéger")');
+    await page.waitForSelector('.dp-conflits li:has-text("Sport fictif")');
+    assert.match(await page.innerText(".dp-conflits"), /Plage protégée[\s\S]*Rendez-vous fictif[\s\S]*règles/);
+    // Utiliser un créneau remplit le formulaire, sans rien créer.
+    await page.click('#disponibilites button:has-text("Trouver des créneaux")');
+    await page.click('.dp-liste li >> nth=0 >> button:has-text("Utiliser")');
+    assert.equal(await page.inputValue('#nouvel-evenement input[type="date"]'), "2026-12-08");
+    assert.equal(await page.inputValue('#nouvel-evenement input[type="time"]'), "11:15");
+    assert.deepEqual(versGitHub, []);
+    assert.deepEqual(erreurs, []);
+  } finally {
+    await navigateur.close();
+    s.close();
+  }
+});
+
 test("CHRONOS : routines (prévue, faite, reportée, annulée, bilan prévu / réalisé)", { skip: !playwright && "Playwright absent" }, async () => {
   const s = await serveur();
   const navigateur = await playwright.chromium.launch();

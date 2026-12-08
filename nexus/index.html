@@ -649,7 +649,7 @@ kbd {
 }
 </style>
 <link rel="stylesheet" href="noir-tech.css?v=3">
-<link rel="stylesheet" href="console-noir.css?v=39">
+<link rel="stylesheet" href="console-noir.css?v=40">
 </head>
 <body>
 <div class="ambiance" aria-hidden="true"><div class="balayage"></div>
@@ -822,6 +822,7 @@ kbd {
 
 <script src="ares-carte.js?v=1"></script>
 <script src="contacts-moteur.js?v=1"></script>
+<script src="chronos-dispo.js?v=1"></script>
 <script src="ares-moteur.js?v=3"></script>
 <script>
 "use strict";
@@ -2905,6 +2906,94 @@ function panneauPlanifier(d) {
       el("div", null, el("h3", { class: "sous-titre" }, "Tâches"), colTaches),
       el("div", null, el("h3", { class: "sous-titre" }, "Créneaux libres aujourd'hui", el("span", { class: "duree-plan" }, "Réserver ", choixDuree)), colCreneaux)));
 }
+/* Disponibilités, conflits et temps de trajet (spec 6.9, 6.10, 6.16). Moteur déterministe dans chronos-dispo.js.
+   Règles et trajets gardés sur cet appareil (nexus-dispo-regles, nexus-trajets). Rien n'est écrit dans Google Agenda :
+   un créneau proposé se copie, ou ouvre le formulaire « Nouvel événement » pré-rempli, et tu décides. */
+const JOURS_DISPO = ["lun.", "mar.", "mer.", "jeu.", "ven.", "sam.", "dim."];
+let rechercheDispo = { duree: 60, plage: "pro", jours: 7, tache: "", resultats: null };
+const reglesDispo = () => window.ChronosDispo.regles(lireJson("nexus-dispo-regles", null));
+const trajetsDispo = () => lireJson("nexus-trajets", {});
+const evenementsDispo = (d) => [...(d.chronos.aujourdhui || []), ...(d.chronos.bientot || [])];
+function rafraichirDispo() { const z = $("disponibilites"); if (z) z.replaceChildren(carteDisponibilites(donneesEspace(donnees))); }
+function carteDisponibilites(d) {
+  const D = window.ChronosDispo;
+  if (!D) return carte("chronos", "chronos", "Disponibilités", el("div", { class: "nt-vide" }, "Non disponible : le moteur de disponibilités n'a pas pu être chargé."));
+  const R = reglesDispo(), T = trajetsDispo(), evs = evenementsDispo(d), st = rechercheDispo;
+  const libelleJour = (date) => fmtJourLong.format(new Date(date + "T12:00:00"));
+  const taches = (d.hermes.taches || []).filter((t) => t.echeance && !t.retard);
+  const duree = el("select", { "aria-label": "Durée", onchange: (e) => { st.duree = +e.target.value; } }, [30, 45, 60, 90, 120, 180].map((m) => el("option", { value: String(m), selected: m === st.duree }, m < 60 ? m + " min" : (m / 60 + " h").replace(".5 h", " h 30"))));
+  const plage = el("select", { "aria-label": "Horaires", onchange: (e) => { st.plage = e.target.value; } }, el("option", { value: "pro", selected: st.plage === "pro" }, "Horaires pro"), el("option", { value: "perso", selected: st.plage === "perso" }, "Horaires perso"));
+  const tache = el("select", { "aria-label": "Avant l'échéance de", onchange: (e) => { st.tache = e.target.value; } }, el("option", { value: "" }, "Sans échéance (7 jours)"),
+    taches.map((t) => el("option", { value: t.id, selected: st.tache === t.id }, "Avant : " + t.titre.slice(0, 40) + " (" + t.echeance.slice(8, 10) + "/" + t.echeance.slice(5, 7) + ")")));
+  const chercher = (e) => {
+    e.preventDefault();
+    const t = taches.find((x) => x.id === st.tache);
+    st.resultats = D.chercher({ evenements: evs, regles: R, trajets: T, duree: st.duree, plage: st.plage, jours: 7, avant: t ? t.echeance : null, max: 5 });
+    st.titre = t ? t.titre : "";
+    rafraichirDispo();
+  };
+  const proposer = (c) => {
+    const f = $("nouvel-evenement");
+    if (!f) return;
+    const titre = f.querySelector('input[aria-label="Titre"], input[name="titre"]'), date = f.querySelector('input[type="date"]'), heure = f.querySelector('input[type="time"]');
+    if (titre && st.titre && !titre.value) titre.value = st.titre;
+    if (date) date.value = c.date;
+    if (heure) heure.value = D.texteHeure(c.de);
+    const duree = f.querySelector('select[aria-label="Durée"]');
+    if (duree && [...duree.options].some((o) => +o.value === st.duree)) duree.value = String(st.duree);
+    f.scrollIntoView({ block: "center" });
+    avis("Créneau reporté dans « Nouvel événement ». Rien n'est créé tant que tu ne valides pas.");
+  };
+  const res = st.resultats;
+  const resultats = res == null ? null : res.length ? el("ul", { class: "dp-liste" }, res.map((c) => el("li", null,
+      el("span", { class: "dp-h" }, D.texteHeure(c.de) + " – " + D.texteHeure(c.a)), el("span", { class: "dp-j" }, libelleJour(c.date), el("small", null, "libre jusqu'à " + D.texteHeure(c.libreJusqua))),
+      el("button", { type: "button", class: "nt-lien", onclick: () => proposer(c) }, "Utiliser"))))
+    : el("div", { class: "nt-vide" }, "Aucun créneau compatible.", el("span", { class: "sous" }, "Essaie une durée plus courte, d'autres horaires, ou assouplis les règles."));
+  // Conflits (6.10) : agenda + échéances dépassées ; jamais de déplacement automatique.
+  const conflits = D.conflits({ evenements: evs, regles: R, trajets: T });
+  for (const t of (d.hermes.taches || []).filter((x) => x.retard)) conflits.push({ type: "echeance", date: t.echeance || "", texte: "Échéance dépassée : " + t.titre, regle: "Tâche ouverte dont l'échéance est passée." });
+  const NOMS_C = { chevauchement: "Chevauchement", trajet: "Trajet", protegee: "Plage protégée", limite: "Journée chargée", echeance: "Échéance" };
+  // Temps de trajet (6.16) : seulement une durée saisie ; jamais estimée.
+  const avenir = D.evenements(evs).filter((e, i, l) => l.findIndex((x) => x.cle === e.cle) === i && e.t > Date.now() - 36e5).slice(0, 12);
+  const brut = evs.reduce((m, e) => (m[D.cle(e)] = e, m), {});
+  const changerTrajet = (cle, v) => { const t = trajetsDispo(); const n = Math.round(+String(v).replace(",", ".")); if (n > 0 && n <= 600) t[cle] = { minutes: n, source: "saisie" }; else delete t[cle]; garderJson("nexus-trajets", t); rafraichirDispo(); };
+  return carte("chronos", "chronos", "Disponibilités",
+    el("form", { class: "cr-form dp-form", onsubmit: chercher }, duree, plage, tache, el("button", { class: "nt-btn", type: "submit" }, "Trouver des créneaux")),
+    resultats,
+    el("h3", { class: "sous-titre" }, "Conflits détectés", el("span", { class: "meta" }, " " + (conflits.length || "aucun"))),
+    conflits.length ? el("ul", { class: "dp-conflits" }, conflits.map((c) => el("li", null, el("b", null, NOMS_C[c.type] + (c.date ? " · " + c.date.slice(8, 10) + "/" + c.date.slice(5, 7) : "")), " ", c.texte, el("small", null, c.regle))))
+      : el("div", { class: "nt-vide" }, "Aucun conflit dans les 7 prochains jours."),
+    el("details", { class: "dp-details" }, el("summary", null, "Temps de trajet des prochains événements"),
+      avenir.length ? el("ul", { class: "dp-trajets" }, avenir.map((e) => { const t = T[e.cle], b = brut[e.cle] || {};
+        return el("li", null, el("span", null, el("b", null, e.titre), el("small", null, JOURS_DISPO[D.jourSemaine(e.date) - 1] + " " + e.date.slice(8, 10) + "/" + e.date.slice(5, 7) + " · " + D.texteHeure(e.de) + (b.lieu ? " · " + b.lieu : ""))),
+          el("label", null, el("input", { type: "text", inputmode: "numeric", value: t ? String(t.minutes) : "", placeholder: "—", "aria-label": "Trajet pour " + e.titre + " (minutes)", onchange: (ev) => changerTrajet(e.cle, ev.target.value) }), " min"),
+          el("small", null, t ? "saisi" : "non renseigné")); }))
+        : el("div", { class: "nt-vide" }, "Aucun événement avec horaire à venir."),
+      el("p", { class: "dp-note" }, "Durée saisie à la main seulement : aucune intégration de trajet n'est branchée, donc aucune durée n'est estimée ni mesurée.")),
+    reglagesDispo(R),
+    el("p", { class: "dp-note" }, "Règles appliquées : horaires choisis, marge de " + R.marge + " min autour de chaque événement, trajet saisi avant l'événement" + (R.pause.active ? ", pause " + R.pause.de + " – " + R.pause.a : "") + (R.protegees.length ? ", " + R.protegees.length + " plage(s) protégée(s)" : "") + (R.limiteJour ? ", journées au-delà de " + R.limiteJour + " h d'événements exclues" : "") + ". Un seul agenda Google est relié. Les événements « toute la journée » ne bloquent pas de créneau. Tu gardes la décision : rien n'est déplacé ni créé tout seul."));
+}
+function reglagesDispo(R) {
+  const garder = (f) => { const r = reglesDispo(); f(r); garderJson("nexus-dispo-regles", r); rafraichirDispo(); };
+  const heure = (v, onchange, label) => el("input", { type: "time", value: v, "aria-label": label, onchange: (e) => e.target.value && onchange(e.target.value) });
+  const jours = (sel, onchange, label) => el("span", { class: "dp-jours", role: "group", "aria-label": label }, JOURS_DISPO.map((n, i) => el("label", null, el("input", { type: "checkbox", checked: sel.includes(i + 1), onchange: (e) => onchange(i + 1, e.target.checked) }), n)));
+  const basculer = (liste, j, oui) => { const s = new Set(liste); oui ? s.add(j) : s.delete(j); return [...s].sort(); };
+  const nomP = el("input", { type: "text", maxlength: 40, placeholder: "ex. Sport", "aria-label": "Nom de la plage protégée" }), deP = el("input", { type: "time", value: "18:00", "aria-label": "Début de la plage protégée" }), aP = el("input", { type: "time", value: "19:30", "aria-label": "Fin de la plage protégée" });
+  return el("details", { class: "dp-details" }, el("summary", null, "Règles"),
+    el("div", { class: "dp-regles" },
+      ["pro", "perso"].map((k) => el("div", { class: "dp-ligne" }, el("b", null, k === "pro" ? "Horaires pro" : "Horaires perso"),
+        heure(R[k].de, (v) => garder((r) => { r[k].de = v; }), "Début " + k), "à", heure(R[k].a, (v) => garder((r) => { r[k].a = v; }), "Fin " + k),
+        jours(R[k].jours, (j, oui) => garder((r) => { r[k].jours = basculer(r[k].jours, j, oui); }), "Jours " + k))),
+      el("div", { class: "dp-ligne" }, el("b", null, "Marge"), el("input", { type: "number", min: 0, max: 120, step: 5, value: R.marge, "aria-label": "Marge en minutes", onchange: (e) => garder((r) => { r.marge = Math.max(0, Math.min(120, +e.target.value || 0)); }) }), "min avant et après chaque événement"),
+      el("div", { class: "dp-ligne" }, el("label", null, el("input", { type: "checkbox", checked: R.pause.active, onchange: (e) => garder((r) => { r.pause.active = e.target.checked; }) }), el("b", null, "Pause")),
+        heure(R.pause.de, (v) => garder((r) => { r.pause.de = v; }), "Début de la pause"), "à", heure(R.pause.a, (v) => garder((r) => { r.pause.a = v; }), "Fin de la pause")),
+      el("div", { class: "dp-ligne" }, el("b", null, "Limite"), el("input", { type: "number", min: 0, max: 24, step: 1, value: R.limiteJour, "aria-label": "Limite d'heures par jour", onchange: (e) => garder((r) => { r.limiteJour = Math.max(0, Math.min(24, +e.target.value || 0)); }) }), "h d'événements par jour (0 = aucune)"),
+      el("div", { class: "dp-ligne" }, el("b", null, "Plages protégées"),
+        R.protegees.length ? el("ul", { class: "dp-protegees" }, R.protegees.map((p, i) => el("li", null, (p.nom || "Sans nom") + " · " + p.de + " – " + p.a + (p.jours && p.jours.length && p.jours.length < 7 ? " · " + p.jours.map((j) => JOURS_DISPO[j - 1]).join(" ") : " · tous les jours"),
+          el("button", { type: "button", class: "nt-lien", "aria-label": "Retirer la plage " + (p.nom || ""), onclick: () => garder((r) => { r.protegees.splice(i, 1); }) }, "✕")))) : el("small", null, "aucune")),
+      el("form", { class: "cr-form", onsubmit: (e) => { e.preventDefault(); if (!deP.value || !aP.value || aP.value <= deP.value) return avis("Plage invalide : la fin doit suivre le début.", true);
+        garder((r) => { r.protegees = [...(r.protegees || []), { nom: nomP.value.trim(), de: deP.value, a: aP.value, jours: [] }]; }); } }, nomP, deP, aP, el("button", { class: "nt-btn", type: "submit" }, "Protéger"))));
+}
 function vueChronos(d) {
   const c = d.chronos, prochain = prochainEvenement(d);
   const libres = creneauxLibres(d).reduce((t, [a, b]) => t + (b - a) / 36e5, 0);
@@ -2921,6 +3010,7 @@ function vueChronos(d) {
     el("div", { class: "grille", style: "margin-top:18px" },
       el("div", { class: "s12", id: "preparation" }, cartePreparation(d)),
       el("div", { class: "s7" }, panneauPlanifier(d)),
+      el("div", { class: "s12", id: "disponibilites" }, carteDisponibilites(d)),
       el("div", { class: "s5", id: "nouvel-evenement" }, panneau("Nouvel événement", el("span", { class: "meta" }, "AGENDA GOOGLE"), "", formEvenement({}))),
       el("div", { class: "s12", id: "semaine" }, vueSemaine(d)),
       el("div", { class: "s7", id: "focus-sessions" }, carteFocus(d)),
