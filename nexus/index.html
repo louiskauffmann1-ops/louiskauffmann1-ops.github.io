@@ -649,7 +649,7 @@ kbd {
 }
 </style>
 <link rel="stylesheet" href="noir-tech.css?v=3">
-<link rel="stylesheet" href="console-noir.css?v=41">
+<link rel="stylesheet" href="console-noir.css?v=42">
 </head>
 <body>
 <div class="ambiance" aria-hidden="true"><div class="balayage"></div>
@@ -3117,6 +3117,7 @@ function vueChronos(d) {
       el("div", { class: "s5", id: "comptes-rebours" }, carteRebours()),
       el("div", { class: "s12", id: "routines" }, carteRoutines()),
       el("div", { class: "s12", id: "budget-temps" }, carteBudgetTemps(d)),
+      el("div", { class: "s12", id: "rapport-temps" }, carteRapportTemps(d)),
       el("div", { class: "s12", id: "semaine-ideale" }, carteSemaineIdeale(d)),
       el("div", { class: "s12", id: "scenarios" }, carteScenarios(d)),
       el("div", { class: "s12", id: "frise" }, carteFrise(d))));
@@ -3149,14 +3150,36 @@ function calculBudgetTemps(d, b) {
     const c = classerEvenement(e.titre, b.categories);
     if (c) planifie[c] = (planifie[c] || 0) + e.minutes; else nonClasses.push(e);
   }
+  const fin = lundi ? decalerJour(lundi, 6) : null;
+  const mt = lundi ? mesuresTemps(d, lundi, fin, b) : { parCat: {}, exclus: [] };
   const mesure = {};
-  if (d.ares && !d.ares.erreur && d.ares.semaine && d.ares.semaine.minutes != null && b.categories.some((c) => c.id === "sport")) mesure.sport = { minutes: d.ares.semaine.minutes, source: "Hevy" };
-  if (lundi && b.focus && b.categories.some((c) => c.id === b.focus)) {
-    const m = lireJson("nexus-focus-historique", []).filter((s) => jourParis(new Date(s.debut)) >= lundi).reduce((t2, s) => t2 + (s.effective || 0), 0);
-    mesure[b.focus] = { minutes: (mesure[b.focus] ? mesure[b.focus].minutes : 0) + m, source: (mesure[b.focus] ? mesure[b.focus].source + " + " : "") + "sessions focus" };
-  }
-  return { sem, planifie, nonClasses, mesure, totalCible: b.categories.reduce((t2, c) => t2 + (+c.cible || 0), 0),
+  for (const [k, v] of Object.entries(mt.parCat)) mesure[k] = { minutes: v.minutes, source: Object.keys(v.sources).join(" + ") };
+  // Sans journal Hevy publié, la semaine Hevy reste la source du sport (comme avant).
+  if (!mesure.sport && lundi && d.ares && !d.ares.erreur && !d.ares.journal && d.ares.semaine && d.ares.semaine.minutes != null && b.categories.some((c) => c.id === "sport")) mesure.sport = { minutes: d.ares.semaine.minutes, source: "Hevy" };
+  return { sem, planifie, nonClasses, mesure, exclus: mt.exclus, totalCible: b.categories.reduce((t2, c) => t2 + (+c.cible || 0), 0),
     totalPlanifie: Object.values(planifie).reduce((t2, x) => t2 + x, 0) + nonClasses.reduce((t2, e) => t2 + e.minutes, 0) };
+}
+/* Suivi du temps (spec 6.19) : temps mesuré par catégorie sur une période, source par source.
+   Hevy (séances du journal) → sport ; sessions focus → catégorie choisie ; sommeil importé de Garmin (ARÈS) → sommeil ;
+   saisies à la main (nexus-temps-saisi). Une saisie « sport » le jour d'une séance Hevy n'est pas comptée tant
+   qu'elle n'est pas confirmée (doublon possible). Ce qui n'a pas de source reste « non mesuré ». */
+const lireTempsSaisi = () => lireJson("nexus-temps-saisi", []);
+function mesuresTemps(d, du, au, b) {
+  const parCat = {}, exclus = [], cats = new Set(b.categories.map((c) => c.id));
+  const ajouter = (cat, minutes, source, date) => { if (!cats.has(cat) || !(minutes > 0)) return; const x = parCat[cat] ||= { minutes: 0, sources: {}, jours: new Set() }; x.minutes += minutes; x.sources[source] = (x.sources[source] || 0) + minutes; if (date) x.jours.add(date); };
+  const dans = (date) => date >= du && date <= au;
+  const joursHevy = new Set();
+  if (d.ares && !d.ares.erreur && d.ares.journal) for (const s of d.ares.journal.seances || []) if (dans(s.date)) { ajouter("sport", s.minutes, "Hevy", s.date); joursHevy.add(s.date); }
+  if (b.focus) for (const s of lireJson("nexus-focus-historique", [])) { const j = jourParis(new Date(s.debut)); if (dans(j)) ajouter(b.focus, s.effective || 0, "sessions focus", j); }
+  const rec = lireJson("nexus-ares-recup", null);
+  if (rec && rec.jours) for (const [j, v] of Object.entries(rec.jours)) if (dans(j) && v && typeof v.sommeil === "number") ajouter("sommeil", v.sommeil, "Garmin (import)", j);
+  for (const e of lireTempsSaisi()) {
+    if (!dans(e.date)) continue;
+    if (e.categorie === "sport" && joursHevy.has(e.date) && !e.confirme) { exclus.push(e); continue; }
+    ajouter(e.categorie, e.minutes, "saisie", e.date);
+  }
+  const total = Object.values(parCat).reduce((s, x) => s + x.minutes, 0);
+  return { parCat, exclus, total };
 }
 function carteBudgetTemps(d) {
   const b = lireBudgetTemps(), r = calculBudgetTemps(d, b);
@@ -3191,14 +3214,80 @@ function carteBudgetTemps(d) {
       el("button", { type: "button", class: "nt-lien", onclick: () => { localStorage.removeItem("nexus-budget-temps"); redessiner(); } }, "Revenir aux catégories d'exemple"))) : null;
   return carte("chronos", "chronos", "Budget temps · 168 h",
     el("p", { class: "hx-note bt-resume" }, "Cibles : " + r.totalCible.toLocaleString("fr-FR") + " h sur 168" + (reste > 0 ? " (" + reste.toLocaleString("fr-FR") + " h non attribuées)" : reste < 0 ? " · dépasse de " + (-reste).toLocaleString("fr-FR") + " h" : "") +
-      (r.sem && !r.sem.erreur ? " · planifié cette semaine : " + h(r.totalPlanifie) + " dans l'agenda" : " · agenda de la semaine non disponible")),
+      (r.sem && !r.sem.erreur ? " · planifié cette semaine : " + h(r.totalPlanifie) + " dans l'agenda" : " · agenda de la semaine non disponible")
+      + " · mesuré : " + h(Object.values(r.mesure).reduce((s2, x) => s2 + x.minutes, 0)) + " sur 168 h (" + Object.keys(r.mesure).length + " catégorie" + (Object.keys(r.mesure).length > 1 ? "s" : "") + " sur " + b.categories.length + " avec une source), le reste n'est pas mesuré"),
     lignes,
     r.nonClasses.length ? el("details", { class: "bt-nc" }, el("summary", null, "Non classé : " + h(r.nonClasses.reduce((t2, e) => t2 + e.minutes, 0)) + " (" + r.nonClasses.length + " événement" + (r.nonClasses.length > 1 ? "s" : "") + ")"),
       el("ul", null, r.nonClasses.map((e) => el("li", null, e.titre + " · " + h(e.minutes)))), el("p", { class: "hx-note" }, "Ajoute un mot de leur titre à une catégorie pour les classer.")) : null,
+    saisieTemps(b, r, redessiner),
     edition,
     el("div", { class: "nt-carte-pied" },
       el("button", { type: "button", class: "nt-lien nx-lien", "aria-expanded": String(budgetTempsEdition), onclick: () => { budgetTempsEdition = !budgetTempsEdition; redessiner(); } }, budgetTempsEdition ? "Terminer" : "Personnaliser les catégories"),
       el("span", { class: "nt-etat " + (r.sem && !r.sem.erreur ? "ok" : "inconnu") }, el("span", { class: "signe" }, r.sem && !r.sem.erreur ? "●" : "○"), "Google Agenda " + sync(d) + " · cibles sur cet appareil")));
+}
+/** Saisie manuelle de temps passé (source « saisie »), et doublons possibles avec Hevy à confirmer. */
+function saisieTemps(b, r, redessiner) {
+  const changer = (f) => { const l = lireTempsSaisi(); f(l); garderJson("nexus-temps-saisi", l); redessiner(); const z = $("rapport-temps"); if (z) z.replaceChildren(carteRapportTemps(donneesEspace(donnees))); };
+  const date = el("input", { type: "date", value: jourParis(new Date()), "aria-label": "Date du temps saisi" });
+  const cat = el("select", { "aria-label": "Catégorie du temps saisi" }, b.categories.map((c) => el("option", { value: c.id }, c.nom)));
+  const minutes = el("input", { type: "number", min: 5, max: 1440, step: 5, placeholder: "min", "aria-label": "Minutes" });
+  const note = el("input", { type: "text", maxlength: 60, placeholder: "Note (facultatif)", "aria-label": "Note" });
+  const recentes = lireTempsSaisi().slice(-6).reverse();
+  const nomCat = (id) => (b.categories.find((c) => c.id === id) || { nom: id }).nom;
+  return el("details", { class: "dp-details", open: saisieTempsOuverte || null }, el("summary", { onclick: (e) => { saisieTempsOuverte = !e.currentTarget.parentNode.open; } }, "Saisir du temps passé"),
+    el("form", { class: "cr-form", onsubmit: (e) => { e.preventDefault(); const m = Math.round(+minutes.value); if (!date.value || !(m >= 1 && m <= 1440)) return avis("Date ou durée invalide.", true);
+      changer((l) => l.push({ id: "t" + Date.now().toString(36), date: date.value, categorie: cat.value, minutes: m, note: note.value.trim() })); } }, date, cat, minutes, note, el("button", { class: "nt-btn", type: "submit" }, "Ajouter")),
+    r.exclus && r.exclus.length ? el("div", { class: "nt-attention" }, el("span", { class: "titre" }, icone("alerte", ""), "Doublon possible"),
+      el("ul", { class: "texte" }, r.exclus.map((x) => el("li", null, "Saisie sport du " + x.date.slice(8, 10) + "/" + x.date.slice(5, 7) + " (" + x.minutes + " min) : une séance Hevy existe ce jour-là, elle n'est pas comptée. ",
+        el("button", { type: "button", class: "nt-lien", onclick: () => changer((l) => { const y = l.find((z) => z.id === x.id); if (y) y.confirme = true; }) }, "Compter quand même"))))) : null,
+    recentes.length ? el("ul", { class: "dp-protegees" }, recentes.map((x) => el("li", null, x.date.slice(8, 10) + "/" + x.date.slice(5, 7) + " · " + nomCat(x.categorie) + " · " + x.minutes + " min" + (x.note ? " · " + x.note : ""),
+      el("button", { type: "button", class: "nt-lien", "aria-label": "Retirer la saisie du " + x.date, onclick: () => changer((l) => { const i = l.findIndex((z) => z.id === x.id); if (i > -1) l.splice(i, 1); }) }, "✕")))) : null,
+    el("p", { class: "dp-note" }, "Une saisie s'ajoute aux sources automatiques (Hevy, sessions focus, sommeil importé de Garmin). Gardé sur cet appareil."));
+}
+let saisieTempsOuverte = false;
+/* Rapports du temps (spec 6.20) : semaine, mois, trimestre, année (en cours ou précédents). Mesuré par source, couverture,
+   temps non mesuré (jamais compté comme libre), sessions focus, routines prévu / fait. Planifié seulement pour la semaine
+   en cours : l'agenda publié ne couvre que celle-là. */
+let rapportTemps = { type: "semaine", decalage: 0 };
+function periodeRapportTemps(type, decalage) {
+  const auj = jourParis(new Date()), [a, m] = [+auj.slice(0, 4), +auj.slice(5, 7)];
+  const iso = (y, mo, j) => new Date(Date.UTC(y, mo - 1, j)).toISOString().slice(0, 10);
+  if (type === "semaine") { const l = decalerJour(auj, 1 - jourSemaine(auj) + 7 * decalage); return { du: l, au: decalerJour(l, 6), nom: "Semaine du " + l.slice(8, 10) + "/" + l.slice(5, 7) }; }
+  if (type === "mois") { const du = iso(a, m + decalage, 1); return { du, au: iso(+du.slice(0, 4), +du.slice(5, 7) + 1, 0), nom: new Intl.DateTimeFormat("fr-FR", { month: "long", year: "numeric", timeZone: "UTC" }).format(new Date(du + "T12:00:00Z")).replace(/^./, (c) => c.toUpperCase()) }; }
+  if (type === "trimestre") { const q = Math.floor((m - 1) / 3) + decalage, y = a + Math.floor(q / 4), qq = ((q % 4) + 4) % 4; return { du: iso(y, qq * 3 + 1, 1), au: iso(y, qq * 3 + 4, 0), nom: "T" + (qq + 1) + " " + y }; }
+  return { du: iso(a + decalage, 1, 1), au: iso(a + decalage, 12, 31), nom: "Année " + (a + decalage) };
+}
+function carteRapportTemps(d) {
+  const b = lireBudgetTemps(), p = periodeRapportTemps(rapportTemps.type, rapportTemps.decalage), auj = jourParis(new Date());
+  const fin = p.au < auj ? p.au : auj, jours = Math.max(0, Math.round((Date.parse(fin) - Date.parse(p.du)) / 864e5) + 1);
+  const mt = mesuresTemps(d, p.du, fin, b), heures = jours * 24 * 60;
+  const h = (min) => { const hh = Math.floor(min / 60), mm = Math.round(min % 60); return hh ? hh + " h" + (mm ? " " + String(mm).padStart(2, "0") : "") : mm + " min"; };
+  const redessiner = () => { const z = $("rapport-temps"); if (z) z.replaceChildren(carteRapportTemps(d)); };
+  const focus = lireJson("nexus-focus-historique", []).filter((s) => { const j = jourParis(new Date(s.debut)); return j >= p.du && j <= fin; });
+  let prevu = 0, fait = 0;
+  const routines = lireRoutines(), journal = lireJournalRoutines();
+  if (routines.length) for (let k = 0; k < jours; k++) for (const o of occurrencesRoutines(decalerJour(p.du, k), routines, journal)) { if (o.etat === "annule" || o.etat === "reporte") continue; prevu++; if (o.etat === "fait") fait++; }
+  const sem = d.chronos.semaine, planifiable = rapportTemps.type === "semaine" && sem && !sem.erreur && sem.lundi === p.du;
+  const planifie = planifiable ? calculBudgetTemps(d, b) : null;
+  const ligne = (n, v, sous) => el("div", { class: "nx-ligne" }, el("span", null, n), el("span", { class: "num" }, v, sous ? el("small", { class: "rt-sous" }, " " + sous) : null));
+  return carte("chronos", "chronos", "Rapport du temps",
+    el("div", { class: "sc-tete" },
+      segment([["semaine", "Semaine"], ["mois", "Mois"], ["trimestre", "Trimestre"], ["annee", "Année"]], rapportTemps.type, (v) => { rapportTemps = { type: v, decalage: 0 }; redessiner(); }, "Période du rapport"),
+      el("button", { type: "button", class: "nt-lien", "aria-label": "Période précédente", onclick: () => { rapportTemps.decalage--; redessiner(); } }, "‹"),
+      el("b", { class: "rt-nom" }, p.nom),
+      el("button", { type: "button", class: "nt-lien", "aria-label": "Période suivante", disabled: rapportTemps.decalage >= 0 || null, onclick: () => { rapportTemps.decalage++; redessiner(); } }, "›")),
+    jours === 0 ? el("div", { class: "nt-vide" }, "Période à venir.") : el("div", null,
+      ligne("Temps mesuré", h(mt.total), "sur " + h(heures) + " (" + Math.round(mt.total / heures * 100) + " %)"),
+      ligne("Non mesuré", h(heures - mt.total), "inconnu, pas compté comme libre"),
+      ligne("Temps planifié", planifie ? h(planifie.totalPlanifie) : "non disponible", planifie ? "agenda Google" : "l'agenda publié ne couvre que la semaine en cours"),
+      el("h3", { class: "sous-titre" }, "Par activité"),
+      b.categories.map((c) => { const x = mt.parCat[c.id], pl = planifie ? planifie.planifie[c.id] || 0 : null;
+        return ligne(c.nom, x ? h(x.minutes) : "non mesuré", (x ? Object.entries(x.sources).map(([s2, m]) => s2 + " " + h(m)).join(" · ") + " · " + x.jours.size + " j sur " + jours : "") + (pl != null ? (x ? " · " : "") + "planifié " + h(pl) : "") + (rapportTemps.type === "semaine" && +c.cible ? " · cible " + c.cible + " h" : "")); }),
+      el("h3", { class: "sous-titre" }, "Focus et routines"),
+      ligne("Sessions focus", focus.length ? focus.length + " · " + h(focus.reduce((s2, x) => s2 + (x.effective || 0), 0)) : "aucune", "sur cet appareil"),
+      ligne("Routines", prevu ? fait + " faites sur " + prevu + " prévues (" + Math.round(fait / prevu * 100) + " %)" : "aucune prévue", prevu ? "annulées et reportées exclues" : ""),
+      mt.exclus.length ? el("p", { class: "dp-note" }, mt.exclus.length + " saisie(s) sport non comptée(s) : séance Hevy le même jour (à confirmer dans Budget temps).") : null),
+    el("p", { class: "dp-note" }, "Sources : séances Hevy (journal publié), sessions focus et saisies de cet appareil, sommeil importé de Garmin dans ARÈS. Une catégorie sans source reste « non mesuré », jamais 0."));
 }
 /* Semaine idéale (spec 6.11) : modèles de semaine en blocs (jour, heures, catégorie du budget temps), comparés à
    l'agenda réel de la semaine. Simulation seulement : rien n'est écrit dans Google Agenda. « Appliquer » reporte les

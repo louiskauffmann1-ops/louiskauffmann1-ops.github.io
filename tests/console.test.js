@@ -1103,6 +1103,64 @@ test("PLOUTOS : documents chiffrés (ajout, lien, rappel, ouverture) et calendri
   }
 });
 
+test("CHRONOS : suivi du temps (sources mesurées, saisie, doublon Hevy, couverture) et rapports semaine / mois", { skip: !playwright && "Playwright absent" }, async () => {
+  const s = await serveur();
+  const navigateur = await playwright.chromium.launch();
+  try {
+    const page = await navigateur.newPage({ viewport: { width: 1440, height: 900 } });
+    const erreurs = [];
+    page.on("pageerror", (e) => erreurs.push(e.message));
+    await page.clock.install({ time: new Date(MAINTENANT) });
+    const d = donnees();
+    d.chronos.semaine = { lundi: "2026-12-07", evenements: [{ titre: "Réunion client", debut: "2026-12-08T10:00:00+01:00", minutes: 60 }] };
+    d.ares = { objectif: 4, semaine: { seances: 1, volume: 5000, minutes: 75 }, semaines: [], records: [], dernieres: [],
+      journal: { depuis: "2026-10-01", complet: false, modeles: {}, seances: [{ id: "a", titre: "Séance fictive", date: "2026-12-07", debut: "2026-12-07T07:00:00Z", minutes: 75, exercices: [] }, { id: "b", titre: "Séance fictive 2", date: "2026-11-20", debut: "2026-11-20T07:00:00Z", minutes: 50, exercices: [] }] } };
+    await page.addInitScript((x) => { window.NEXUS_DEMO = x; sessionStorage.setItem("nexus-demarre", "1");
+      localStorage.setItem("nexus-ares-recup", JSON.stringify({ imports: [], jours: { "2026-12-07": { sommeil: 420, src: "Garmin" }, "2026-11-30": { sommeil: 400, src: "Garmin" } } }));
+      localStorage.setItem("nexus-focus-historique", JSON.stringify([{ debut: "2026-12-07T09:00:00Z", effective: 25 }]));
+    }, d);
+    await page.goto(`http://127.0.0.1:${s.address().port}/index.html`);
+    await page.waitForSelector("#appli:not([hidden])");
+    await page.keyboard.press("3");
+    await page.waitForSelector("#budget-temps");
+    const ligneBt = (n) => page.innerText(`#budget-temps .bt-ligne:has(.bt-nom:text-is("${n}"))`);
+    assert.match(await ligneBt("Sommeil"), /7 h[\s\S]*Garmin \(import\)/);
+    assert.match(await ligneBt("Sport"), /1 h 15[\s\S]*Hevy/);
+    assert.match(await ligneBt("Travail"), /25[\s\S]*sessions focus/);
+    assert.match(await ligneBt("Loisirs"), /non mesuré/);
+    assert.match(await page.innerText("#budget-temps .bt-resume"), /mesuré : 8 h 40 sur 168 h \(3 catégories sur 9 avec une source\)/);
+    // Saisie sport le jour de la séance Hevy : non comptée tant qu'elle n'est pas confirmée.
+    await page.click('#budget-temps summary:has-text("Saisir du temps passé")');
+    await page.fill('[aria-label="Date du temps saisi"]', "2026-12-07");
+    await page.selectOption('[aria-label="Catégorie du temps saisi"]', "sport");
+    await page.fill('[aria-label="Minutes"]', "30");
+    await page.click('#budget-temps .cr-form button:has-text("Ajouter")');
+    await page.waitForSelector('#budget-temps .nt-attention:has-text("Doublon possible")');
+    assert.match(await ligneBt("Sport"), /1 h 15/);
+    await page.click('#budget-temps button:has-text("Compter quand même")');
+    await page.waitForFunction(() => /1 h 45/.test(document.querySelector('#budget-temps').innerText));
+    assert.match(await ligneBt("Sport"), /1 h 45[\s\S]*Hevy \+ saisie/);
+    // Rapport de la semaine : planifié connu, couverture, non mesuré jamais compté comme libre.
+    let r = await page.innerText("#rapport-temps");
+    assert.match(r, /Semaine du 07\/12/);
+    assert.match(r, /Temps planifié\s+1 h/);
+    assert.match(r, /Non mesuré/);
+    assert.match(r, /Sessions focus\s+1 · 25/);
+    // Mois de novembre : planifié non disponible, séance Hevy et sommeil du 30 comptés.
+    await page.click('#rapport-temps [role="tab"]:has-text("Mois")');
+    await page.click('#rapport-temps [aria-label="Période précédente"]');
+    r = await page.innerText("#rapport-temps");
+    assert.match(r, /novembre 2026/i);
+    assert.match(r, /Temps planifié\s+non disponible/);
+    assert.match(r, /Sport\s+50 min/);
+    assert.match(r, /Sommeil\s+6 h 40/);
+    assert.deepEqual(erreurs, []);
+  } finally {
+    await navigateur.close();
+    s.close();
+  }
+});
+
 test("CHRONOS : routines (prévue, faite, reportée, annulée, bilan prévu / réalisé)", { skip: !playwright && "Playwright absent" }, async () => {
   const s = await serveur();
   const navigateur = await playwright.chromium.launch();
