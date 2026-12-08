@@ -649,7 +649,7 @@ kbd {
 }
 </style>
 <link rel="stylesheet" href="noir-tech.css?v=3">
-<link rel="stylesheet" href="console-noir.css?v=44">
+<link rel="stylesheet" href="console-noir.css?v=45">
 </head>
 <body>
 <div class="ambiance" aria-hidden="true"><div class="balayage"></div>
@@ -729,6 +729,13 @@ kbd {
     <div class="fenetre-tete"><b id="sante-titre">SANTÉ DU SYSTÈME</b><button class="cmd" id="sante-fermer" type="button" aria-label="Fermer"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
     <ul class="liste sante" id="sante-liste"></ul>
     <div class="fenetre-pied" id="sante-pied"></div>
+  </div>
+</div>
+<div class="voile" id="fenetre-integrations" hidden>
+  <div class="fenetre large" role="dialog" aria-modal="true" aria-labelledby="integrations-titre">
+    <div class="fenetre-tete"><b id="integrations-titre">REGISTRE DES INTÉGRATIONS</b><button class="cmd" id="integrations-fermer" type="button" aria-label="Fermer"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
+    <div id="integrations-corps"></div>
+    <div class="fenetre-pied">État tel que connu au dernier passage du tableau de bord, ou sur cet appareil pour les imports. Aucune nouvelle source n'est branchée sans ton accord.</div>
   </div>
 </div>
 <div class="voile" id="fenetre-bilans" hidden>
@@ -5504,6 +5511,8 @@ function elementsPalette() {
     { groupe: "Actions", titre: "Actualiser les données", cle: "R", faire: () => $("rafraichir").click() },
     { groupe: "Actions", titre: notifsActives() ? "Réactiver les notifications" : "Activer les notifications", sous: "iPhone et PC", faire: activerNotifs },
     { groupe: "Actions", titre: "Santé du système", sous: libelleSante(bilanSante()), cle: "H", faire: ouvrirSante },
+    { groupe: "Actions", titre: "Registre des intégrations", sous: "sources, autorisations, état, limites, coût", faire: ouvrirIntegrations },
+    { groupe: "Actions", titre: "Sauvegarder cet appareil", sous: "exporter ou restaurer les données gardées ici", faire: ouvrirIntegrations },
     { groupe: "Actions", titre: "Raccourcis clavier", cle: "?", faire: ouvrirAide },
     { groupe: "Actions", titre: "Verrouiller la console", faire: () => $("verrouiller").click() });
   for (const t of d.hermes.taches) items.push({ groupe: "Tâches", titre: t.titre, sous: t.quand || "sans échéance", c: t.retard ? "var(--alerte)" : "var(--hermes)", faire: () => ouvrirLien(t.lien) });
@@ -5586,6 +5595,127 @@ function majSante() {
   $("libelle-sante").textContent = b.etat === "ok" ? "Système OK" : "Système : " + n + (b.etat === "panne" ? " en panne" : " à surveiller");
   $("bouton-sante").title = "Santé du système (H)";
 }
+/* Registre des intégrations (spec 13.4) : chaque source de NEXUS, ce qu'elle autorise, sa fréquence, ses limites,
+   son coût, ses données, et son état tel que connu au dernier passage. Ce qui n'est pas connu est dit « inconnu ». */
+function pointSante(d, nom) { return ((d.sante && d.sante.points) || []).find((p) => p.nom === nom) || null; }
+function dernierImport(cle) { const b = lireJson(cle, null); return b && b.imports && b.imports.length ? b.imports[b.imports.length - 1].importe : null; }
+function registreIntegrations(d) {
+  const maj = d.maj || null, sp = (n) => pointSante(d, n);
+  const etatSante = (p) => (p ? [p.etat, p.detail] : ["inconnu", "pas de point de santé à ce passage"]);
+  const pl = window.Ploutos && window.Ploutos._etat ? window.Ploutos._etat() : null;
+  const plImports = pl && pl.etat ? pl.etat.imports : null;
+  const meteo = lireJson("nexus-meteo-cache", null), m = d.macro, ce = d.calendrier_eco;
+  const flux = d.pheme || [], fluxKo = flux.filter((b) => b.erreur).length;
+  return [
+    { nom: "Google (Gmail et Agenda)", type: "API OAuth", comptes: "1 compte (principal), espace perso", autorisations: "Gmail : lecture, libellés, brouillons ; Agenda : lecture (+ création d'événements après nouvelle autorisation)",
+      synchro: maj, frequence: "toutes les 2 h de 7 h à 23 h", etat: etatSante(sp("Google (Gmail et agenda)")), version: "Gmail API v1, Calendar API v3", limites: "quotas Google, jeton à renouveler si révoqué", cout: "gratuit", donnees: "mails, envoyés, événements, invités" },
+    { nom: "Claude (Anthropic)", type: "API", comptes: "clé de l'organisation", autorisations: "HERMÈS seulement : briefing, brouillons de réponse", synchro: null, frequence: "briefing en semaine à 7 h, brouillons à la demande",
+      etat: etatSante(sp("Briefing du matin")), version: "Haiku", limites: "aucune IA hors HERMÈS", cout: "quelques centimes par mois", donnees: "texte des mails envoyés pour le briefing et les brouillons" },
+    { nom: "Hevy", type: "API (clé)", comptes: "1 compte Hevy Pro", autorisations: "lecture des séances et des modèles d'exercices", synchro: d.ares ? maj : null, frequence: "à chaque passage",
+      etat: !d.ares ? ["inconnu", "non connecté (secret HEVY_API_KEY absent)"] : d.ares.erreur ? ["alerte", "n'a pas répondu au dernier passage"] : ["ok", "séances lues"], version: "API v1", limites: "réservée à Hevy Pro", cout: "abonnement Hevy Pro", donnees: "séances, exercices, séries, muscles" },
+    { nom: "Garmin", type: "import de fichier", comptes: "export manuel", autorisations: "aucune (fichier choisi par toi)", synchro: dernierImport("nexus-ares-recup"), frequence: "à la main",
+      etat: dernierImport("nexus-ares-recup") ? ["ok", "dernier import sur cet appareil"] : ["inconnu", "aucun import sur cet appareil"], version: "CSV / JSON d'export", limites: "pas d'API ouverte utilisée", cout: "gratuit", donnees: "sommeil, FC repos, VFC, pas, activités" },
+    { nom: "MyFitnessPal", type: "import de fichier", comptes: "export manuel", autorisations: "aucune", synchro: dernierImport("nexus-ares-nutrition"), frequence: "à la main",
+      etat: dernierImport("nexus-ares-nutrition") ? ["ok", "dernier import sur cet appareil"] : ["inconnu", "aucun import sur cet appareil"], version: "CSV d'export", limites: "pas d'API publique", cout: "export réservé à Premium", donnees: "calories, protéines, glucides, lipides" },
+    { nom: "Banques (relevés)", type: "import de fichier", comptes: plImports ? new Set(plImports.map((i) => i.banque)).size + " banque(s)" : "coffre PLOUTOS fermé", autorisations: "aucune (fichier choisi par toi)",
+      synchro: plImports && plImports.length ? plImports.map((i) => i.t).sort().at(-1) : null, frequence: "à la main", etat: plImports ? (plImports.length ? ["ok", plImports.length + " import(s)"] : ["inconnu", "aucun import"]) : ["inconnu", "ouvre PLOUTOS pour le savoir"],
+      version: "CSV / Excel", limites: "pas d'agrégateur bancaire (inscriptions fermées)", cout: "gratuit", donnees: "opérations, soldes" },
+    { nom: "Flux RSS (FT, Le Monde, BBC)", type: "RSS", comptes: "aucun (articles FT ouverts avec ton abonnement)", autorisations: "titres et liens publics", synchro: maj, frequence: "à chaque passage",
+      etat: !flux.length ? ["inconnu", "aucun flux"] : fluxKo === flux.length ? ["panne", "aucun flux n'a répondu"] : fluxKo ? ["alerte", fluxKo + " flux en panne"] : ["ok", flux.length + " flux lus"], version: "RSS 2.0", limites: "titres seulement, jamais le contenu", cout: "gratuit", donnees: "titres, liens, dates" },
+    { nom: "Eurostat (calendrier)", type: "iCalendar", comptes: "aucun", autorisations: "public", synchro: ce ? maj : null, frequence: "à chaque passage", etat: !ce ? ["inconnu", "pas encore publié"] : ce.erreur ? ["alerte", "n'a pas répondu"] : ["ok", ce.evenements.length + " publications"],
+      version: "eventsIcal", limites: "dates et intitulés seulement", cout: "gratuit", donnees: "calendrier des publications" },
+    { nom: "Eurostat et BCE (indicateurs)", type: "API publique", comptes: "aucun", autorisations: "public", synchro: m ? maj : null, frequence: "à chaque passage",
+      etat: !m ? ["inconnu", "pas encore publié"] : m.indicateurs.some((i) => i.erreur) ? ["alerte", m.indicateurs.filter((i) => i.erreur).length + " indicateur(s) en panne"] : ["ok", m.indicateurs.length + " indicateurs"], version: "Eurostat JSON-stat 2.0, BCE SDMX (CSV)", limites: "pas de PMI ni d'INSEE / FRED (clé)", cout: "gratuit", donnees: "inflation, PIB, chômage, taux, change" },
+    { nom: "Open-Meteo", type: "API publique (depuis le navigateur)", comptes: "aucun", autorisations: "ville choisie sur cet appareil, coordonnées arrondies", synchro: meteo ? new Date(meteo.t).toISOString() : null, frequence: "cache de 30 min",
+      etat: meteo ? ["ok", "dernière lecture sur cet appareil"] : ["inconnu", "aucune ville choisie ou pas encore lue"], version: "v1 forecast", limites: "usage non commercial", cout: "gratuit", donnees: "météo du jour et prévisions" },
+    { nom: "GitHub (Actions, Pages, coffre)", type: "plateforme", comptes: "1 compte", autorisations: "jetons à portée limitée (Pages, Actions, coffre PLOUTOS)", synchro: maj, frequence: "déclenché toutes les 2 h par cron-job.org",
+      etat: etatSante(sp("Rythme des mises à jour") || sp("Workflows GitHub")), version: "REST API 2022-11-28", limites: "expiration des jetons à surveiller (Santé)", cout: "gratuit", donnees: "données chiffrées, coffre chiffré, documents chiffrés" },
+    { nom: "Notifications Web Push", type: "Web Push (VAPID)", comptes: "appareils abonnés", autorisations: "autorisation du navigateur", synchro: maj, frequence: "envoyées pendant les passages, 7 h à 22 h",
+      etat: etatSante(sp("Notifications")), version: "RFC 8291", limites: "iPhone : depuis l'icône d'accueil seulement", cout: "gratuit", donnees: "rappels courts" },
+  ];
+}
+function ouvrirIntegrations() {
+  const d = donnees, mots = { ok: "OK", alerte: "À SURVEILLER", panne: "EN PANNE", inconnu: "INCONNU" };
+  const r = registreIntegrations(d);
+  $("integrations-corps").replaceChildren(el("div", { class: "ir-table" }, el("table", null,
+    el("thead", null, el("tr", null, ["Intégration", "État", "Dernière synchro", "Fréquence", "Autorisations", "Données", "Limites", "Coût"].map((h) => el("th", null, h)))),
+    el("tbody", null, r.map((x) => el("tr", { class: x.etat[0] },
+      el("td", null, el("b", null, x.nom), el("small", null, x.type + " · " + x.comptes + (x.version ? " · " + x.version : ""))),
+      el("td", null, el("span", { class: "ir-etat" }, mots[x.etat[0]] || x.etat[0]), el("small", null, x.etat[1])),
+      el("td", null, x.synchro ? quand(x.synchro) : "inconnue"), el("td", null, x.frequence), el("td", null, x.autorisations), el("td", null, x.donnees), el("td", null, x.limites), el("td", null, x.cout)))))),
+    sectionSauvegarde());
+  $("fenetre-integrations").hidden = false; $("integrations-fermer").focus();
+}
+function fermerIntegrations() { $("fenetre-integrations").hidden = true; }
+/* Sauvegarde et restauration de cet appareil (spec 14.5) : tout ce que la console garde ici (préférences nexus-*,
+   routines, scénarios, contacts, imports ARÈS…). Le coffre PLOUTOS a ses propres copies chiffrées. Avant toute
+   restauration : vérification du fichier (format, empreinte), aperçu clé par clé, et copie de l'état actuel. */
+const CLES_PASSAGERES = new Set(["nexus-demarre", "nexus-meteo-cache", "nexus-demande-passage"]);
+const clesAppareil = () => Object.keys(localStorage).filter((k) => k.startsWith("nexus-") && !CLES_PASSAGERES.has(k)).sort();
+async function empreinte(texte) { return [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(texte)))].map((x) => x.toString(16).padStart(2, "0")).join(""); }
+async function paquetSauvegarde() {
+  const cles = {};
+  for (const k of clesAppareil()) cles[k] = localStorage.getItem(k);
+  const contenu = JSON.stringify(cles);
+  return { format: "nexus-appareil", version: 1, exporte: new Date().toISOString(), nombre: Object.keys(cles).length, empreinte: await empreinte(contenu), cles };
+}
+function telechargerJson(objet, nom) {
+  const url = URL.createObjectURL(new Blob([JSON.stringify(objet, null, 1)], { type: "application/json" }));
+  const a = el("a", { href: url, download: nom }); document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 30000);
+}
+async function exporterAppareil(prefixe = "nexus-sauvegarde") {
+  const p = await paquetSauvegarde();
+  telechargerJson(p, prefixe + "-" + jourParis(new Date()) + ".json");
+  return p;
+}
+/** Vérifie un fichier de sauvegarde ; renvoie { erreur } ou { paquet, apercu: [{ cle, etat: nouveau | remplace | identique }] }. */
+async function verifierSauvegarde(texte) {
+  let p;
+  try { p = JSON.parse(texte); } catch { return { erreur: "Fichier illisible : ce n'est pas du JSON." }; }
+  if (!p || p.format !== "nexus-appareil" || !p.cles || typeof p.cles !== "object") return { erreur: "Ce fichier n'est pas une sauvegarde de la console NEXUS." };
+  if (p.version !== 1) return { erreur: "Version de sauvegarde inconnue (" + p.version + ")." };
+  if (await empreinte(JSON.stringify(p.cles)) !== p.empreinte) return { erreur: "Empreinte invalide : le fichier a été modifié ou abîmé. Rien n'est restauré." };
+  const invalides = Object.entries(p.cles).filter(([k, v]) => !k.startsWith("nexus-") || typeof v !== "string");
+  if (invalides.length) return { erreur: "Clés inattendues dans le fichier : " + invalides.map(([k]) => k).slice(0, 3).join(", ") + "." };
+  const apercu = Object.entries(p.cles).map(([cle, v]) => ({ cle, etat: localStorage.getItem(cle) == null ? "nouveau" : localStorage.getItem(cle) === v ? "identique" : "remplace" }));
+  return { paquet: p, apercu };
+}
+let restauration = null;
+function sectionSauvegarde() {
+  const zone = el("div", { class: "sv-zone" });
+  const dessinerZone = () => {
+    if (!restauration) return zone.replaceChildren();
+    if (restauration.erreur) return zone.replaceChildren(el("div", { class: "nt-attention" }, el("span", { class: "titre" }, icone("alerte", ""), "Restauration impossible"), el("span", { class: "texte" }, restauration.erreur)));
+    const n = (e) => restauration.apercu.filter((x) => x.etat === e).length;
+    zone.replaceChildren(el("div", { class: "sv-apercu" },
+      el("p", null, "Sauvegarde du " + fmtJour.format(new Date(restauration.paquet.exporte)) + " · " + restauration.paquet.nombre + " éléments · empreinte vérifiée."),
+      el("p", null, n("remplace") + " remplacé(s), " + n("nouveau") + " nouveau(x), " + n("identique") + " identique(s). Les éléments absents du fichier restent tels quels."),
+      el("ul", { class: "dp-protegees" }, restauration.apercu.filter((x) => x.etat !== "identique").slice(0, 40).map((x) => el("li", null, x.cle + " · " + (x.etat === "nouveau" ? "nouveau" : "remplacé")))),
+      el("div", { class: "sc-btns" },
+        el("button", { type: "button", class: "nt-btn", onclick: async () => {
+          await exporterAppareil("nexus-avant-restauration");   // retour arrière : l'état actuel est d'abord téléchargé
+          for (const [k, v] of Object.entries(restauration.paquet.cles)) localStorage.setItem(k, v);
+          const ok = Object.entries(restauration.paquet.cles).every(([k, v]) => localStorage.getItem(k) === v);
+          restauration = null; avis(ok ? "Restauré et vérifié. Rechargement…" : "Restauration incomplète : recharge et réessaie.", !ok);
+          if (ok) setTimeout(() => location.reload(), 900);
+        } }, "Restaurer (copie de l'état actuel téléchargée d'abord)"),
+        el("button", { type: "button", class: "nt-lien", onclick: () => { restauration = null; dessinerZone(); } }, "Annuler"))));
+  };
+  const fichier = el("input", { type: "file", accept: ".json,application/json", hidden: true, onchange: async (e) => { const f = e.target.files[0]; if (!f) return; restauration = await verifierSauvegarde(await f.text()); dessinerZone(); e.target.value = ""; } });
+  dessinerZone();
+  return el("section", { class: "sv-sauvegarde" },
+    el("h3", { class: "sous-titre" }, "Sauvegarde de cet appareil"),
+    el("p", { class: "dp-note" }, clesAppareil().length + " éléments gardés dans ce navigateur (routines, scénarios, contacts, suivis, imports ARÈS, réglages…). Le fichier exporté est en clair : garde-le en lieu sûr. Le coffre PLOUTOS n'est pas dedans : il a ses propres copies chiffrées."),
+    el("div", { class: "sc-btns" },
+      el("button", { type: "button", class: "nt-btn", onclick: async () => { const p = await exporterAppareil(); avis(p.nombre + " éléments exportés."); } }, "Exporter"),
+      el("button", { type: "button", class: "nt-btn", onclick: () => fichier.click() }, "Restaurer depuis un fichier…"), fichier),
+    zone,
+    el("details", { class: "dp-details" }, el("summary", null, "Comment restaurer"),
+      el("ol", { class: "sv-doc" }, el("li", null, "Ouvre la console sur l'appareil à restaurer, puis ce registre (Ctrl K, « Registre des intégrations »)."),
+        el("li", null, "« Restaurer depuis un fichier… » : choisis la sauvegarde. Le format et l'empreinte SHA-256 sont vérifiés ; un fichier modifié est refusé."),
+        el("li", null, "Relis l'aperçu, puis restaure. L'état actuel est d'abord téléchargé (nexus-avant-restauration-…) : pour revenir en arrière, restaure ce fichier."),
+        el("li", null, "Après le rechargement, chaque élément restauré a été relu et comparé au fichier."))));
+}
 function ouvrirSante() {
   const b = bilanSante();
   const mots = { ok: "OK", alerte: "À SURVEILLER", panne: "EN PANNE" };
@@ -5596,6 +5726,7 @@ function ouvrirSante() {
       el("span", { class: "temps" }, mots[p.etat], p.date ? el("br") : null, p.date ? quand(p.date) : null)))));
   $("sante-pied").textContent = b.connu ? "Mis à jour à chaque passage du tableau de bord (prévu toutes les 2 heures de 7 h à 23 h, et à l'ouverture de la console si les données ont plus de 2 h). Un point avec lien ouvre le passage sur GitHub."
     : "Le détail arrivera au prochain passage du tableau de bord.";
+  $("sante-pied").append(" ", el("button", { type: "button", class: "nt-lien", onclick: () => { fermerSante(); ouvrirIntegrations(); } }, "Registre des intégrations"));
   $("fenetre-sante").hidden = false; $("sante-fermer").focus();
 }
 function fermerSante() { $("fenetre-sante").hidden = true; }
@@ -5742,6 +5873,8 @@ function preparerClavier() {
   $("bouton-aide").onclick = ouvrirAide;
   $("bouton-sante").onclick = ouvrirSante;
   $("sante-fermer").onclick = fermerSante;
+  $("integrations-fermer").onclick = fermerIntegrations;
+  $("fenetre-integrations").onclick = (ev) => { if (ev.target === $("fenetre-integrations")) fermerIntegrations(); };
   $("fenetre-sante").onclick = (ev) => { if (ev.target === $("fenetre-sante")) fermerSante(); };
   $("bouton-notifs").onclick = ouvrirNotifs;
   $("notifs-fermer").onclick = fermerNotifs;
@@ -5768,6 +5901,7 @@ function preparerClavier() {
     if (!$("fenetre-notifs").hidden) { if (ev.key === "Escape") { ev.preventDefault(); fermerNotifs(); } return; }
     if (!$("fenetre-bilans").hidden) { if (ev.key === "Escape") { ev.preventDefault(); fermerBilans(); } return; }
     if (!$("fenetre-prep").hidden) { if (ev.key === "Escape") { ev.preventDefault(); fermerPreparation(); } return; }
+    if (!$("fenetre-integrations").hidden) { if (ev.key === "Escape") { ev.preventDefault(); fermerIntegrations(); } return; }
     if (!$("fenetre-sante").hidden) { if (ev.key === "Escape" || ev.key === "h" || ev.key === "H") { ev.preventDefault(); fermerSante(); } return; }
     if (!$("aide-clavier").hidden) { if (ev.key === "Escape" || ev.key === "?") { ev.preventDefault(); fermerAide(); } return; }
     if (/^(input|select|textarea)$/i.test(document.activeElement?.tagName || "") || document.activeElement?.isContentEditable) return;
