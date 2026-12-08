@@ -1128,3 +1128,38 @@ test("HERMÈS : analyse (comptes sans score, dans les délais, backlog par semai
     s.close();
   }
 });
+
+test("ARÈS : analyse périodique (objectif au prorata des jours exacts, historique des objectifs, période partielle)", { skip: !playwright && "Playwright absent" }, async () => {
+  const s = await serveur();
+  const navigateur = await playwright.chromium.launch();
+  try {
+    const page = await navigateur.newPage({ viewport: { width: 1440, height: 900 } });
+    const erreurs = [];
+    page.on("pageerror", (e) => erreurs.push(e.message));
+    await page.clock.install({ time: new Date(MAINTENANT) });
+    const d = donnees();
+    d.ares = { objectif: 4, semaine: { seances: 1, volume: 5000, minutes: 60 }, semaines: [], records: [],
+      dernieres: [{ titre: "Séance fictive", exercices: ["Squat"], date: "2026-12-05T17:00:00+00:00", minutes: 60, volume: 5000 }],
+      calendrier: { depuis: "2026-11-10", jours: [["2026-11-10", 50], ["2026-11-12", 50], ["2026-11-16", 60], ["2026-11-18", 60], ["2026-11-20", 60], ["2026-11-21", 60], ["2026-12-05", 60]].map(([date, minutes]) => ({ date, seances: 1, volume: 4000, minutes })) } };
+    // Objectif de 3 séances jusqu'au 15 novembre, puis 4.
+    await page.addInitScript((x) => { window.NEXUS_DEMO = x; sessionStorage.setItem("nexus-demarre", "1");
+      localStorage.setItem("nexus-ares-objectifs", JSON.stringify([{ depuis: null, objectif: 3 }, { depuis: "2026-11-16", objectif: 4 }])); }, d);
+    await page.goto(`http://127.0.0.1:${s.address().port}/index.html`);
+    await page.keyboard.press("6");
+    await page.waitForSelector("#ax-periodes");
+    await page.click('#ax-periodes [aria-label="Période précédente"]');
+    const t = await page.innerText("#ax-periodes");
+    // Novembre lu depuis le 10 : sem. du 9 (10-15, 6 j × 3/7) + sem. du 16 (7 j × 4/7 = 4) + 23 (4) + 30 (1 j × 4/7).
+    // 18/7 + 4 + 4 + 4/7 = 22/7 + 8 = 11,1.
+    assert.match(t, /6\s*Séances/);
+    assert.match(t, /objectif 11,1 sur la période/);
+    assert.match(t, /Historique Hevy lu à partir du mar\. 10 nov\./);
+    assert.match(t, /1 \/ 2\s*Semaines complètes à l'objectif/, "sem. du 16 : 4 séances ≥ 4 ; sem. du 23 : 0");
+    await page.click('#ax-periodes [role="tab"]:has-text("Dernière séance")');
+    assert.match(await page.innerText("#ax-periodes"), /Séance fictive[\s\S]*Squat/);
+    assert.deepEqual(erreurs, []);
+  } finally {
+    await navigateur.close();
+    s.close();
+  }
+});
