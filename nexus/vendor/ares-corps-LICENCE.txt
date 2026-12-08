@@ -1,0 +1,14 @@
+Modèle anatomique d'ARÈS : nexus/ares-corps.bin, nexus/ares-carte.js, nexus/ares-ombre-face.webp, nexus/ares-ombre-dos.webp
+
+Source : BodyParts3D, © The Database Center for Life Science (DBCLS), Japon.
+https://dbarchive.biosciencedbc.jp/en/bodyparts3d/download.html
+Licence d'origine : Creative Commons Attribution-Partage dans les mêmes conditions 2.1 Japon (CC BY-SA 2.1 JP)
+https://creativecommons.org/licenses/by-sa/2.1/jp/deed.en
+
+Œuvre dérivée : 245 pièces (muscles superficiels et intermédiaires, os) du côté droit et de l'axe médian,
+simplifiées (≈ 100 000 triangles), quantifiées et regroupées par groupe musculaire Hevy pour ARÈS (NEXUS) ;
+le côté gauche est obtenu par symétrie à l'affichage. La carte 2D et les ombrages sont des projections de ce modèle.
+Ces fichiers dérivés sont distribués sous la même licence (CC BY-SA 2.1 JP).
+Outils de génération : outils/ares-corps/ (lire le README).
+
+Ce modèle sert à visualiser l'entraînement ; ce n'est pas un outil médical.

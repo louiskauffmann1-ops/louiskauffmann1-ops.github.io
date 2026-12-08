@@ -991,11 +991,12 @@ html[data-theme="clair"] .ax-3d { background: radial-gradient(ellipse at 50% 40%
 
 /* ARÈS : anatomie 2D dessinée */
 .ax-anat .ax-zone.mi { fill: none; stroke: none; outline: none; }
-.ax-anat .ax-m-trait { stroke: transparent; stroke-width: 1.8; transition: stroke .15s; }
-.ax-anat .ax-zone.mi:hover .ax-m-trait { stroke: rgba(255, 255, 255, .55); }
-.ax-anat .ax-zone.mi.choisi .ax-m-trait, .ax-anat .ax-zone.mi:focus-visible .ax-m-trait { stroke: var(--nt-texte); stroke-width: 2.2; }
-.ax-anat .ax-zone.mi.choisi .ax-m-fond { filter: brightness(1.15); }
+.ax-anat .ax-ombre { mix-blend-mode: multiply; }
+.ax-anat .ax-m-trait { stroke: transparent; stroke-width: 1.1; transition: stroke .15s; }
+.ax-anat .ax-zone.mi:hover .ax-m-trait { stroke: rgba(255, 255, 255, .7); }
+.ax-anat .ax-zone.mi:focus-visible .ax-m-trait { stroke: var(--nt-texte); stroke-width: 1.6; }
+.ax-anat .ax-choix { fill: none; stroke: var(--nt-texte); stroke-width: 1.3; stroke-linejoin: round; }
 .ax-anat { gap: 4px; }
-.ax-anat .ax-vue svg { max-height: 460px; margin: 0 auto; }
+.ax-anat .ax-vue svg { max-height: 520px; margin: 0 auto; }
 .ax-mi .ax-mu-corps { grid-template-columns: minmax(340px, 440px) minmax(0, 1fr); }
 @media (max-width: 1100px) { .ax-mi .ax-mu-corps { grid-template-columns: minmax(0, 1fr); } }
