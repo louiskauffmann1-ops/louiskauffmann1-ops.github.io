@@ -336,6 +336,66 @@ A.moyenneMobile = function (mesures, n = 7) {
 /** Écart-type (régularité) : calcul ARÈS. */
 A.ecartType = (v) => { if (v.length < 2) return null; const m = v.reduce((t, x) => t + x, 0) / v.length; return arrondi(Math.sqrt(v.reduce((t, x) => t + (x - m) ** 2, 0) / (v.length - 1))); };
 
+/* ---------- Rapports, analyses croisées, planning ---------- */
+/** Coefficient de Pearson sur des paires [x, y] ; null sous 3 paires ou sans variation. */
+A.pearson = function (paires) {
+  const p = paires.filter(([x, y]) => x != null && y != null && isFinite(x) && isFinite(y)), n = p.length;
+  if (n < 3) return { r: null, n };
+  const mx = p.reduce((t, [x]) => t + x, 0) / n, my = p.reduce((t, [, y]) => t + y, 0) / n;
+  let sxy = 0, sxx = 0, syy = 0; for (const [x, y] of p) { sxy += (x - mx) * (y - my); sxx += (x - mx) ** 2; syy += (y - my) ** 2; }
+  return { r: sxx && syy ? arrondi(sxy / Math.sqrt(sxx * syy), 2) : null, n };
+};
+/** Lecture prudente d'un coefficient : jamais de causalité, et rien sous 8 paires. */
+A.lectureCorrelation = function ({ r, n }) {
+  if (r == null || n < 8) return "trop peu de données pour conclure";
+  const a = Math.abs(r), sens = r > 0 ? "vont plutôt dans le même sens" : "vont plutôt en sens inverse";
+  return a < 0.2 ? "pas de lien visible" : (a < 0.4 ? "lien faible : " : a < 0.7 ? "lien modéré : " : "lien fort : ") + "les deux " + sens;
+};
+/** Records par séance : exercices dont le meilleur 1RM estimé (Epley, séries de travail chargées) dépasse tous les précédents.
+    La première fois qu'un exercice apparaît n'est pas un record. */
+A.recordsParSeance = function (journal, attr) {
+  const best = {}, out = {};
+  for (const s of [...journal.seances].sort((a, b) => (a.debut || a.date).localeCompare(b.debut || b.date))) {
+    let n = 0; const ex = [];
+    for (const e of s.exercices) {
+      const a = attr && attr[e.m]; if (a && !AVEC_TONNAGE.has(a.type)) continue;
+      const m = Math.max(0, ...e.s.filter((x) => TRAVAIL.has(x[0]) && x[1] > 0 && x[2] > 0).map((x) => epley(x[1], x[2])));
+      if (!m) continue;
+      const cle = e.m + "|" + e.n;
+      if (best[cle] != null && m > best[cle] + 1e-9) { n++; ex.push({ nom: e.n, avant: arrondi(best[cle]), apres: arrondi(m) }); }
+      if (best[cle] == null || m > best[cle]) best[cle] = m;
+    }
+    out[s.id] = { date: s.date, n, exercices: ex };
+  }
+  return out;
+};
+/** Séances prévues d'un jour : jours de la semaine (version applicable) + séances ponctuelles − annulations. */
+A.prevuLe = function (plan, iso) {
+  if (!plan) return false;
+  if ((plan.annules || []).includes(iso)) return false;
+  if ((plan.ponctuels || []).some((x) => x.date === iso)) return true;
+  const v = A.objectifDate(plan.versions, iso), j = (new Date(jour(iso)).getUTCDay() + 6) % 7 + 1;
+  return !!(v && v.jours && v.jours.includes(j));
+};
+/** Associe prévu et réalisé, semaine par semaine : réalisé le jour même, déplacé (fait un autre jour non prévu de la même semaine),
+    non réalisé (jour passé), à venir. Les séances non prévues restent « en plus ». Une séance n'est comptée qu'une fois. */
+A.associer = function (plan, seancesParJour, du, au, auj) {
+  const jours = []; for (let x = du; x <= au; x = plusJours(x, 1)) jours.push(x);
+  const out = [], semaines = {};
+  for (const x of jours) (semaines[lundi(x)] ||= []).push(x);
+  for (const l of Object.keys(semaines).sort()) {
+    const js = semaines[l], prevus = js.filter((x) => A.prevuLe(plan, x));
+    const libres = []; for (const x of js) { const n = seancesParJour[x] || 0, utilisees = prevus.includes(x) && n ? 1 : 0; for (let k = utilisees; k < n; k++) libres.push(x); }
+    for (const x of prevus) {
+      if (seancesParJour[x]) out.push({ date: x, statut: "realise" });
+      else if (x > auj || (x === auj)) out.push({ date: x, statut: "a_venir" });
+      else { const i = libres.findIndex((y) => !prevus.includes(y) || y !== x); if (i >= 0) { out.push({ date: x, statut: "deplace", fait: libres[i] }); libres.splice(i, 1); } else out.push({ date: x, statut: "manque" }); }
+    }
+    for (const x of libres) out.push({ date: x, statut: "en_plus" });
+  }
+  return out.sort((a, b) => a.date.localeCompare(b.date));
+};
+
 if (typeof module !== "undefined" && module.exports) module.exports = A;
 else racine.AresMoteur = A;
 })(typeof globalThis !== "undefined" ? globalThis : this);

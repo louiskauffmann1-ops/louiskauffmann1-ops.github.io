@@ -129,3 +129,30 @@ test("moyenne mobile, périodes, objectif daté, écart-type", () => {
   assert.equal(A.objectifDate(h, "2026-12-01").cal, 2500); assert.equal(A.objectifDate(h, "2026-12-06").cal, 2200);
   assert.equal(A.ecartType([420, 480]), 42.4);
 });
+
+test("Pearson et lecture prudente (jamais de causalité, rien sous 8 paires)", () => {
+  assert.deepEqual(A.pearson([[1, 2], [2, 4], [3, 6]]), { r: 1, n: 3 });
+  assert.equal(A.lectureCorrelation({ r: 1, n: 3 }), "trop peu de données pour conclure");
+  assert.equal(A.pearson([[1, 1], [1, 2], [1, 3]]).r, null, "sans variation");
+  const p = Array.from({ length: 10 }, (_, i) => [i, 10 - i]);
+  assert.match(A.lectureCorrelation(A.pearson(p)), /^lien fort : les deux vont plutôt en sens inverse/);
+});
+
+test("records par séance : première apparition non comptée, échauffements exclus", () => {
+  const attr = A.attribution(journal);
+  const r = A.recordsParSeance(journal, attr);
+  assert.equal(r.w3.n, 0, "première séance du développé couché");
+  assert.equal(r.w1.n, 0, "80 × 5 = 93,3 < 90 × 3 = 99 : pas un record");
+  assert.equal(r.w2.n, 1, "100 × 1 = 103,3 > 99");
+  assert.equal(r.w2.exercices[0].nom, "Développé couché");
+});
+
+test("planning : prévu, réalisé, déplacé, manqué, en plus ; versions jamais rétroactives", () => {
+  const plan = { versions: [{ depuis: null, jours: [1, 3, 5] }, { depuis: "2026-12-07", jours: [2, 4] }], ponctuels: [{ date: "2026-12-06" }], annules: ["2026-12-04"] };
+  const s = { "2026-11-30": 1, "2026-12-03": 1, "2026-12-06": 2, "2026-12-08": 1 };
+  const r = A.associer(plan, s, "2026-11-30", "2026-12-13", "2026-12-09");
+  const st = Object.fromEntries(r.filter((x) => x.statut !== "en_plus").map((x) => [x.date, x.statut]));
+  assert.deepEqual(st, { "2026-11-30": "realise", "2026-12-02": "deplace", "2026-12-06": "realise", "2026-12-08": "realise", "2026-12-10": "a_venir" });
+  assert.equal(r.find((x) => x.date === "2026-12-02").fait, "2026-12-03");
+  assert.deepEqual(r.filter((x) => x.statut === "en_plus").map((x) => x.date), ["2026-12-06"], "2e séance du 6");
+});

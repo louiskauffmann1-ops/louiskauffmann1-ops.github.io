@@ -649,7 +649,7 @@ kbd {
 }
 </style>
 <link rel="stylesheet" href="noir-tech.css?v=3">
-<link rel="stylesheet" href="console-noir.css?v=32">
+<link rel="stylesheet" href="console-noir.css?v=33">
 </head>
 <body>
 <div class="ambiance" aria-hidden="true"><div class="balayage"></div>
@@ -820,7 +820,7 @@ kbd {
   </div>
 </aside>
 
-<script src="ares-moteur.js?v=2"></script>
+<script src="ares-moteur.js?v=3"></script>
 <script>
 "use strict";
 const $ = (id) => document.getElementById(id);
@@ -3150,7 +3150,17 @@ function elementsFrise(d) {
     const passe = e.fin && new Date(e.fin) < maintenant;
     items.push({ date: e.date, module: "chronos", etat: passe ? "passe" : "prevu", titre: e.titre, sous: e.journee_entiere ? "Toute la journée" : e.horaire, heure: e.debut || "" });
   }
-  if (d.ares && !d.ares.erreur) for (const x of d.ares.dernieres || []) items.push({ date: jourParis(new Date(x.date)), module: "ares", etat: "fait", titre: x.titre, sous: "Séance · " + x.minutes + " min", heure: x.date });
+  if (d.ares && !d.ares.erreur) {
+    if (d.ares.journal) for (const x of d.ares.journal.seances) items.push({ date: x.date, module: "ares", etat: "fait", titre: x.titre, sous: "Séance Hevy · " + x.minutes + " min", heure: x.debut || "" });
+    else for (const x of d.ares.dernieres || []) items.push({ date: jourParis(new Date(x.date)), module: "ares", etat: "fait", titre: x.titre, sous: "Séance · " + x.minutes + " min", heure: x.date });
+    // Séances prévues dans ARÈS (planning sur cet appareil), associées aux séances Hevy : une séance faite n'apparaît qu'une fois.
+    const plan = lireJson("nexus-ares-plan", null);
+    if (plan && window.AresMoteur && (plan.versions.length || plan.ponctuels.length)) for (const y of AresMoteur.associer(plan, parJourAres(d.ares), decalerJour(auj, -60), decalerJour(auj, 60), auj))
+      if (y.statut === "a_venir") items.push({ date: y.date, module: "ares", etat: "prevu", titre: "Séance prévue", sous: "Planning ARÈS" });
+      else if (y.statut === "manque") items.push({ date: y.date, module: "ares", etat: "passe", titre: "Séance prévue", sous: "Planning ARÈS · pas de séance Hevy cette semaine-là pour la remplacer" });
+    for (const c of lireJson("nexus-ares-cycles", [])) { items.push({ date: c.du, module: "ares", etat: c.du <= auj ? "passe" : "prevu", titre: "Début du cycle " + c.nom, sous: "Cycle physique" });
+      if (c.au) items.push({ date: c.au, module: "ares", etat: c.au < auj ? "passe" : "prevu", titre: "Fin du cycle " + c.nom, sous: "Cycle physique" }); }
+  }
   // Échéances PLOUTOS estimées (récurrences détectées), seulement si le coffre est ouvert sur cet appareil.
   const ech = window.Ploutos && window.Ploutos.echeances ? window.Ploutos.echeances(45) : null;
   for (const x of ech || []) items.push({ date: x.date, module: "ploutos", etat: "estime", titre: x.tiers, sous: (x.abonnement ? "Abonnement" : "Récurrent") + " · " + new Intl.NumberFormat("fr-FR", { style: "currency", currency: "EUR" }).format(x.montant / 100) + " · date estimée" });
@@ -4063,6 +4073,144 @@ function vueAccueilAres(a, d, base) {
   }
   return el("div", null, barre, edition, cartes.length ? el("div", { class: "ax-widgets" }, cartes) : el("div", { class: "nt-vide" }, "Aucune carte dans cette configuration. « Personnaliser » pour en ajouter."));
 }
+/* ---------- ARÈS : planning (9.25), rapports (9.26), analyses croisées (9.24) ----------
+   Séances comptées depuis Hevy seulement (les activités Garmin ne sont pas importées) : pas de double compte.
+   Planning sur cet appareil (nexus-ares-plan) : jours de la semaine versionnés, séances ponctuelles, annulations. */
+function seancesAres(a) {
+  if (a.journal) { const attr = attrAres(a.journal); return a.journal.seances.map((x) => ({ id: x.id, date: x.date, titre: x.titre, minutes: x.minutes, tonnage: AX().tonnage(x, attr) })); }
+  if (a.calendrier) return a.calendrier.jours.flatMap((j) => Array.from({ length: j.seances }, (_, i) => ({ date: j.date, minutes: i ? 0 : j.minutes, tonnage: i ? 0 : j.volume })));
+  return (a.dernieres || []).map((x) => ({ date: jourParis(new Date(x.date)), titre: x.titre, minutes: x.minutes, tonnage: x.volume }));
+}
+const debutLuAres = (a) => a.journal ? a.journal.depuis : a.calendrier ? a.calendrier.depuis : null;
+function parJourAres(a) { const m = {}; for (const x of seancesAres(a)) m[x.date] = (m[x.date] || 0) + 1; return m; }
+const JOURS_SEM = [[1, "lun."], [2, "mar."], [3, "mer."], [4, "jeu."], [5, "ven."], [6, "sam."], [7, "dim."]];
+const STATUTS_PLAN = { realise: ["●", "réalisée"], deplace: ["◑", "déplacée"], manque: ["○", "non réalisée"], a_venir: ["◌", "à venir"], en_plus: ["+", "en plus"] };
+function cartePlanAres(a, d) {
+  const A = AX(), auj = jourParis(new Date()), plan = lireJson("nexus-ares-plan", { versions: [], ponctuels: [], annules: [] });
+  const garder = (p) => { garderJson("nexus-ares-plan", p); const z = $("ax-plan"); if (z) z.replaceChildren(cartePlanAres(a, d)); };
+  const v = A.objectifDate(plan.versions, auj), actuels = new Set(v ? v.jours : []);
+  const choix = JOURS_SEM.map(([k, n]) => el("label", null, el("input", { type: "checkbox", checked: actuels.has(k), value: k }), n));
+  const lu = debutLuAres(a), l = A.lundi(auj), du = lu && lu > A.plusJours(l, -49) ? lu : A.plusJours(l, -49);
+  const asso = plan.versions.length || plan.ponctuels.length ? A.associer(plan, parJourAres(a), du, A.plusJours(l, 13), auj) : [];
+  const semaines = []; for (let k = -7; k <= 1; k++) { const x = A.plusJours(l, 7 * k); semaines.push([x, asso.filter((y) => A.lundi(y.date) === x)]); }
+  const ponctuel = el("input", { type: "date", "aria-label": "Séance ponctuelle le", min: auj });
+  return carte("ares", "chronos", "Planning des séances",
+    el("div", { class: "ax-obj-pied" }, el("span", null, "Jours d'entraînement "), el("span", { class: "ax-plan-jours" }, choix),
+      el("button", { type: "button", class: "nt-btn", onclick: () => { const jours = choix.map((c) => c.firstChild).filter((c) => c.checked).map((c) => +c.value);
+        const d0 = plan.versions.length ? auj : null; garder({ ...plan, versions: [...plan.versions.filter((x) => x.depuis !== d0), { depuis: d0, jours }].sort((p, q) => (p.depuis || "").localeCompare(q.depuis || "")) });
+        avis(plan.versions.length ? "Planning modifié à partir d'aujourd'hui ; les semaines passées gardent l'ancien." : "Planning enregistré."); } }, "Enregistrer")),
+    el("div", { class: "ax-obj-pied" }, el("label", null, "Ajouter une séance ponctuelle le ", ponctuel),
+      el("button", { type: "button", class: "nt-lien", onclick: () => { if (!ponctuel.value) return; garder({ ...plan, ponctuels: [...plan.ponctuels, { date: ponctuel.value }], annules: plan.annules.filter((x) => x !== ponctuel.value) }); } }, "Ajouter")),
+    asso.length ? el("div", { class: "ax-tab-cadre" }, el("table", { class: "ax-tab ax-plan" },
+      el("thead", null, el("tr", null, el("th", null, "Semaine"), el("th", null, "Prévues"), el("th", null, "Réalisées"), el("th", null, "Détail"))),
+      el("tbody", null, semaines.filter(([, x]) => x.length).reverse().map(([lu2, x]) => { const prev = x.filter((y) => y.statut !== "en_plus");
+        return el("tr", { class: lu2 === l ? "courante" : "" }, el("td", null, "Sem. du " + jourCourt(lu2), lu2 === l ? el("small", null, " en cours") : lu2 > l ? el("small", null, " prochaine") : null),
+          el("td", { class: "num" }, String(prev.length)), el("td", { class: "num" }, prev.filter((y) => y.statut === "realise" || y.statut === "deplace").length + (x.some((y) => y.statut === "en_plus") ? " + " + x.filter((y) => y.statut === "en_plus").length : "")),
+          el("td", { class: "ax-plan-detail" }, x.map((y) => el("span", { class: "st " + y.statut, title: STATUTS_PLAN[y.statut][1] + (y.fait ? ", faite le " + jourCourt(y.fait) : "") },
+            STATUTS_PLAN[y.statut][0] + " " + jourCourt(y.date).split(" ").slice(0, 2).join(" "),
+            y.statut === "a_venir" ? el("button", { type: "button", class: "nt-lien", "aria-label": "Annuler la séance du " + jourCourt(y.date), onclick: () => garder({ ...plan, annules: [...plan.annules, y.date], ponctuels: plan.ponctuels.filter((z) => z.date !== y.date) }) }, "✕") : null)))); })))) : el("div", { class: "nt-vide" }, "Aucune séance prévue. Coche tes jours d'entraînement."),
+    el("p", { class: "ax-mu-note" }, Object.values(STATUTS_PLAN).map(([sg, n]) => sg + " " + n).join(" · ") + ". Réalisé = séance Hevy ce jour-là ; déplacée = faite un autre jour de la même semaine. Les séances prévues apparaissent dans la frise de CHRONOS. Rien n'est écrit dans Google Agenda."));
+}
+/* Rapports : une période et la précédente de même nature, mêmes calculs des deux côtés. */
+let rapportAres = { periode: "mois", decalage: 0, du: "", au: "" }, croiseSemaines = 26;
+function indicateursAres(a, du, au, auj) {
+  const A = AX(), fin = au < auj ? au : auj, lu = debutLuAres(a), ok = lu && lu <= du, partiel = lu && lu > du && lu <= fin;
+  const s = seancesAres(a).filter((x) => x.date >= du && x.date <= fin), jours = Math.round((Date.parse(fin) - Date.parse(du)) / 864e5) + 1;
+  const r = {}, nd = !lu || lu > fin;
+  r.seances = nd ? null : s.length; r.jours = nd ? null : new Set(s.map((x) => x.date)).size;
+  r.minutes = nd ? null : s.reduce((t, x) => t + (x.minutes || 0), 0); r.tonnage = nd ? null : s.reduce((t, x) => t + (x.tonnage || 0), 0);
+  r.frequence = nd ? null : Math.round(s.length / (jours / 7) * 10) / 10;
+  if (a.journal && !nd) { const attr = attrAres(a.journal), cfg = cfgAres(), rec = A.recordsParSeance(a.journal, attr), cl = A.classement(a.journal, attr, cfg, du, fin);
+    r.records = Object.values(rec).filter((x) => x.date >= du && x.date <= fin).reduce((t, x) => t + x.n, 0);
+    r.series = Object.values(A.stats(a.journal, attr, cfg, du, fin).muscles).reduce((t, x) => t + x.directes, 0);
+    r.niveaux = Object.fromEntries(A.NIVEAUX.map(([k]) => [k, cl.lignes.filter((x) => x.niveau === k).length])); }
+  const nut = lireJson("nexus-ares-nutrition", null), rec = lireJson("nexus-ares-recup", null);
+  const mn = nut ? A.moyennes(nut.jours, ["cal", "prot"], du, fin) : null, mr = rec ? A.moyennes(rec.jours, ["sommeil", "fcRepos", "vfc"], du, fin) : null;
+  r.cal = mn && mn.cal; r.prot = mn && mn.prot; r.sommeil = mr && mr.sommeil; r.fcRepos = mr && mr.fcRepos; r.vfc = mr && mr.vfc;
+  const p = (lireJson("nexus-ares-corps", { mesures: [] }).mesures || []).filter((x) => x.type === "poids" && x.date >= du && x.date <= fin).sort((x, y) => x.date.localeCompare(y.date));
+  r.poids = p.length ? { debut: p[0], fin: p[p.length - 1], n: p.length } : null;
+  r.cycles = cyclesAres().filter((c) => c.du <= fin && (!c.au || c.au >= du)).map((c) => c.nom);
+  const plan = lireJson("nexus-ares-plan", null);
+  if (plan && (plan.versions.length || plan.ponctuels.length) && !nd) { const x = A.associer(plan, parJourAres(a), du, fin, auj).filter((y) => y.statut !== "en_plus" && y.statut !== "a_venir"); r.plan = { prevues: x.length, faites: x.filter((y) => y.statut !== "manque").length }; }
+  return { r, du, au: fin, partiel, lu, ok, jours };
+}
+function vueRapportsAres(a, d) {
+  const auj = jourParis(new Date()), ch = rapportAres;
+  const redessiner = () => { const z = $("ax-rapports"); if (z) z.replaceChildren(vueRapportsAres(a, d)); };
+  const b = bornesAres(ch, auj);
+  let bp; if (ch.periode === "perso") { const n = Math.round((Date.parse(b.au) - Date.parse(b.du)) / 864e5) + 1; bp = { du: decalerJour(b.du, -n), au: decalerJour(b.du, -1) }; } else bp = bornesAres({ ...ch, decalage: ch.decalage - 1 }, auj);
+  const I = indicateursAres(a, b.du, b.au, auj), P = indicateursAres(a, bp.du, bp.au, auj);
+  const nomP = (x) => jourCourt(x.du) + " – " + jourCourt(x.au);
+  const NIV = AX().NIVEAUX;
+  const lignes = [
+    ["Séances", (x) => x.seances, (v) => String(v), "Hevy"], ["Jours d'entraînement", (x) => x.jours, (v) => String(v), "Hevy"],
+    ["Séances par semaine", (x) => x.frequence, (v) => nbFr(v), "calcul ARÈS"], ["Durée totale", (x) => x.minutes, (v) => dureeFr(v), "Hevy"],
+    ["Tonnage", (x) => x.tonnage, (v) => kg(v) + " kg", "Hevy, charges soulevées"], ["Séries de travail", (x) => x.series, (v) => String(v), "Hevy"],
+    ["Records (1RM estimé)", (x) => x.records, (v) => String(v), "calcul ARÈS, Epley"],
+    ["Muscles Master / Diamond / Gold", (x) => x.niveaux ? x.niveaux.master + x.niveaux.diamond + x.niveaux.gold : null, (v) => String(v), "classement ARÈS, objectifs de la période"],
+    ["Séances prévues faites", (x) => x.plan ? x.plan.faites : null, (v, x) => v + " / " + x.plan.prevues, "planning ARÈS"],
+    ["Calories (moy./jour)", (x) => x.cal && x.cal.moyenne, (v, x) => nbArr(v) + " kcal (" + x.cal.n + " j)", "MyFitnessPal"], ["Protéines (moy./jour)", (x) => x.prot && x.prot.moyenne, (v, x) => nbArr(v) + " g (" + x.prot.n + " j)", "MyFitnessPal"],
+    ["Sommeil (moy.)", (x) => x.sommeil && x.sommeil.moyenne, (v, x) => dureeFr(v) + " (" + x.sommeil.n + " n.)", "Garmin"], ["FC au repos (moy.)", (x) => x.fcRepos && x.fcRepos.moyenne, (v, x) => nbArr(v) + " bpm (" + x.fcRepos.n + " j)", "Garmin"],
+    ["VFC (moy.)", (x) => x.vfc && x.vfc.moyenne, (v, x) => nbArr(v) + " ms (" + x.vfc.n + " j)", "Garmin"],
+    ["Poids (première → dernière pesée)", (x) => x.poids ? x.poids.fin.valeur - x.poids.debut.valeur : null, (v, x) => nbArr(x.poids.debut.valeur, 1) + " → " + nbArr(x.poids.fin.valeur, 1) + " kg", "saisie"],
+  ];
+  const cell = (f, g, x) => { const v = f(x.r); return v == null ? el("td", { class: "nd" }, "non disponible") : el("td", { class: "num" }, g(v, x.r)); };
+  const ecart = (f, i) => { const v1 = f(I.r), v0 = f(P.r); if (v1 == null || v0 == null) return el("td", { class: "nd" }, "—"); const e = Math.round((v1 - v0) * 10) / 10, u = { 9: " kcal", 10: " g", 11: " min", 12: " bpm", 13: " ms", 14: " kg" }[i] || "";
+    return el("td", { class: "num" }, e === 0 ? "=" : (e > 0 ? "+" : "") + (i === 4 ? kg(e) + " kg" : i === 3 ? (e < 0 ? "-" : "") + dureeFr(Math.abs(e)) : nbArr(e, 1) + u)); };
+  return el("div", null, carte("ares", "ploutos", "Rapport ARÈS",
+    el("div", { class: "hx-barre ap-barre" }, segment([["semaine", "Semaine"], ["mois", "Mois"], ["trimestre", "Trimestre"], ["annee", "Année"], ["perso", "Dates choisies"]], ch.periode, (v) => { ch.periode = v; ch.decalage = 0; redessiner(); }, "Période du rapport"),
+      ch.periode === "perso" ? el("span", { class: "ax-obj-pied", style: "margin:0" }, el("input", { type: "date", value: b.du, "aria-label": "Du", onchange: (e) => { ch.du = e.target.value; redessiner(); } }), el("input", { type: "date", value: b.au, "aria-label": "Au", onchange: (e) => { ch.au = e.target.value; redessiner(); } }))
+        : el("span", { class: "ax-nav" }, el("button", { type: "button", class: "nt-lien", "aria-label": "Période précédente", onclick: () => { ch.decalage--; redessiner(); } }, "‹"), el("button", { type: "button", class: "nt-lien", "aria-label": "Période suivante", disabled: ch.decalage >= 0, onclick: () => { ch.decalage++; redessiner(); } }, "›"))),
+    el("div", { class: "ax-tab-cadre" }, el("table", { class: "ax-tab ax-rapport" },
+      el("thead", null, el("tr", null, el("th", null, "Indicateur"), el("th", null, nomP(I)), el("th", null, "Précédente (" + nomP(P) + ")"), el("th", null, "Écart"), el("th", null, "Source"))),
+      el("tbody", null, lignes.map(([n, f, g, src], i) => el("tr", null, el("td", null, n), cell(f, g, I), cell(f, g, P), ecart(f, i), el("td", { class: "src" }, src)))))),
+    I.r.niveaux ? el("p", { class: "ax-mu-note" }, "Classement de la période : " + NIV.filter(([k]) => I.r.niveaux[k]).map(([k, nom]) => I.r.niveaux[k] + " " + nom).join(", ") + ". Chaque période utilise les objectifs musculaires qui s'appliquaient à ses dates.") : null,
+    el("p", { class: "ax-mu-note" }, [I.r.cycles.length ? "Cycle(s) sur la période : " + I.r.cycles.join(", ") + "." : "Aucun cycle sur la période.",
+      I.partiel || P.partiel ? "Historique Hevy lu à partir du " + jourCourt(I.lu || P.lu) + " : la période " + (I.partiel ? "choisie" : "précédente") + " n'est que partiellement couverte." : null,
+      b.au > auj ? "Période en cours : comparée à une période complète, les totaux sont naturellement plus bas." : null,
+      "Moyennes sur les seuls jours renseignés. Séances comptées depuis Hevy uniquement (pas de double compte avec Garmin)."].filter(Boolean).join(" ")),
+    piedInfo("Calculé sur cet appareil", "Hevy " + sync(d), fraicheur().etat === "ok" ? "ok" : "alerte")),
+    el("div", { style: "margin-top:18px" }, carteCroisee(a, d, redessiner)));
+}
+function nuage(paires, nx, ny) {
+  const w = 220, h = 120, xs = paires.map((p) => p[0]), ys = paires.map((p) => p[1]);
+  const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
+  const X = (v) => 10 + (v - x0) / ((x1 - x0) || 1) * (w - 20), Y = (v) => h - 10 - (v - y0) / ((y1 - y0) || 1) * (h - 20);
+  return s("svg", { viewBox: `0 0 ${w} ${h}`, class: "ax-nuage", role: "img", "aria-label": paires.length + " points : " + nx + " en abscisse, " + ny + " en ordonnée" },
+    s("line", { x1: 10, y1: h - 10, x2: w - 10, y2: h - 10, class: "ax-grille-l" }), s("line", { x1: 10, y1: 10, x2: 10, y2: h - 10, class: "ax-grille-l" }),
+    ...paires.map(([x, y]) => s("circle", { cx: X(x), cy: Y(y), r: 3, fill: "var(--nt-titane)", "fill-opacity": .8 })));
+}
+function carteCroisee(a, d, redessiner) {
+  const A = AX(), auj = jourParis(new Date()), N = croiseSemaines, l = A.lundi(auj);
+  const lundis = Array.from({ length: N }, (_, i) => A.plusJours(l, -7 * (N - i)));  // semaines complètes seulement
+  const lu = debutLuAres(a), seances = seancesAres(a), nut = lireJson("nexus-ares-nutrition", null), rec = lireJson("nexus-ares-recup", null);
+  const poids = (lireJson("nexus-ares-corps", { mesures: [] }).mesures || []).filter((x) => x.type === "poids");
+  const recs = a.journal ? A.recordsParSeance(a.journal, attrAres(a.journal)) : null;
+  const sem = lundis.map((x) => { const f = A.plusJours(x, 6), lus = lu && lu <= x, ss = seances.filter((y) => y.date >= x && y.date <= f);
+    const pm = (u, v) => { const p = poids.filter((y) => y.date >= u && y.date <= v); return p.length ? p.reduce((t, y) => t + y.valeur, 0) / p.length : null; };
+    return { l: x, seances: lus ? ss.length : null, tonnage: lus ? ss.reduce((t, y) => t + (y.tonnage || 0), 0) : null,
+      records: lus && recs ? Object.values(recs).filter((y) => y.date >= x && y.date <= f).reduce((t, y) => t + y.n, 0) : null,
+      cal: nut ? (A.moyennes(nut.jours, ["cal"], x, f).cal || {}).moyenne ?? null : null,
+      dPoids: pm(A.plusJours(x, 7), A.plusJours(x, 13)) != null && pm(x, f) != null ? pm(A.plusJours(x, 7), A.plusJours(x, 13)) - pm(x, f) : null,
+      fcSuiv: rec ? (A.moyennes(rec.jours, ["fcRepos"], A.plusJours(x, 7), A.plusJours(x, 13)).fcRepos || {}).moyenne ?? null : null }; });
+  const parSeance = rec ? seances.filter((y) => y.date >= lundis[0] && rec.jours[y.date] && rec.jours[y.date].sommeil != null && y.tonnage).map((y) => [rec.jours[y.date].sommeil / 60, y.tonnage]) : [];
+  const ANALYSES = [
+    ["Nutrition et poids", "calories moyennes d'une semaine", "variation du poids moyen la semaine suivante (kg)", sem.map((x) => [x.cal, x.dPoids]), "MyFitnessPal, pesées"],
+    ["Volume et progression", "tonnage de la semaine (kg)", "records de 1RM estimé la même semaine", sem.map((x) => [x.tonnage, x.records]), "Hevy"],
+    ["Sommeil et performances", "sommeil de la nuit (h, date Garmin du jour de séance)", "tonnage de la séance (kg)", parSeance, "Garmin, Hevy"],
+    ["Régularité et progression", "séances de la semaine", "records de la semaine", sem.map((x) => [x.seances, x.records]), "Hevy"],
+    ["Charge et récupération", "tonnage de la semaine (kg)", "FC au repos moyenne la semaine suivante (bpm)", sem.map((x) => [x.tonnage, x.fcSuiv]), "Hevy, Garmin"],
+  ];
+  return carte("ares", "ares", "Analyses croisées",
+    el("div", { class: "hx-barre ap-barre" }, segment([["12", "12 sem."], ["26", "26 sem."], ["52", "52 sem."]], String(N), (v) => { croiseSemaines = +v; redessiner(); }, "Durée analysée")),
+    el("div", { class: "ax-croise" }, ANALYSES.map(([t, nx, ny, brut, src]) => { const p = brut.filter(([x, y]) => x != null && y != null), c = A.pearson(p);
+      return el("div", { class: "ax-croise-c" }, el("h3", null, t),
+        p.length >= 3 ? nuage(p, nx, ny) : el("div", { class: "ax-croise-vide" }, "Données insuffisantes"),
+        el("p", { class: "ax-croise-l" }, el("b", null, c.r == null ? "r non calculable" : "r = " + nbFr(c.r)), " · n = " + c.n + (t === "Sommeil et performances" ? " séances" : " semaines")),
+        el("p", { class: "ax-mu-note", style: "margin:0" }, A.lectureCorrelation(c) + "."),
+        el("p", { class: "ax-src" }, "x : " + nx + " ; y : " + ny + ". " + src + ".")); })),
+    el("p", { class: "ax-mu-note" }, "Semaines complètes du " + jourCourt(lundis[0]) + " au " + jourCourt(A.plusJours(l, -1)) + ", seulement celles où les deux données existent. Une corrélation n'est jamais une causalité : d'autres facteurs (stress, maladie, programme, saisie incomplète) peuvent expliquer un lien ou le masquer. Rien sous 8 paires n'est interprété."));
+}
 function vueAres(d) {
   const a = d.ares;
   if (!a || a.erreur) return el("div", { class: "ax" }, carte("ares", "ares", "Entraînement",
@@ -4107,16 +4255,18 @@ function vueAres(d) {
     a.exercices ? el("div", { id: "ax-exercices" }, carteExercices(a, d)) : null,
     a.calendrier ? el("div", { style: "margin-top:18px", id: "ax-regularite" }, carteRegularite(a, d)) : null,
     a.calendrier ? el("div", { style: "margin-top:18px", id: "ax-periodes" }, carteAnalyseAres(a, d)) : null,
+    el("div", { style: "margin-top:18px", id: "ax-plan" }, cartePlanAres(a, d)),
     el("div", { style: "margin-top:18px", id: "ax-cycles" }, zoneCycles(a, d)),
     !a.exercices && !a.calendrier ? el("div", { class: "nt-vide" }, "Le détail par exercice arrive au prochain passage du tableau de bord.") : null];
   else if (onglet === "nutrition") corps = [el("div", { id: "ax-nutrition" }, vueNutrition(a, d))];
   else if (onglet === "recup") corps = [el("div", { id: "ax-recup" }, vueRecup(a, d))];
+  else if (onglet === "rapports") corps = [el("div", { id: "ax-rapports" }, vueRapportsAres(a, d))];
   else corps = [vueAccueilAres(a, d, { semaine, tendance, records, seances })];
   return el("div", { class: "ax" },
     el("div", { class: "ax-onglets" }, segment(ONGLETS_ARES, onglet, changer, "Sections d'ARÈS")),
     ...corps);
 }
-const ONGLETS_ARES = [["ensemble", "Vue d'ensemble"], ["muscles", "Muscles"], ["entrainement", "Entraînement"], ["nutrition", "Nutrition"], ["recup", "Récupération et corps"]];
+const ONGLETS_ARES = [["ensemble", "Vue d'ensemble"], ["muscles", "Muscles"], ["entrainement", "Entraînement"], ["nutrition", "Nutrition"], ["recup", "Récupération et corps"], ["rapports", "Rapports"]];
 /* Analyse périodique ARÈS (spec 9.14) : dernière séance, semaine, mois, trimestre, année, dates choisies.
    L'objectif d'une période est calculé semaine par semaine avec l'objectif applicable à chaque semaine, au prorata
    des jours exacts couverts (jamais « objectif × 4 » pour un mois). L'historique des objectifs est noté sur cet appareil
