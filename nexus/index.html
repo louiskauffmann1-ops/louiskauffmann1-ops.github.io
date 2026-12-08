@@ -649,7 +649,7 @@ kbd {
 }
 </style>
 <link rel="stylesheet" href="noir-tech.css?v=3">
-<link rel="stylesheet" href="console-noir.css?v=24">
+<link rel="stylesheet" href="console-noir.css?v=25">
 </head>
 <body>
 <div class="ambiance" aria-hidden="true"><div class="balayage"></div>
@@ -2529,6 +2529,7 @@ function vueChronos(d) {
       el("div", { class: "s5", id: "comptes-rebours" }, carteRebours()),
       el("div", { class: "s12", id: "routines" }, carteRoutines()),
       el("div", { class: "s12", id: "budget-temps" }, carteBudgetTemps(d)),
+      el("div", { class: "s12", id: "semaine-ideale" }, carteSemaineIdeale(d)),
       el("div", { class: "s12", id: "frise" }, carteFrise(d))));
 }
 /* Budget temps (spec 6.12) : les 168 heures de la semaine réparties en catégories personnalisables.
@@ -2580,7 +2581,7 @@ function carteBudgetTemps(d) {
       const p = r.planifie[c.id] || 0, m = r.mesure[c.id];
       return el("div", { class: "bt-ligne", role: "row" },
         el("span", { role: "cell", class: "bt-nom" }, c.nom),
-        el("span", { role: "cell", class: "num" }, (+c.cible || 0) + " h"),
+        el("span", { role: "cell", class: "num" }, (+c.cible || 0).toLocaleString("fr-FR") + " h"),
         el("span", { role: "cell", class: "num" }, r.sem && !r.sem.erreur ? h(p) : "—"),
         el("span", { role: "cell", class: "num" + (m ? "" : " bt-nm") }, m ? h(m.minutes) : "non mesuré", m ? el("small", null, m.source) : null),
         el("span", { role: "cell", class: "bt-barres", "aria-hidden": "true" },
@@ -2600,7 +2601,7 @@ function carteBudgetTemps(d) {
         el("option", { value: "" }, "aucune catégorie"), b.categories.map((c) => el("option", { value: c.id, selected: b.focus === c.id }, c.nom)))),
       el("button", { type: "button", class: "nt-lien", onclick: () => { localStorage.removeItem("nexus-budget-temps"); redessiner(); } }, "Revenir aux catégories d'exemple"))) : null;
   return carte("chronos", "chronos", "Budget temps · 168 h",
-    el("p", { class: "hx-note bt-resume" }, "Cibles : " + r.totalCible + " h sur 168" + (reste > 0 ? " (" + reste + " h non attribuées)" : reste < 0 ? " · dépasse de " + -reste + " h" : "") +
+    el("p", { class: "hx-note bt-resume" }, "Cibles : " + r.totalCible.toLocaleString("fr-FR") + " h sur 168" + (reste > 0 ? " (" + reste.toLocaleString("fr-FR") + " h non attribuées)" : reste < 0 ? " · dépasse de " + (-reste).toLocaleString("fr-FR") + " h" : "") +
       (r.sem && !r.sem.erreur ? " · planifié cette semaine : " + h(r.totalPlanifie) + " dans l'agenda" : " · agenda de la semaine non disponible")),
     lignes,
     r.nonClasses.length ? el("details", { class: "bt-nc" }, el("summary", null, "Non classé : " + h(r.nonClasses.reduce((t2, e) => t2 + e.minutes, 0)) + " (" + r.nonClasses.length + " événement" + (r.nonClasses.length > 1 ? "s" : "") + ")"),
@@ -2609,6 +2610,88 @@ function carteBudgetTemps(d) {
     el("div", { class: "nt-carte-pied" },
       el("button", { type: "button", class: "nt-lien nx-lien", "aria-expanded": String(budgetTempsEdition), onclick: () => { budgetTempsEdition = !budgetTempsEdition; redessiner(); } }, budgetTempsEdition ? "Terminer" : "Personnaliser les catégories"),
       el("span", { class: "nt-etat " + (r.sem && !r.sem.erreur ? "ok" : "inconnu") }, el("span", { class: "signe" }, r.sem && !r.sem.erreur ? "●" : "○"), "Google Agenda " + sync(d) + " · cibles sur cet appareil")));
+}
+/* Semaine idéale (spec 6.11) : modèles de semaine en blocs (jour, heures, catégorie du budget temps), comparés à
+   l'agenda réel de la semaine. Simulation seulement : rien n'est écrit dans Google Agenda. « Appliquer » reporte les
+   heures du modèle dans les cibles du budget temps, après un aperçu avant / après. Gardé sur cet appareil. */
+const TEINTES_CATEGORIES = ["var(--nt-hermes)", "var(--nt-chronos)", "var(--nt-ares)", "var(--nt-pheme)", "var(--nt-ploutos)", "var(--nt-info)", "var(--nt-argent)", "var(--nt-titane)", "var(--nt-alerte)"];
+const MODELES_SEMAINE = () => {
+  const b = (jours, debut, fin, categorie, titre) => jours.map((jour) => ({ jour, debut, fin, categorie, titre }));
+  const ouvres = [1, 2, 3, 4, 5];
+  return [
+    { id: "classique", nom: "Semaine classique", exemple: true, blocs: [...b(ouvres, "09:00", "12:30", "travail", "Travail"), ...b(ouvres, "14:00", "18:00", "travail", "Travail"), ...b([2, 4], "18:30", "20:00", "sport", "Sport"), ...b([6], "10:00", "12:00", "quotidien", "Courses, maison"), ...b([7], "18:00", "19:00", "projets", "Revue de la semaine")] },
+    { id: "intensive", nom: "Semaine intensive", exemple: true, blocs: [...b(ouvres, "08:00", "13:00", "travail", "Travail"), ...b(ouvres, "14:00", "19:30", "travail", "Travail"), ...b([6], "09:00", "12:00", "travail", "Rattrapage"), ...b([3], "19:30", "20:30", "sport", "Sport")] },
+    { id: "vacances", nom: "Semaine de vacances", exemple: true, blocs: [...b([1, 2, 3, 4, 5, 6, 7], "10:00", "12:00", "loisirs", "Sortie"), ...b([1, 3, 5], "17:00", "18:00", "sport", "Sport")] },
+    { id: "deplacement", nom: "Semaine de déplacement", exemple: true, blocs: [...b([1], "07:00", "10:00", "deplacements", "Trajet aller"), ...b([2, 3, 4], "09:00", "18:00", "travail", "Sur place"), ...b([5], "16:00", "19:00", "deplacements", "Trajet retour")] },
+    { id: "sport", nom: "Semaine orientée sport", exemple: true, blocs: [...b(ouvres, "09:00", "17:00", "travail", "Travail"), ...b([1, 2, 4, 5], "18:00", "19:30", "sport", "Séance"), ...b([6], "10:00", "12:00", "sport", "Sortie longue")] },
+  ];
+};
+const lireSemaines = () => { const x = lireJson("nexus-semaines-ideales", null); return Array.isArray(x) && x.length ? x : MODELES_SEMAINE(); };
+let semaineIdeale = { modele: null, apercu: false };
+const minutesDe = (hhmm) => { const [h, m] = hhmm.split(":").map(Number); return h * 60 + m; };
+function heuresModele(m) { const r = {}; for (const b of m.blocs) r[b.categorie] = (r[b.categorie] || 0) + Math.max(0, minutesDe(b.fin) - minutesDe(b.debut)); return r; }
+function carteSemaineIdeale(d) {
+  const modeles = lireSemaines(), bt = lireBudgetTemps();
+  const m = modeles.find((x) => x.id === (semaineIdeale.modele || lirePref("nexus-semaine-modele", modeles[0].id))) || modeles[0];
+  const redessiner = () => { const z = $("semaine-ideale"); if (z) z.replaceChildren(carteSemaineIdeale(d)); };
+  const garder = (l) => { garderJson("nexus-semaines-ideales", l); redessiner(); };
+  const changerModele = (f) => { const l = lireSemaines(), x = l.find((y) => y.id === m.id); f(x); delete x.exemple; garder(l); };
+  const couleur = (cat) => TEINTES_CATEGORIES[Math.max(0, bt.categories.findIndex((c) => c.id === cat)) % TEINTES_CATEGORIES.length];
+  const nomCat = (cat) => (bt.categories.find((c) => c.id === cat) || { nom: "Sans catégorie" }).nom;
+  // Grille de la semaine, 6 h à 24 h : blocs du modèle en aplat, événements réels en contour.
+  const H0 = 6, H1 = 24, W = 980, G = 36, LJ = (W - G) / 7, PH = 22, H = (H1 - H0) * PH + 24;
+  const y = (min) => 24 + (min / 60 - H0) * PH;
+  const sem = d.chronos.semaine, reels = sem && !sem.erreur ? sem.evenements : null;
+  const grille = s("svg", { viewBox: `0 0 ${W} ${H}`, class: "si-grille", role: "img", "aria-label": "Semaine idéale « " + m.nom + " » comparée à l'agenda : " + m.blocs.length + " blocs, " + (reels ? reels.length + " événements réels" : "agenda non disponible") },
+    JOURS_COURTS.map((j, i) => s("text", { x: G + i * LJ + LJ / 2, y: 14, "text-anchor": "middle", fill: "var(--nt-texte-3)", style: "font:500 11px var(--nt-mono)" }, j.toUpperCase())),
+    Array.from({ length: H1 - H0 + 1 }, (_, k) => [s("line", { x1: G, x2: W, y1: 24 + k * PH, y2: 24 + k * PH, stroke: "var(--nt-bord-doux)" }),
+      (k % 2 === 0 && k < H1 - H0) ? s("text", { x: G - 6, y: 28 + k * PH, "text-anchor": "end", fill: "var(--nt-texte-3)", style: "font:400 9.5px var(--nt-mono)" }, String(H0 + k).padStart(2, "0")) : null]).flat(),
+    m.blocs.map((b) => s("rect", { x: G + (b.jour - 1) * LJ + 3, y: y(minutesDe(b.debut)), width: LJ - 6, height: Math.max(3, y(minutesDe(b.fin)) - y(minutesDe(b.debut))), rx: 4, fill: couleur(b.categorie), opacity: .28 })),
+    (reels || []).map((e) => {
+      const dt = new Date(e.debut), jour = jourParis(dt), j = Math.round((Date.parse(jour) - Date.parse(sem.lundi)) / 864e5);
+      if (j < 0 || j > 6) return null;
+      const debutMin = Math.round(heureParis(dt) * 60);
+      return s("rect", { x: G + j * LJ + 8, y: y(Math.max(H0 * 60, debutMin)), width: LJ - 16, height: Math.max(3, e.minutes / 60 * PH), rx: 3, fill: "none", stroke: "var(--nt-texte)", "stroke-width": 1.2, "stroke-dasharray": "4 2" });
+    }));
+  // Comparaison par catégorie : modèle contre agenda réel (classé par les mots-clés du budget temps).
+  const hm = heuresModele(m), reel = reels ? calculBudgetTemps(d, bt).planifie : null;
+  const cats = [...new Set([...Object.keys(hm), ...Object.keys(reel || {})])];
+  const h = (min) => (Math.round(min / 6) / 10).toLocaleString("fr-FR") + " h";
+  const comparaison = el("div", { class: "si-comp", role: "table", "aria-label": "Modèle comparé à l'agenda" },
+    el("div", { class: "si-comp-l si-comp-t", role: "row" }, ["Catégorie", "Modèle", "Agenda", "Écart"].map((x) => el("span", { role: "columnheader" }, x))),
+    cats.map((c) => { const a = hm[c] || 0, b2 = reel ? reel[c] || 0 : null; return el("div", { class: "si-comp-l", role: "row" },
+      el("span", { role: "cell" }, el("i", { style: "background:" + couleur(c), "aria-hidden": "true" }), nomCat(c)), el("span", { role: "cell" }, h(a)),
+      el("span", { role: "cell" }, b2 == null ? "—" : h(b2)), el("span", { role: "cell", class: b2 == null ? "" : b2 - a > 30 ? "plus" : a - b2 > 30 ? "moins" : "" }, b2 == null ? "non disponible" : (b2 - a >= 0 ? "+" : "−") + h(Math.abs(b2 - a)))); }));
+  // Aperçu avant application aux cibles du budget temps.
+  const apercu = semaineIdeale.apercu ? el("div", { class: "si-apercu", role: "region", "aria-label": "Aperçu avant application" },
+    el("b", null, "Aperçu : cibles du budget temps"),
+    el("ul", null, bt.categories.filter((c) => hm[c.id] != null).map((c) => el("li", null, c.nom + " : " + (+c.cible).toLocaleString("fr-FR") + " h → " + (Math.round(hm[c.id] / 30) / 2).toLocaleString("fr-FR") + " h"))),
+    el("p", { class: "hx-note" }, "Les autres catégories ne changent pas. Google Agenda n'est pas modifié."),
+    el("div", { class: "si-boutons" },
+      el("button", { class: "nt-btn", type: "button", onclick: () => { const b3 = lireBudgetTemps(); for (const c of b3.categories) if (hm[c.id] != null) c.cible = Math.round(hm[c.id] / 30) / 2; garderJson("nexus-budget-temps", b3); semaineIdeale.apercu = false; const z = $("budget-temps"); if (z) z.replaceChildren(carteBudgetTemps(d)); redessiner(); avis("Cibles du budget temps mises à jour depuis « " + m.nom + " »."); } }, "Appliquer aux cibles"),
+      el("button", { class: "nt-lien", type: "button", onclick: () => { semaineIdeale.apercu = false; redessiner(); } }, "Annuler"))) : null;
+  // Édition des blocs.
+  const jour = el("select", { "aria-label": "Jour du bloc" }, JOURS_COURTS.map((j, i) => el("option", { value: i + 1 }, j)));
+  const debut = el("input", { type: "time", value: "09:00", "aria-label": "Début du bloc" }), fin = el("input", { type: "time", value: "10:00", "aria-label": "Fin du bloc" });
+  const cat = el("select", { "aria-label": "Catégorie du bloc" }, bt.categories.map((c) => el("option", { value: c.id }, c.nom)));
+  const titre = el("input", { type: "text", maxlength: 40, placeholder: "Libellé (facultatif)", "aria-label": "Libellé du bloc" });
+  const form = el("form", { class: "si-form", onsubmit: (e) => { e.preventDefault(); if (fin.value <= debut.value) return avis("La fin doit suivre le début (même jour).", true);
+    changerModele((x) => x.blocs.push({ jour: +jour.value, debut: debut.value, fin: fin.value, categorie: cat.value, titre: titre.value.trim() || nomCat(cat.value) })); } },
+    jour, debut, fin, cat, titre, el("button", { class: "nt-lien", type: "submit" }, "+ Bloc"));
+  const blocs = el("ul", { class: "si-blocs" }, m.blocs.map((b, i) => ({ b, i })).sort((a, c) => a.b.jour - c.b.jour || a.b.debut.localeCompare(c.b.debut)).map(({ b, i }) => el("li", null,
+    el("i", { style: "background:" + couleur(b.categorie), "aria-hidden": "true" }), JOURS_COURTS[b.jour - 1] + " " + b.debut + "–" + b.fin + " · " + b.titre,
+    el("button", { type: "button", class: "nt-lien", "aria-label": "Retirer le bloc " + JOURS_COURTS[b.jour - 1] + " " + b.debut, onclick: () => changerModele((x) => x.blocs.splice(i, 1)) }, "✕"))));
+  return carte("chronos", "chronos", "Semaine idéale",
+    el("div", { class: "hx-barre si-barre" },
+      el("select", { "aria-label": "Modèle de semaine", onchange: (e) => { semaineIdeale.modele = e.target.value; garderPref("nexus-semaine-modele", e.target.value); semaineIdeale.apercu = false; redessiner(); } },
+        modeles.map((x) => el("option", { value: x.id, selected: x.id === m.id }, x.nom + (x.exemple ? " (exemple)" : "")))),
+      el("button", { class: "nt-lien", type: "button", onclick: () => { const nom = "Copie de " + m.nom; const l = lireSemaines(); const c = { ...JSON.parse(JSON.stringify(m)), id: "si" + Date.now().toString(36), nom }; delete c.exemple; l.push(c); semaineIdeale.modele = c.id; garderPref("nexus-semaine-modele", c.id); garder(l); } }, "Dupliquer"),
+      el("button", { class: "nt-lien", type: "button", onclick: () => { semaineIdeale.apercu = true; redessiner(); } }, "Appliquer aux cibles…"),
+      m.exemple ? null : el("input", { type: "text", class: "si-nom", value: m.nom, "aria-label": "Nom du modèle", onchange: (e) => changerModele((x) => { x.nom = e.target.value.trim() || x.nom; }) })),
+    el("p", { class: "hx-note" }, "Aplats : le modèle. Contours pointillés : l'agenda réel de la semaine. Simulation seulement, Google Agenda n'est jamais modifié ici."),
+    grille, apercu,
+    el("div", { class: "si-bas" }, comparaison, el("div", null, el("h4", { class: "si-h4" }, "Blocs du modèle (" + m.blocs.length + ")"), blocs, form)),
+    piedInfo(h(Object.values(hm).reduce((a, b) => a + b, 0)) + " planifiées dans le modèle", reels ? "Google Agenda " + sync(d) + " · modèles sur cet appareil" : "Agenda de la semaine non disponible", reels ? "ok" : "inconnu"));
 }
 /* Routines (spec 6.14) : quotidiennes, hebdomadaires, mensuelles ou tous les N jours. Chaque occurrence peut être
    faite, annulée (exception) ou reportée à une autre date. Le prévu et le réalisé sont comptés séparément.

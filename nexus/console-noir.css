@@ -741,3 +741,27 @@ button.bl-valeur:hover { text-decoration-color: var(--m); }
 .pj-pied .danger { color: var(--nt-erreur); font-size: 13px; }
 @media (max-width: 1100px) { .pj-colonnes { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 760px) { .pj-nouveau { margin-left: 0; width: 100%; } .pj-nouveau input[type="text"] { flex: 1; } .pj-liste .nt-lien, .pj-ajout .nt-lien { min-height: 44px; } .pj-tete { min-height: 44px; } }
+
+/* ---------- CHRONOS : semaine idéale (.si-*) ---------- */
+.si-barre { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; }
+.si-barre select, .si-nom, .si-form select, .si-form input { background: var(--nt-surface); color: var(--nt-texte); border: 1px solid var(--nt-bord); border-radius: 8px; padding: 6px 9px; font: inherit; font-size: 13px; min-height: 36px; box-sizing: border-box; }
+.si-barre .nt-lien, .si-form .nt-lien { font-size: 13px; min-height: 32px; }
+.si-grille { width: 100%; height: auto; display: block; margin: 6px 0 12px; }
+.si-apercu { border: 1px solid var(--nt-bord); border-radius: 10px; padding: 12px 14px; margin-bottom: 12px; background: var(--nt-surface); font-size: 13.5px; }
+.si-apercu ul { margin: 6px 0; padding-left: 18px; }
+.si-boutons { display: flex; gap: 14px; align-items: center; }
+.si-bas { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 20px; }
+.si-comp { display: grid; font-size: 13px; align-content: start; }
+.si-comp-l { display: grid; grid-template-columns: minmax(0, 1.4fr) repeat(3, minmax(0, 1fr)); gap: 10px; padding: 6px 0; border-top: 1px solid var(--nt-bord-doux); align-items: center; }
+.si-comp-t { border-top: 0; font: 500 11px var(--nt-mono); letter-spacing: .06em; text-transform: uppercase; color: var(--nt-texte-3); }
+.si-comp-l span:not(:first-child) { font-family: var(--nt-mono); font-size: 12.5px; text-align: right; }
+.si-comp-l .plus { color: var(--nt-alerte); } .si-comp-l .moins { color: var(--nt-info); }
+.si-comp i, .si-blocs i { display: inline-block; width: 9px; height: 9px; border-radius: 3px; margin-right: 8px; vertical-align: 0; }
+.si-h4 { margin: 0 0 6px; font: 600 11px var(--nt-police); letter-spacing: .12em; text-transform: uppercase; color: var(--nt-texte-3); }
+.si-blocs { list-style: none; margin: 0 0 8px; padding: 0; max-height: 220px; overflow: auto; font-size: 13px; }
+.si-blocs li { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; padding: 3px 0; }
+.si-blocs .nt-lien { font-size: 12px; min-height: 28px; }
+.si-form { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.si-form input[type="text"] { flex: 1 1 120px; min-width: 0; }
+@media (max-width: 1100px) { .si-bas { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 760px) { .si-barre .nt-lien, .si-form .nt-lien, .si-blocs .nt-lien { min-height: 44px; } }
