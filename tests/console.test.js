@@ -431,6 +431,7 @@ test("ARÈS : groupes musculaires, moyenne, sans muscle inventé", { skip: !play
     await page.goto(`http://127.0.0.1:${s.address().port}/index.html`);
     await page.waitForSelector("#appli:not([hidden])");
     await page.keyboard.press("6");
+    await page.click('.ax-onglets [role="tab"]:has-text("Muscles")');
     await page.waitForSelector(".ax-muscles");
     const t = await page.innerText(".ax-muscles");
     assert.match(t, /Pectoraux\s*6\s*\/ moy\. 8/);
@@ -466,6 +467,7 @@ test("ARÈS : régularité, fiche exercice, fréquence par muscle", { skip: !pla
     await page.goto(`http://127.0.0.1:${s.address().port}/index.html`);
     await page.waitForSelector("#appli:not([hidden])");
     await page.keyboard.press("6");
+    await page.click('.ax-onglets [role="tab"]:has-text("Entraînement")');
     await page.waitForSelector("#ax-regularite .ax-heat");
     assert.equal(await page.locator("#ax-regularite .ax-jour.fait").count(), 5);
     assert.ok(await page.locator("#ax-regularite .ax-jour.indispo").count() > 100, "avant le 1er septembre : non lu, pas repos");
@@ -476,6 +478,7 @@ test("ARÈS : régularité, fiche exercice, fréquence par muscle", { skip: !pla
     assert.match(exo, /104 kg/);
     assert.match(exo, /121,3 kg/);
     assert.match(exo, /historique trop court/);
+    await page.click('.ax-onglets [role="tab"]:has-text("Muscles")');
     assert.match(await page.innerText(".ax-muscles"), /dernière fois il y a 2 j · 8 séances sur 28 j/);
     await page.selectOption(".ax-split select", "ppl");
     assert.equal(await page.evaluate(() => localStorage.getItem("nexus-split")), "ppl");
@@ -1146,6 +1149,7 @@ test("ARÈS : analyse périodique (objectif au prorata des jours exacts, histori
       localStorage.setItem("nexus-ares-objectifs", JSON.stringify([{ depuis: null, objectif: 3 }, { depuis: "2026-11-16", objectif: 4 }])); }, d);
     await page.goto(`http://127.0.0.1:${s.address().port}/index.html`);
     await page.keyboard.press("6");
+    await page.click('.ax-onglets [role="tab"]:has-text("Entraînement")');
     await page.waitForSelector("#ax-periodes");
     await page.click('#ax-periodes [aria-label="Période précédente"]');
     const t = await page.innerText("#ax-periodes");
@@ -1321,6 +1325,68 @@ test("Préparation de rendez-vous par associations et engagements (potentiel, va
     assert.match(p, /Règle : /);
     await page.keyboard.press("Escape");
     assert.equal(await page.isHidden("#fenetre-prep"), true);
+    assert.deepEqual(erreurs, []);
+  } finally {
+    await navigateur.close();
+    s.close();
+  }
+});
+
+test("ARÈS : onglets, classement par muscle, fiche, historique des objectifs, correction des muscles", { skip: !playwright && "Playwright absent" }, async () => {
+  const s = await serveur();
+  const navigateur = await playwright.chromium.launch();
+  try {
+    const page = await navigateur.newPage({ viewport: { width: 1440, height: 900 } });
+    const erreurs = [];
+    page.on("pageerror", (e) => erreurs.push(e.message));
+    await page.clock.install({ time: new Date(MAINTENANT) });
+    const d = donnees();
+    const t = (kg, reps) => ["t", kg, reps, null, null, null];
+    const S = (id, date, exos) => ({ id, titre: "Séance " + id, date, debut: date + "T17:00:00Z", minutes: 60, exercices: exos.map(([m, n, series]) => ({ m, n, s: series })) });
+    d.ares = { objectif: 4, semaine: { seances: 1, volume: 5000, minutes: 60 }, semaines: [], records: [], dernieres: [],
+      journal: { depuis: "2026-11-02", complet: false,
+        modeles: { DC: { p: "chest", s: ["triceps"], type: "weight_reps", titre: "Développé couché" }, TR: { p: "lats", s: ["biceps"], type: "bodyweight_reps", titre: "Tractions" } },
+        seances: [S("a", "2026-12-02", [["DC", "Développé couché", [["e", 40, 10, null, null, null], t(80, 5), t(80, 5), t(80, 5), t(80, 5)]], ["TR", "Tractions", [t(0, 8), t(0, 8)]], ["ZZ", "Exercice perso", [t(10, 10)]]]),
+          S("b", "2026-11-18", [["DC", "Développé couché", [t(75, 5)]]])] } };
+    await page.addInitScript((x) => { window.NEXUS_DEMO = x; sessionStorage.setItem("nexus-demarre", "1");
+      localStorage.setItem("nexus-ares-config", JSON.stringify({ objectifs: [{ depuis: null, muscles: { chest: 8, lats: 4 } }, { depuis: "2026-11-30", muscles: { chest: 4, lats: 4 } }] })); }, d);
+    await page.goto(`http://127.0.0.1:${s.address().port}/index.html`);
+    await page.waitForSelector("#appli:not([hidden])");
+    await page.keyboard.press("6");
+    assert.match(await page.innerText(".ax-onglets"), /Vue d'ensemble[\s\S]*Muscles[\s\S]*Entraînement/);
+    await page.click('.ax-onglets [role="tab"]:has-text("Muscles")');
+    assert.equal(await page.evaluate(() => localStorage.getItem("nexus-ares-onglet")), "muscles");
+    await page.waitForSelector("#ax-muscles .ax-classement");
+    await page.click('#ax-muscles [role="tab"]:has-text("Semaine dernière")');
+    const cl = await page.innerText("#ax-muscles .ax-classement");
+    // Semaine du 30 nov. : objectif 4 (changé ce jour-là) ; 4 séries de travail, échauffement exclu = 100 % = Master.
+    assert.match(cl, /Pectoraux\s*Master\s*4\s*4\s*100 %/);
+    assert.match(cl, /Dorsaux\s*Gold\s*2\s*4\s*50 %/);
+    assert.match(cl, /Triceps\s*sans objectif\s*2/, "secondaire pondéré 4 × 0,5, mais pas de classement sans objectif");
+    assert.match(await page.innerText("#ax-muscles"), /1 série\(s\) d'exercices non classifiés, non évaluées/);
+    // Silhouette colorée selon le niveau ; clic = fiche du muscle.
+    assert.equal(await page.locator('.ax-zone.mi.colore[data-muscle="chest"]').count(), 2);
+    await page.locator('.ax-zone.mi[data-muscle="lats"]').first().click();
+    const fiche = await page.innerText("#ax-detail");
+    assert.match(fiche, /Dorsaux[\s\S]*Gold[\s\S]*Tractions/);
+    // Semaine d'avant (objectif 8) : 1 série = 12,5 % = Bronze dans l'historique, sans réécrire le passé.
+    assert.ok(await page.locator("#ax-muscles .ax-hm-c.nl").count() > 0, "semaines non lues hachurées");
+    // Nouvel objectif à partir d'aujourd'hui : la semaine dernière reste Master.
+    await page.click('summary:has-text("Objectifs et seuils")');
+    await page.fill('[aria-label="Objectif Pectoraux"]', "8");
+    await page.click('button:has-text("Enregistrer les objectifs")');
+    const cfg = await page.evaluate(() => JSON.parse(localStorage.getItem("nexus-ares-config")));
+    assert.equal(cfg.objectifs.length, 3);
+    assert.equal(cfg.objectifs[2].depuis, "2026-12-07");
+    assert.match(await page.innerText("#ax-muscles .ax-classement"), /Pectoraux\s*Master/);
+    // Correction manuelle d'un exercice non classifié.
+    await page.click('summary:has-text("Muscles des exercices")');
+    await page.selectOption('[aria-label="Muscle principal de Exercice perso"]', "biceps");
+    assert.deepEqual(await page.evaluate(() => JSON.parse(localStorage.getItem("nexus-ares-attribution"))), { ZZ: { p: "biceps", s: [] } });
+    assert.doesNotMatch(await page.innerText("#ax-muscles"), /non classifiés, non évaluées/);
+    // Modes sans objectif : pas de niveaux.
+    await page.click('#ax-muscles [role="tab"]:has-text("Volume")');
+    assert.match(await page.innerText("#ax-muscles"), /Pas de niveau : ce mode n'a pas d'objectif/);
     assert.deepEqual(erreurs, []);
   } finally {
     await navigateur.close();

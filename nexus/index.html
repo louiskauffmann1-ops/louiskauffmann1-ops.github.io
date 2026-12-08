@@ -649,7 +649,7 @@ kbd {
 }
 </style>
 <link rel="stylesheet" href="noir-tech.css?v=3">
-<link rel="stylesheet" href="console-noir.css?v=29">
+<link rel="stylesheet" href="console-noir.css?v=30">
 </head>
 <body>
 <div class="ambiance" aria-hidden="true"><div class="balayage"></div>
@@ -820,6 +820,7 @@ kbd {
   </div>
 </aside>
 
+<script src="ares-moteur.js?v=1"></script>
 <script>
 "use strict";
 const $ = (id) => document.getElementById(id);
@@ -918,7 +919,7 @@ function el(tag, attrs, ...enfants) {
 const NS = "http://www.w3.org/2000/svg";
 function s(tag, attrs, ...enfants) {
   const e = document.createElementNS(NS, tag);
-  for (const [k, v] of Object.entries(attrs || {})) if (v != null) e.setAttribute(k, v);
+  for (const [k, v] of Object.entries(attrs || {})) if (v != null) { if (typeof v === "function") e.addEventListener(k.slice(2), v); else e.setAttribute(k, v); }
   for (const c of enfants.flat()) if (c != null) e.append(c.nodeType ? c : document.createTextNode(c));
   return e;
 }
@@ -3543,6 +3544,207 @@ function carteMuscles(a, d) {
     m.series_sans_muscle ? el("p", { class: "ax-mu-note" }, m.series_sans_muscle + " série(s) d'exercices sans groupe musculaire connu cette semaine.") : null,
     piedCarte("Actualiser (R)", () => $("rafraichir").click(), "Hevy, modèles d'exercices " + sync(d)));
 }
+/* ---------- ARÈS : Muscle Intelligence (spec 9.6 à 9.15) ----------
+   Calculs dans ares-moteur.js (AresMoteur), à partir du journal Hevy. Réglages sur cet appareil :
+   nexus-ares-config (objectifs par muscle avec historique, seuils, poids des secondaires, dépassement),
+   nexus-ares-attribution (corrections manuelles des muscles d'un exercice). */
+const AX = () => window.AresMoteur;
+const cfgAres = () => AX().config(lireJson("nexus-ares-config", null));
+const attrAres = (j) => AX().attribution(j, lireJson("nexus-ares-attribution", {}));
+const MODES_MUSCLES = [["classement", "Classement"], ["volume", "Volume"], ["intensite", "Intensité"], ["frequence", "Fréquence"], ["derniere", "Dernière séance"], ["temps", "Temps écoulé"]];
+const PERIODES_MUSCLES = [["semaine", "Cette semaine"], ["precedente", "Semaine dernière"], ["4sem", "4 semaines"], ["mois", "Ce mois"]];
+let musclesChoix = { mode: "classement", periode: "semaine", choisi: null, histo: "niveau", histoSemaines: 12, reglages: false, attribution: false };
+const COULEUR_NIVEAU = () => Object.fromEntries(AX().NIVEAUX.map(([k, , c]) => [k, c]));
+function bornesMuscles(p, auj) {
+  const A = AX(), l = A.lundi(auj);
+  if (p === "precedente") return { du: A.plusJours(l, -7), au: A.plusJours(l, -1), nom: "semaine dernière" };
+  if (p === "4sem") return { du: A.plusJours(l, -21), au: auj, nom: "4 dernières semaines" };
+  if (p === "mois") return { du: auj.slice(0, 8) + "01", au: auj, nom: "ce mois-ci" };
+  return { du: l, au: auj, nom: "cette semaine" };
+}
+// Échelle neutre pour les modes sans objectif (pas de rouge monochrome, pas de niveaux).
+const echelleNeutre = (v, max) => v ? `color-mix(in srgb, #38C8EF ${Math.round(20 + 80 * v / (max || 1))}%, #20242b)` : null;
+function couleursCarte(j, attr, cfg, auj) {
+  const A = AX(), ch = musclesChoix, b = bornesMuscles(ch.periode, auj);
+  const out = {}, titres = {}, cl = A.classement(j, attr, cfg, b.du, b.au), parM = Object.fromEntries(cl.lignes.map((x) => [x.muscle, x]));
+  const st = A.stats(j, attr, cfg, b.du, b.au).muscles;
+  if (ch.mode === "classement") {
+    const c = COULEUR_NIVEAU();
+    for (const x of cl.lignes) { out[x.muscle] = x.niveau ? c[x.niveau] : null; titres[x.muscle] = x.nom + " : " + (x.niveau ? AX().NIVEAUX.find(([k]) => k === x.niveau)[1] + " · " + nbFr(x.series) + " / " + nbFr(x.objectif) + " séries" : "sans objectif"); }
+  } else if (ch.mode === "volume" || ch.mode === "frequence") {
+    const v = (m) => st[m] ? (ch.mode === "volume" ? st[m].series : st[m].seances) : 0, max = Math.max(1, ...A.CLASSABLES.map(v));
+    for (const m of A.CLASSABLES) { out[m] = echelleNeutre(v(m), max); titres[m] = A.NOMS[m] + " : " + nbFr(v(m)) + (ch.mode === "volume" ? " séries pondérées" : " séance(s)"); }
+  } else if (ch.mode === "intensite") {
+    for (const m of A.CLASSABLES) { const x = st[m], r = x && (x.rpe ? x.rpe.moyenne / 10 : x.pct1rm ? x.pct1rm.moyenne / 100 : null);
+      out[m] = r != null ? echelleNeutre(r, 1) : null; titres[m] = A.NOMS[m] + " : " + (x && x.rpe ? "RPE moyen " + nbFr(x.rpe.moyenne) : x && x.pct1rm ? x.pct1rm.moyenne + " % du 1RM estimé" : "intensité non disponible"); }
+  } else if (ch.mode === "derniere") {
+    const ds = A.derniereSeance(j, attr), set = new Set(ds ? ds.muscles : []);
+    for (const m of A.CLASSABLES) { out[m] = set.has(m) ? "#38C8EF" : null; titres[m] = A.NOMS[m] + (set.has(m) ? " : sollicité" : " : pas sollicité") + " à la dernière séance"; }
+  } else {
+    const tout = A.stats(j, attr, cfg, "0000-01-01", auj).muscles;
+    for (const m of A.CLASSABLES) { const d0 = tout[m] && tout[m].derniere, n = d0 ? -joursEntre(d0) : null;
+      out[m] = n == null ? null : `color-mix(in srgb, #A7B3C4 ${Math.max(15, 100 - n * 10)}%, #20242b)`; titres[m] = A.NOMS[m] + " : " + (n == null ? "jamais dans l'historique lu" : quandJour(d0)); }
+  }
+  return { out, titres, cl, parM, b, st };
+}
+function carteMusculaire(couleurs, titres, choisi, choisir) {
+  const forme = (z, miroir) => {
+    const [g, type, ...v] = z, X = (x) => miroir ? 120 - x : x;
+    const c = couleurs[g];
+    const attrs = g === "neutre" ? { class: "ax-zone neutre" } : { class: "ax-zone mi" + (c ? " colore" : "") + (choisi === g ? " choisi" : ""), "data-muscle": g, style: c ? "fill:" + c : "",
+      tabindex: AX().CLASSABLES.includes(g) ? "0" : null, role: AX().CLASSABLES.includes(g) ? "button" : null, "aria-label": titres[g] || g,
+      onclick: AX().CLASSABLES.includes(g) ? () => choisir(g) : null, onkeydown: (e) => { if ((e.key === "Enter" || e.key === " ") && AX().CLASSABLES.includes(g)) { e.preventDefault(); choisir(g); } } };
+    const f = type === "e" ? s("ellipse", { ...attrs, cx: X(v[0]), cy: v[1], rx: v[2], ry: v[3] })
+      : type === "r" ? s("rect", { ...attrs, x: miroir ? 120 - v[0] - v[2] : v[0], y: v[1], width: v[2], height: v[3], rx: v[4] })
+      : s("polygon", { ...attrs, points: v[0].map(([x, y]) => X(x) + "," + y).join(" ") });
+    if (g !== "neutre") f.append(s("title", null, titres[g] || g));
+    return f;
+  };
+  const vue = (cote, titre) => el("figure", { class: "ax-vue" },
+    s("svg", { viewBox: "0 0 120 212", role: "group", "aria-label": "Carte musculaire, vue de " + titre },
+      ...CORPS[cote].flatMap((z) => z[2] === 60 && z[1] === "e" ? [forme(z, false)] : [forme(z, false), forme(z, true)])),
+    el("figcaption", null, titre));
+  return el("div", { class: "ax-silhouette" }, vue("face", "face"), vue("dos", "dos"));
+}
+function vueMuscles(a, d) {
+  const j = a.journal;
+  if (!j || !j.seances) return el("div", null, carteMuscles(a, d), el("p", { class: "hx-note" }, "Le classement par objectif arrive avec la prochaine mise à jour des données (détail des séries Hevy)."));
+  const A = AX(), auj = jourParis(new Date()), cfg = cfgAres(), attr = attrAres(j), ch = musclesChoix;
+  const redessiner = () => { const z = $("ax-muscles"); if (z) z.replaceChildren(vueMuscles(a, d)); };
+  const { out, titres, cl, parM, b, st } = couleursCarte(j, attr, cfg, auj);
+  const choisir = (m) => { ch.choisi = ch.choisi === m ? null : m; redessiner(); setTimeout(() => $("ax-detail")?.scrollIntoView({ block: "nearest", behavior: "smooth" }), 0); };
+  const NIV = Object.fromEntries(A.NIVEAUX.map(([k, n, c]) => [k, [n, c]]));
+  const badge = (niv) => niv ? el("span", { class: "ax-niv", style: "--c:" + NIV[niv][1] }, NIV[niv][0]) : el("span", { class: "ax-niv sans" }, "sans objectif");
+  const legende = ch.mode === "classement" ? el("div", { class: "ax-legende" }, A.NIVEAUX.map(([k, n, c], i) => el("span", null, el("i", { style: "background:" + c }), n,
+      el("small", null, i === 0 ? " 0 %" : i === 5 ? " ≥ " + cfg.seuils[3] + " %" : " " + (i === 1 ? "> 0" : cfg.seuils[i - 2]) + "–" + cfg.seuils[i - 1] + " %"))),
+      el("span", null, el("i", { class: "vide" }), "sans objectif"))
+    : el("p", { class: "ax-mu-note" }, { volume: "Séries de travail pondérées (secondaires × " + nbFr(cfg.poidsSecondaire) + "). Plus clair = plus de séries. Pas de niveau : ce mode n'a pas d'objectif.",
+      intensite: "RPE moyen quand Hevy en a, sinon % moyen du meilleur 1RM estimé de l'exercice à la date de la séance. Gris = intensité non disponible.",
+      frequence: "Nombre de séances qui ont sollicité le muscle (principal ou secondaire).", derniere: "Muscles sollicités à la dernière séance enregistrée.",
+      temps: "Temps écoulé depuis la dernière sollicitation. Ce n'est pas une mesure de la récupération musculaire." }[ch.mode]);
+  const lignes = cl.lignes.slice().sort((x, y) => (y.pct ?? -1) - (x.pct ?? -1));
+  const tableau = el("div", { class: "ax-classement", role: "table", "aria-label": "Classement par muscle" },
+    el("div", { class: "ax-cl-l ax-cl-t", role: "row" }, ["Muscle", "Niveau", "Séries", "Objectif", "%"].map((x) => el("span", { role: "columnheader" }, x))),
+    lignes.map((x) => el("button", { type: "button", class: "ax-cl-l" + (ch.choisi === x.muscle ? " choisi" : ""), role: "row", onclick: () => choisir(x.muscle) },
+      el("span", { role: "cell" }, x.nom), el("span", { role: "cell" }, badge(x.niveau)),
+      el("span", { role: "cell", class: "num" }, nbFr(x.series), x.stats && x.stats.secondaires ? el("small", null, " dont " + nbFr(x.stats.secondaires) + " pond.") : null),
+      el("span", { role: "cell", class: "num" }, x.objectif != null ? nbFr(x.objectif) : "—"),
+      el("span", { role: "cell", class: "num" }, x.pct != null ? x.pct + " %" : "—", x.depasse ? el("b", { class: "ax-dep", title: "Au-dessus de " + cfg.depassement + " % de l'objectif" }, " ▲") : null))));
+  const propose = cfg.objectifs.length === 1 && cfg.objectifs[0].propose;
+  return el("div", { class: "ax-mi" },
+    carte("ares", "ares", "Carte musculaire",
+      el("div", { class: "hx-barre ap-barre" }, segment(MODES_MUSCLES, ch.mode, (v) => { ch.mode = v; redessiner(); }, "Mode d'analyse"),
+        ["derniere", "temps"].includes(ch.mode) ? null : segment(PERIODES_MUSCLES, ch.periode, (v) => { ch.periode = v; redessiner(); }, "Période")),
+      propose ? el("p", { class: "ax-propose" }, "Objectifs par muscle : proposition de départ (séries de travail par semaine). Modifie-les dans « Objectifs et seuils » : le classement dépend de tes objectifs.") : null,
+      el("div", { class: "ax-mu-corps" }, el("div", null, carteMusculaire(out, titres, ch.choisi, choisir), legende), tableau),
+      cl.nonClassees || cl.incertaines ? el("p", { class: "ax-mu-note" }, [cl.nonClassees ? cl.nonClassees + " série(s) d'exercices non classifiés, non évaluées" : null, cl.incertaines ? cl.incertaines + " série(s) à classification incertaine (Hevy : « autre »)" : null].filter(Boolean).join(" · ") + ". Corrige-les dans « Muscles des exercices ».") : null,
+      el("p", { class: "ax-mu-note" }, "Période : " + b.nom + " (" + fmtJour.format(new Date(b.du + "T12:00:00")) + " – " + fmtJour.format(new Date(b.au + "T12:00:00")) + "). Un niveau élevé ne dit rien de la récupération ni de la santé ; ▲ = plus de " + cfg.depassement + " % de l'objectif."),
+      piedInfo("Calculé sur cet appareil", "Hevy " + sync(d), fraicheur().etat === "ok" ? "ok" : "alerte")),
+    ch.choisi ? el("div", { id: "ax-detail", style: "margin-top:18px" }, detailMuscle(a, d, ch.choisi, cfg, attr, auj)) : null,
+    el("div", { style: "margin-top:18px" }, carteHistoriqueMuscles(a, d, cfg, attr, auj, redessiner)),
+    el("div", { style: "margin-top:18px" }, carteAttribution(j, attr, redessiner)),
+    el("div", { style: "margin-top:18px" }, carteReglagesMuscles(cfg, redessiner)));
+}
+function detailMuscle(a, d, m, cfg, attr, auj) {
+  const A = AX(), j = a.journal, b = bornesMuscles(musclesChoix.periode, auj);
+  const st = A.stats(j, attr, cfg, b.du, b.au).muscles[m], objectif = A.objectifPeriode(cfg, m, b.du, b.au);
+  const niv = A.niveau(st ? st.series : 0, objectif, cfg), NIV = Object.fromEntries(A.NIVEAUX.map(([k, n, c]) => [k, [n, c]]));
+  const h = A.historique(j, attr, cfg, 12, auj).map((w) => ({ l: w.lundi, x: w.muscles[m] }));
+  const tout = A.stats(j, attr, cfg, "0000-01-01", auj).muscles[m];
+  const p4 = A.stats(j, attr, cfg, A.plusJours(A.lundi(auj), -28), A.plusJours(A.lundi(auj), -1)).muscles[m];
+  const p8 = A.stats(j, attr, cfg, A.plusJours(A.lundi(auj), -56), A.plusJours(A.lundi(auj), -29)).muscles[m];
+  const max = Math.max(1, ...h.map((w) => w.x ? w.x.series : 0));
+  const seances = j.seances.filter((x) => st && st.idsSeances.includes(x.id)).sort((x, y) => y.date.localeCompare(x.date));
+  const ligne = (n, v) => el("li", null, el("span", null, n), el("b", null, v));
+  return carte("ares", "ares", A.NOMS[m],
+    el("div", { class: "ax-det" },
+      el("ul", { class: "ax-exo-chiffres" },
+        ligne("Classement (" + b.nom + ")", niv ? NIV[niv][0] : "sans objectif"),
+        ligne("Objectif de la période", objectif != null ? nbFr(objectif) + " séries" : "non défini"),
+        ligne("Séries pondérées", st ? nbFr(st.series) + " (" + st.directes + " directes + " + nbFr(st.secondaires) + " en secondaire)" : "0"),
+        ligne("Répétitions (directes)", st ? String(st.reps) : "0"),
+        ligne("Volume de charge (direct)", st && st.volume ? kg(st.volume) + " kg" : "non disponible"),
+        ligne("Fréquence", st ? st.seances + " séance(s) sur la période" : "0"),
+        ligne("Intensité", st && st.rpe ? "RPE " + nbFr(st.rpe.moyenne) + " (" + st.rpe.n + " séries)" : st && st.pct1rm ? st.pct1rm.moyenne + " % du 1RM estimé" : "non disponible"),
+        ligne("Dernière sollicitation", tout && tout.derniere ? quandJour(tout.derniere) : "jamais dans l'historique lu"),
+        ligne("4 dernières semaines / 4 d'avant", (p4 ? nbFr(p4.series) : "0") + " / " + (p8 ? nbFr(p8.series) : "0") + " séries")),
+      el("div", null,
+        el("h4", { class: "ax-h4" }, "12 dernières semaines (séries pondérées)"),
+        el("div", { class: "ax-histo-m", role: "img", "aria-label": "Séries par semaine sur 12 semaines" }, h.map((w) => el("span", { title: "Sem. du " + fmtJour.format(new Date(w.l + "T12:00:00")) + " : " + (w.x ? nbFr(w.x.series) + " séries" : "non lue") },
+          el("i", { style: w.x ? `height:${Math.max(2, w.x.series / max * 100)}%;background:${w.x.niveau ? NIV[w.x.niveau][1] : "#7d8794"}` : "height:100%", class: w.x ? "" : "nl" })))),
+        el("h4", { class: "ax-h4" }, "Exercices associés"),
+        st && st.exercices.length ? el("ul", { class: "ax-liste-s" }, st.exercices.map(([n, v]) => el("li", null, el("span", null, n), el("b", null, nbFr(v) + " séries")))) : el("p", { class: "pj-vide" }, "Aucun sur la période."),
+        el("h4", { class: "ax-h4" }, "Séances sources"),
+        seances.length ? el("ul", { class: "ax-liste-s" }, seances.map((x) => el("li", null, el("span", null, x.titre), el("b", null, fmtJour.format(new Date(x.date + "T12:00:00")))))) : el("p", { class: "pj-vide" }, "Aucune sur la période."))),
+    el("p", { class: "ax-mu-note" }, "Les séries en secondaire sont une estimation (× " + nbFr(cfg.poidsSecondaire) + "), pas des séries mesurées. Le volume de charge ne compte que les séries où ce muscle est principal."),
+    el("div", { class: "nt-carte-pied" }, el("button", { type: "button", class: "nt-lien", onclick: () => { musclesChoix.choisi = null; $("ax-muscles").replaceChildren(vueMuscles(a, d)); } }, "Fermer"), el("span")));
+}
+function carteHistoriqueMuscles(a, d, cfg, attr, auj, redessiner) {
+  const A = AX(), ch = musclesChoix, h = A.historique(a.journal, attr, cfg, ch.histoSemaines, auj), NIV = Object.fromEntries(A.NIVEAUX.map(([k, n, c]) => [k, [n, c]]));
+  const metr = ch.histo, val = (x) => !x ? null : metr === "volume" ? x.volume : metr === "seances" ? x.seances : x.series;
+  const max = Math.max(1, ...h.flatMap((w) => A.CLASSABLES.map((m) => val(w.muscles[m]) || 0)));
+  const grille = el("div", { class: "ax-hm", style: `grid-template-columns: 9.5em repeat(${h.length}, minmax(14px, 1fr))`, role: "table", "aria-label": "Historique par muscle et par semaine" },
+    el("span", { class: "ax-hm-t" }),
+    h.map((w, i) => el("span", { class: "ax-hm-t", role: "columnheader" }, i % 2 === (h.length - 1) % 2 ? fmtJour.format(new Date(w.lundi + "T12:00:00")).replace(/^\S+ /, "") : "")),
+    A.CLASSABLES.flatMap((m) => [el("span", { class: "ax-hm-n", role: "rowheader" }, A.NOMS[m]),
+      ...h.map((w) => { const x = w.muscles[m], v = val(x);
+        const fond = !x ? null : metr === "niveau" ? (x.niveau ? NIV[x.niveau][1] : null) : v ? echelleNeutre(v, max) : null;
+        return el("span", { class: "ax-hm-c" + (!x ? " nl" : "") + (w.partielle ? " partielle" : ""), role: "cell", style: fond ? "background:" + fond : "",
+          title: A.NOMS[m] + ", sem. du " + fmtJour.format(new Date(w.lundi + "T12:00:00")) + " : " + (!x ? "non lue" : nbFr(x.series) + " séries, " + kg(x.volume) + " kg, " + x.seances + " séance(s)" + (x.niveau ? ", " + NIV[x.niveau][0] : "")) }); })]));
+  return carte("ares", "chronos", "Historique par muscle",
+    el("div", { class: "hx-barre ap-barre" }, segment([["niveau", "Classement"], ["series", "Séries"], ["volume", "Volume"], ["seances", "Fréquence"]], metr, (v) => { ch.histo = v; redessiner(); }, "Mesure"),
+      segment([["12", "12 sem."], ["26", "26 sem."], ["52", "52 sem."]], String(ch.histoSemaines), (v) => { ch.histoSemaines = +v; redessiner(); }, "Durée")),
+    el("div", { class: "ax-hm-cadre" }, grille),
+    el("p", { class: "ax-mu-note" }, "Chaque semaine est classée avec l'objectif qui s'appliquait à ce moment. Hachuré = semaine non lue (avant l'historique Hevy disponible), ce n'est pas du repos. La semaine en cours est partielle."),
+    piedInfo(h.length + " semaines", "Hevy " + sync(d), "ok"));
+}
+function carteAttribution(j, attr, redessiner) {
+  const A = AX(), corr = lireJson("nexus-ares-attribution", {});
+  const liste = Object.entries(attr).sort((x, y) => ({ inconnu: 0, incertain: 1, corrige: 2, hevy: 3 }[x[1].source] - { inconnu: 0, incertain: 1, corrige: 2, hevy: 3 }[y[1].source]) || x[1].titre.localeCompare(y[1].titre));
+  const SOURCES = { hevy: "Hevy", corrige: "Corrigé", incertain: "Incertain", inconnu: "Non classifié" };
+  const garder = (id, v) => { const c = lireJson("nexus-ares-attribution", {}); if (v) c[id] = v; else delete c[id]; garderJson("nexus-ares-attribution", c); redessiner(); avis(v ? "Muscles corrigés pour cet exercice." : "Classification Hevy rétablie."); };
+  return el("details", { class: "nt-carte ax-details", style: "--m:var(--nt-ares)", open: musclesChoix.attribution, ontoggle: (e) => { musclesChoix.attribution = e.target.open; } },
+    el("summary", null, el("h2", null, "Muscles des exercices"), el("span", { class: "module" }, liste.filter(([, x]) => x.source === "inconnu" || x.source === "incertain").length + " à vérifier")),
+    el("p", { class: "ax-mu-note" }, "Classification Hevy par défaut. Une correction s'applique à tout l'historique de cet exercice, sur cet appareil."),
+    el("div", { class: "ax-attr", role: "table" },
+      liste.map(([id, x]) => { const c = corr[id] || { p: x.p || "", s: x.s || [] };
+        const prin = el("select", { "aria-label": "Muscle principal de " + x.titre, onchange: (e) => garder(id, e.target.value ? { p: e.target.value, s: c.s.filter((g) => g !== e.target.value) } : null) },
+          el("option", { value: "" }, "—"), A.GROUPES.map(([g, n]) => el("option", { value: g, selected: c.p === g }, n)));
+        return el("div", { class: "ax-attr-l " + x.source, role: "row" },
+          el("span", { role: "cell", class: "t" }, x.titre, el("small", null, SOURCES[x.source] + (x.type ? " · " + x.type.replace(/_/g, " ") : ""))),
+          el("span", { role: "cell" }, prin),
+          el("span", { role: "cell", class: "sec" }, (c.p ? A.GROUPES.filter(([g]) => g !== c.p && !["full_body", "cardio", "other"].includes(g)) : []).map(([g, n]) => el("label", null,
+            el("input", { type: "checkbox", checked: c.s.includes(g), onchange: (e) => garder(id, { p: c.p, s: e.target.checked ? [...c.s, g] : c.s.filter((y) => y !== g) }) }), n))),
+          el("span", { role: "cell" }, corr[id] ? el("button", { type: "button", class: "nt-lien", onclick: () => garder(id, null) }, "Revenir à Hevy") : null));
+      })));
+}
+function carteReglagesMuscles(cfg, redessiner) {
+  const A = AX(), auj = jourParis(new Date());
+  const courant = Object.fromEntries(A.CLASSABLES.map((m) => [m, A.objectifAu(cfg, m, auj)]));
+  const garder = (c) => { garderJson("nexus-ares-config", c); redessiner(); };
+  const depuis = el("input", { type: "date", value: auj, "aria-label": "Nouveaux objectifs à partir du" });
+  const champs = Object.fromEntries(A.CLASSABLES.map((m) => [m, el("input", { type: "number", min: 0, max: 60, step: 0.5, value: courant[m] ?? "", placeholder: "—", "aria-label": "Objectif " + A.NOMS[m] })]));
+  return el("details", { class: "nt-carte ax-details", style: "--m:var(--nt-ares)", open: musclesChoix.reglages, ontoggle: (e) => { musclesChoix.reglages = e.target.open; } },
+    el("summary", null, el("h2", null, "Objectifs et seuils"), el("span", { class: "module" }, "Sur cet appareil")),
+    el("h4", { class: "ax-h4" }, "Séries de travail visées par semaine"),
+    el("div", { class: "ax-obj-grille" }, A.CLASSABLES.map((m) => el("label", null, A.NOMS[m], champs[m]))),
+    el("div", { class: "ax-obj-pied" }, el("label", null, "À partir du ", depuis),
+      el("button", { type: "button", class: "nt-btn", onclick: () => {
+        const muscles = {}; for (const m of A.CLASSABLES) { const v = parseFloat(champs[m].value); if (v > 0) muscles[m] = v; }
+        const d0 = depuis.value || auj, base = cfg.objectifs.length === 1 && cfg.objectifs[0].propose ? [] : cfg.objectifs.filter((x) => x.depuis !== d0);
+        garder({ ...cfg, objectifs: [...(base.length ? base : [{ depuis: null, muscles }]), ...(base.length ? [{ depuis: d0, muscles }] : [])] });
+        avis("Objectifs enregistrés" + (base.length ? " à partir du " + fmtJour.format(new Date(d0 + "T12:00:00")) + " ; les semaines d'avant gardent les anciens." : "."));
+      } }, "Enregistrer les objectifs")),
+    el("p", { class: "ax-mu-note" }, "Historique : " + cfg.objectifs.map((x) => (x.depuis ? "depuis le " + fmtJour.format(new Date(x.depuis + "T12:00:00")) : "au départ") + (x.propose ? " (proposition)" : "")).join(" · ") + ". Un changement ne modifie jamais les semaines passées. Un muscle sans objectif n'est pas classé."),
+    el("h4", { class: "ax-h4" }, "Seuils du classement (% de l'objectif)"),
+    el("div", { class: "ax-obj-grille" }, ["Silver", "Gold", "Diamond", "Master"].map((n, i) => el("label", null, n + " à partir de", el("input", { type: "number", min: 1, max: 300, value: cfg.seuils[i], "aria-label": "Seuil " + n,
+      onchange: (e) => { const s2 = [...cfg.seuils]; s2[i] = +e.target.value; if (s2.every((v, k) => !k || v > s2[k - 1])) garder({ ...cfg, seuils: s2 }); else avis("Les seuils doivent être croissants.", true); } })))),
+    el("div", { class: "ax-obj-grille" },
+      el("label", null, "Poids d'une série en secondaire", el("select", { onchange: (e) => garder({ ...cfg, poidsSecondaire: +e.target.value }) }, [0, 0.25, 0.5, 0.75, 1].map((v) => el("option", { value: v, selected: cfg.poidsSecondaire === v }, nbFr(v))))),
+      el("label", null, "Signaler au-dessus de (%)", el("input", { type: "number", min: 100, max: 400, step: 10, value: cfg.depassement, onchange: (e) => garder({ ...cfg, depassement: Math.max(100, +e.target.value || 150) }) }))),
+    el("p", { class: "ax-mu-note" }, "Bronze : au-dessus de 0 % et sous le seuil Silver. Master : seuil atteint. Méthode : séries de travail (travail, échec, drop set ; échauffements exclus), muscle principal = 1, secondaire = poids choisi. Tonnage seulement pour les exercices à charge soulevée (pas poids du corps, assisté, durée)."),
+    el("button", { type: "button", class: "nt-lien", onclick: () => { garder(null); avis("Réglages musculaires remis à la proposition de départ."); } }, "Revenir aux réglages de départ"));
+}
 function vueAres(d) {
   const a = d.ares;
   if (!a || a.erreur) return el("div", { class: "ax" }, carte("ares", "ares", "Entraînement",
@@ -3577,14 +3779,25 @@ function vueAres(d) {
       el("span", { class: "principal" }, x.titre, el("span", { class: "secondaire" }, x.exercices.join(" · "))),
       el("span", { class: "temps" }, quand(x.date), el("br"), x.minutes + " min · " + kg(x.volume) + " kg")))))
       : el("div", { class: "nt-vide" }, "Aucune séance."));
-  return el("div", { class: "ax" },
-    el("div", { class: "ax-grille" }, semaine, tendance),
-    el("div", { class: "ax-grille", style: "margin-top:18px" }, records, seances),
-    el("div", { style: "margin-top:18px" }, carteMuscles(a, d)),
+  const onglet = ONGLETS_ARES.some(([v]) => v === lirePref("nexus-ares-onglet", "")) ? lirePref("nexus-ares-onglet", "") : "ensemble";
+  const changer = (v) => { garderPref("nexus-ares-onglet", v); rendre(); };
+  let corps;
+  if (onglet === "muscles") corps = [
+    a.muscles && a.muscles.seances_28j ? splitEtFrequence(a.muscles) : null,
+    el("div", { id: "ax-muscles" }, vueMuscles(a, d))];
+  else if (onglet === "entrainement") corps = [
+    a.exercices ? el("div", { id: "ax-exercices" }, carteExercices(a, d)) : null,
     a.calendrier ? el("div", { style: "margin-top:18px", id: "ax-regularite" }, carteRegularite(a, d)) : null,
-    a.exercices ? el("div", { style: "margin-top:18px", id: "ax-exercices" }, carteExercices(a, d)) : null,
-    a.calendrier ? el("div", { style: "margin-top:18px", id: "ax-periodes" }, carteAnalyseAres(a, d)) : null);
+    a.calendrier ? el("div", { style: "margin-top:18px", id: "ax-periodes" }, carteAnalyseAres(a, d)) : null,
+    !a.exercices && !a.calendrier ? el("div", { class: "nt-vide" }, "Le détail par exercice arrive au prochain passage du tableau de bord.") : null];
+  else corps = [
+    el("div", { class: "ax-grille" }, semaine, tendance),
+    el("div", { class: "ax-grille", style: "margin-top:18px" }, records, seances)];
+  return el("div", { class: "ax" },
+    el("div", { class: "ax-onglets" }, segment(ONGLETS_ARES, onglet, changer, "Sections d'ARÈS")),
+    ...corps);
 }
+const ONGLETS_ARES = [["ensemble", "Vue d'ensemble"], ["muscles", "Muscles"], ["entrainement", "Entraînement"]];
 /* Analyse périodique ARÈS (spec 9.14) : dernière séance, semaine, mois, trimestre, année, dates choisies.
    L'objectif d'une période est calculé semaine par semaine avec l'objectif applicable à chaque semaine, au prorata
    des jours exacts couverts (jamais « objectif × 4 » pour un mois). L'historique des objectifs est noté sur cet appareil

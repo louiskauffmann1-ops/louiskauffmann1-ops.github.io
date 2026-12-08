@@ -1,0 +1,190 @@
+/* ARÈS : moteur d'analyse des séances Hevy, sans IA. Tous les calculs musculaires se font ici, à partir du journal
+   publié par le tableau de bord (séances, exercices, séries) et des réglages gardés sur l'appareil.
+
+   Conventions (documentées dans la console, section « Méthode ») :
+   - Série de travail = type travail (t), échec (x) ou drop set (d). Les échauffements (e) ne comptent jamais.
+     Un drop set enregistré dans Hevy compte comme une série.
+   - Attribution : muscle principal = 1 série, chaque muscle secondaire = poids configurable (0,5 par défaut).
+     Les séries pondérées sont une estimation : elles sont toujours affichées à part des séries directes.
+   - Volume de charge (kg × reps) : seulement pour les exercices où la charge est la charge soulevée
+     (poids et répétitions, poids du corps lesté). Poids du corps, assisté, durée, distance : pas de tonnage.
+     Le tonnage d'une séance n'est jamais la somme des volumes attribués à plusieurs muscles.
+   - Classement Bronze à Master : séries pondérées de la période ÷ objectif de la période (objectif hebdomadaire
+     applicable à chaque semaine, au prorata des jours exacts). Sans objectif : pas de classement.
+   - Intensité : RPE moyen quand Hevy en a ; % du meilleur 1RM estimé (Epley) de l'exercice connu à cette date. */
+(function (racine) {
+"use strict";
+const A = {};
+
+A.GROUPES = [
+  ["chest", "Pectoraux"], ["shoulders", "Épaules"], ["triceps", "Triceps"], ["biceps", "Biceps"], ["forearms", "Avant-bras"],
+  ["lats", "Dorsaux"], ["upper_back", "Haut du dos"], ["traps", "Trapèzes"], ["lower_back", "Lombaires"], ["neck", "Cou"],
+  ["abdominals", "Abdominaux"], ["quadriceps", "Quadriceps"], ["hamstrings", "Ischio-jambiers"], ["glutes", "Fessiers"],
+  ["calves", "Mollets"], ["adductors", "Adducteurs"], ["abductors", "Abducteurs"],
+  ["full_body", "Corps entier"], ["cardio", "Cardio"], ["other", "Autres"],
+];
+A.NOMS = Object.fromEntries(A.GROUPES);
+/** Groupes qui peuvent recevoir un objectif et un classement (pas « corps entier », cardio ni « autres »). */
+A.CLASSABLES = A.GROUPES.map(([g]) => g).filter((g) => !["full_body", "cardio", "other"].includes(g));
+A.NIVEAUX = [
+  ["inactive", "Inactive", "#383C44"], ["bronze", "Bronze", "#B87948"], ["silver", "Silver", "#A7B3C4"],
+  ["gold", "Gold", "#DDB32C"], ["diamond", "Diamond", "#38C8EF"], ["master", "Master", "#A855F7"],
+];
+/** Proposition de départ (séries de travail par semaine), à modifier : ce ne sont pas des recommandations médicales. */
+A.OBJECTIFS_PROPOSES = { chest: 10, shoulders: 10, triceps: 8, biceps: 8, forearms: 4, lats: 10, upper_back: 8, traps: 6, lower_back: 4,
+  abdominals: 6, quadriceps: 10, hamstrings: 8, glutes: 8, calves: 6, adductors: 4, abductors: 4 };
+A.configParDefaut = () => ({ poidsSecondaire: 0.5, seuils: [25, 50, 75, 100], depassement: 150,
+  objectifs: [{ depuis: null, muscles: { ...A.OBJECTIFS_PROPOSES }, propose: true }] });
+A.config = (brute) => {
+  const d = A.configParDefaut(), c = { ...d, ...(brute || {}) };
+  if (!Array.isArray(c.objectifs) || !c.objectifs.length) c.objectifs = d.objectifs;
+  if (!Array.isArray(c.seuils) || c.seuils.length !== 4) c.seuils = d.seuils;
+  return c;
+};
+
+const TRAVAIL = new Set(["t", "x", "d"]);
+const AVEC_TONNAGE = new Set(["weight_reps", "weighted_bodyweight", "weight_duration", null, undefined]);
+const jour = (iso) => Date.parse(iso + "T12:00:00Z");
+const plusJours = (iso, n) => new Date(jour(iso) + n * 864e5).toISOString().slice(0, 10);
+const lundi = (iso) => plusJours(iso, -((new Date(jour(iso)).getUTCDay() + 6) % 7));
+A.lundi = lundi; A.plusJours = plusJours;
+const arrondi = (x, n = 1) => Math.round(x * 10 ** n) / 10 ** n;
+
+/** Muscles de chaque exercice : correction manuelle, sinon Hevy, sinon non classifié. */
+A.attribution = function (journal, corrections = {}) {
+  const out = {}, modeles = (journal && journal.modeles) || {};
+  for (const s of (journal && journal.seances) || []) for (const e of s.exercices) {
+    if (out[e.m]) continue;
+    const c = corrections[e.m], h = modeles[e.m];
+    if (c && c.p) out[e.m] = { p: c.p, s: c.s || [], source: "corrige", titre: e.n, type: h ? h.type : null };
+    else if (h && h.p && h.p !== "other") out[e.m] = { p: h.p, s: h.s || [], source: "hevy", titre: e.n, type: h.type };
+    else if (h) out[e.m] = { p: h.p || null, s: h.s || [], source: "incertain", titre: e.n, type: h.type };
+    else out[e.m] = { p: null, s: [], source: "inconnu", titre: e.n, type: null };
+  }
+  return out;
+};
+
+const epley = (kg, reps) => kg * (1 + reps / 30);
+
+/** Meilleur 1RM estimé connu de chaque exercice, séance après séance (pour l'intensité relative à la date). */
+function meilleursAvant(journal) {
+  const best = {}, parSeance = new Map();
+  const seances = [...journal.seances].sort((a, b) => a.date.localeCompare(b.date));
+  for (const s of seances) {
+    parSeance.set(s, { ...best });
+    for (const e of s.exercices) for (const x of e.s) if (TRAVAIL.has(x[0]) && x[1] > 0 && x[2] > 0) best[e.m] = Math.max(best[e.m] || 0, epley(x[1], x[2]));
+  }
+  return { parSeance, final: best };
+}
+
+/** Statistiques par groupe musculaire sur une période [du, au]. */
+A.stats = function (journal, attr, cfg, du, au) {
+  const out = {}, poids = cfg.poidsSecondaire;
+  const g = (k) => out[k] ||= { series: 0, directes: 0, secondaires: 0, reps: 0, volume: 0, seances: new Set(), derniere: null,
+    exercices: {}, rpe: [], pct: [], idsSeances: new Set() };
+  let nonClassees = 0, incertaines = 0;
+  const { parSeance } = meilleursAvant(journal);
+  for (const s of journal.seances) {
+    if (s.date < du || s.date > au) continue;
+    const best = parSeance.get(s) || {};
+    for (const e of s.exercices) {
+      const travail = e.s.filter((x) => TRAVAIL.has(x[0]));
+      if (!travail.length) continue;
+      const a = attr[e.m];
+      if (!a || !a.p) { nonClassees += travail.length; continue; }
+      if (a.source === "incertain") incertaines += travail.length;
+      const tonnage = AVEC_TONNAGE.has(a.type);
+      const vol = tonnage ? travail.reduce((t, x) => t + (x[1] > 0 && x[2] > 0 ? x[1] * x[2] : 0), 0) : 0;
+      const reps = travail.reduce((t, x) => t + (x[2] || 0), 0);
+      const p = g(a.p);
+      p.series += travail.length; p.directes += travail.length; p.reps += reps; p.volume += vol;
+      p.exercices[e.n] = (p.exercices[e.n] || 0) + travail.length;
+      for (const x of travail) {
+        if (x[3] != null) p.rpe.push(x[3]);
+        if (tonnage && best[e.m] && x[1] > 0) p.pct.push(x[1] / best[e.m]);
+      }
+      for (const m of [a.p, ...a.s]) { const q = g(m); q.seances.add(s.date); q.idsSeances.add(s.id); if (!q.derniere || s.date > q.derniere) q.derniere = s.date; }
+      for (const m of a.s) { if (m === a.p) continue; const q = g(m); q.series += travail.length * poids; q.secondaires += travail.length * poids; q.exercices[e.n] = (q.exercices[e.n] || 0) + travail.length * poids; }
+    }
+  }
+  for (const k of Object.keys(out)) {
+    const x = out[k];
+    out[k] = { series: arrondi(x.series), directes: x.directes, secondaires: arrondi(x.secondaires), reps: x.reps, volume: Math.round(x.volume),
+      seances: x.seances.size, derniere: x.derniere, idsSeances: [...x.idsSeances],
+      exercices: Object.entries(x.exercices).sort((a, b) => b[1] - a[1]).map(([n, v]) => [n, arrondi(v)]),
+      rpe: x.rpe.length ? { moyenne: arrondi(x.rpe.reduce((t, v) => t + v, 0) / x.rpe.length), n: x.rpe.length } : null,
+      pct1rm: x.pct.length ? { moyenne: Math.round(x.pct.reduce((t, v) => t + v, 0) / x.pct.length * 100), n: x.pct.length } : null };
+  }
+  return { muscles: out, nonClassees, incertaines };
+};
+
+/** Objectif hebdomadaire d'un muscle applicable à une date (historique des objectifs, jamais rétroactif). */
+A.objectifAu = function (cfg, muscle, iso) {
+  let o = null;
+  for (const x of [...cfg.objectifs].sort((a, b) => (a.depuis || "").localeCompare(b.depuis || ""))) if (!x.depuis || x.depuis <= iso) o = x.muscles[muscle] ?? null;
+  return o == null || o <= 0 ? null : o;
+};
+/** Objectif d'une période : somme, semaine par semaine, de l'objectif applicable × jours couverts ÷ 7. */
+A.objectifPeriode = function (cfg, muscle, du, au) {
+  let total = 0, connu = false;
+  for (let l = lundi(du); l <= au; l = plusJours(l, 7)) {
+    const d1 = l < du ? du : l, fin = plusJours(l, 6), d2 = fin > au ? au : fin;
+    const n = Math.round((jour(d2) - jour(d1)) / 864e5) + 1, o = A.objectifAu(cfg, muscle, l);
+    if (o == null) continue;
+    connu = true; total += o * n / 7;
+  }
+  return connu ? arrondi(total) : null;
+};
+/** Niveau atteint : null sans objectif (pas de classement artificiel). */
+A.niveau = function (series, objectif, cfg) {
+  if (objectif == null) return null;
+  if (!series) return "inactive";
+  const pct = series / objectif * 100, [b, s, g, d] = cfg.seuils;
+  return pct >= d ? "master" : pct >= g ? "diamond" : pct >= s ? "gold" : pct >= b ? "silver" : "bronze";
+};
+/** Classement d'une période pour tous les groupes classables. */
+A.classement = function (journal, attr, cfg, du, au) {
+  const st = A.stats(journal, attr, cfg, du, au);
+  const lignes = A.CLASSABLES.map((m) => {
+    const x = st.muscles[m] || null, objectif = A.objectifPeriode(cfg, m, du, au), series = x ? x.series : 0;
+    const pct = objectif ? Math.round(series / objectif * 100) : null;
+    return { muscle: m, nom: A.NOMS[m], series, objectif, pct, niveau: A.niveau(series, objectif, cfg), depasse: pct != null && pct >= cfg.depassement, stats: x };
+  });
+  return { lignes, nonClassees: st.nonClassees, incertaines: st.incertaines, autres: Object.fromEntries(Object.entries(st.muscles).filter(([k]) => !A.CLASSABLES.includes(k))) };
+};
+/** Historique semaine par semaine (heatmap) : séries pondérées, volume, séances et niveau par muscle. */
+A.historique = function (journal, attr, cfg, semaines, auj) {
+  const out = [], fin = lundi(auj), depuis = journal.depuis;
+  for (let k = semaines - 1; k >= 0; k--) {
+    const l = plusJours(fin, -7 * k), d2 = plusJours(l, 6) > auj ? auj : plusJours(l, 6);
+    const lue = !depuis || journal.complet || l >= depuis;
+    const st = lue ? A.stats(journal, attr, cfg, l, d2).muscles : null;
+    out.push({ lundi: l, lue, partielle: d2 < plusJours(l, 6), muscles: Object.fromEntries(A.CLASSABLES.map((m) => {
+      const x = st && st[m], objectif = A.objectifPeriode(cfg, m, l, d2);
+      return [m, st ? { series: x ? x.series : 0, volume: x ? x.volume : 0, seances: x ? x.seances : 0, niveau: A.niveau(x ? x.series : 0, objectif, cfg) } : null];
+    })) });
+  }
+  return out;
+};
+/** Dernière séance : muscles sollicités, exercices, séries et charges. */
+A.derniereSeance = function (journal, attr) {
+  const s = [...journal.seances].sort((a, b) => (b.debut || b.date).localeCompare(a.debut || a.date))[0];
+  if (!s) return null;
+  const muscles = new Set();
+  const exercices = s.exercices.map((e) => {
+    const a = attr[e.m], travail = e.s.filter((x) => TRAVAIL.has(x[0]));
+    if (a && a.p && travail.length) [a.p, ...a.s].forEach((m) => muscles.add(m));
+    return { nom: e.n, series: travail.length, echauffements: e.s.length - travail.length,
+      charges: travail.map((x) => x[1] != null && x[2] != null ? x[1] + " × " + x[2] : x[2] != null ? x[2] + " reps" : x[4] != null ? x[4] + " s" : "—"), muscle: a && a.p };
+  });
+  return { seance: s, exercices, muscles: [...muscles] };
+};
+/** Tonnage d'une séance : somme directe des séries (jamais la somme des volumes attribués aux muscles). */
+A.tonnage = (s, attr) => Math.round(s.exercices.reduce((t, e) => {
+  const a = attr[e.m]; if (a && !AVEC_TONNAGE.has(a.type)) return t;
+  return t + e.s.filter((x) => TRAVAIL.has(x[0]) && x[1] > 0 && x[2] > 0).reduce((u, x) => u + x[1] * x[2], 0);
+}, 0));
+
+if (typeof module !== "undefined" && module.exports) module.exports = A;
+else racine.AresMoteur = A;
+})(typeof globalThis !== "undefined" ? globalThis : this);
