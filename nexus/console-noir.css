@@ -1045,3 +1045,11 @@ html.prive #contacts .ct-nom, html.prive #contacts .ct-fiche { filter: blur(6px)
 .ce-heure { color: var(--nt-texte-3); font-size: 12px; }
 .ce.principal > :nth-child(2) { font-weight: 600; }
 .ce-badge { font: 500 10px var(--nt-mono); letter-spacing: .08em; text-transform: uppercase; color: var(--nt-pheme); border: 1px solid color-mix(in srgb, var(--nt-pheme) 40%, transparent); border-radius: 99px; padding: 1px 7px; }
+/* Espaces perso / pro (§3.3) */
+.esp-choix { background: var(--nt-surface); color: var(--nt-texte); border: 1px solid var(--nt-bord); border-radius: 8px; padding: 6px 8px; font: 500 12px var(--nt-mono); letter-spacing: .04em; min-height: 36px; margin-right: 8px; }
+.esp-bandeau { margin: 0 0 14px; padding: 9px 12px; border-radius: 10px; border: 1px solid var(--nt-bord); background: var(--nt-surface); font-size: 13px; color: var(--nt-texte-2); }
+.esp-bandeau b { color: var(--nt-texte); }
+.esp-badge { font: 500 10px var(--nt-mono); letter-spacing: .08em; text-transform: uppercase; color: var(--nt-texte-3); background: none; border: 1px dashed var(--nt-bord); border-radius: 99px; padding: 1px 7px; margin-left: 8px; cursor: pointer; vertical-align: middle; }
+.esp-badge.perso { color: var(--nt-chronos); border-style: solid; border-color: color-mix(in srgb, var(--nt-chronos) 40%, transparent); }
+.esp-badge.pro { color: var(--nt-hermes); border-style: solid; border-color: color-mix(in srgb, var(--nt-hermes) 40%, transparent); }
+@media (max-width: 700px) { .esp-choix { padding: 4px 6px; margin-right: 4px; } }

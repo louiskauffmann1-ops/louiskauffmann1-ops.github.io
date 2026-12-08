@@ -1738,3 +1738,51 @@ test("PHÉMÈ : calendrier économique (principales, toutes, source en panne, no
     s.close();
   }
 });
+
+test("Espaces perso / pro : Google = perso, classement à la main, vue Pro sans données perso, Tout consolidé", { skip: !playwright && "Playwright absent" }, async () => {
+  const s = await serveur();
+  const navigateur = await playwright.chromium.launch();
+  try {
+    const page = await navigateur.newPage({ viewport: { width: 1440, height: 900 } });
+    const erreurs = [];
+    page.on("pageerror", (e) => erreurs.push(e.message));
+    await page.clock.install({ time: new Date(MAINTENANT) });
+    await page.addInitScript((x) => { window.NEXUS_DEMO = x; sessionStorage.setItem("nexus-demarre", "1");
+      localStorage.setItem("nexus-projets", JSON.stringify([{ id: "pj1", nom: "Projet client", statut: "actif", espace: "pro", jalons: [], sousTaches: [], taches: [], cree: "2026-12-01T10:00:00Z", historique: [] },
+        { id: "pj2", nom: "Vacances", statut: "actif", espace: "perso", jalons: [], sousTaches: [], taches: [], cree: "2026-12-01T10:00:00Z", historique: [] }])); }, donnees());
+    await page.goto(`http://127.0.0.1:${s.address().port}/index.html`);
+    await page.waitForSelector("#appli:not([hidden])");
+    await page.keyboard.press("2");
+    await page.waitForSelector("#projets");
+    // Tout : rien n'est masqué.
+    assert.equal(await page.inputValue("#choix-espace"), "tout");
+    assert.equal(await page.locator(".esp-bandeau").count(), 0);
+    let t = await page.innerText(".vue");
+    assert.match(t, /Projet client/); assert.match(t, /Vacances/); assert.match(t, /Objet d'exemple/);
+    // Les tâches ajoutées à la main se classent ; les données Google sont personnelles.
+    await page.click('[data-tache="t1"] .esp-badge');
+    assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem("nexus-espaces-taches")).t1), "perso");
+    await page.click('[data-tache="t1"] .esp-badge');
+    assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem("nexus-espaces-taches")).t1), "pro");
+    // Pro : mails Gmail et agenda masqués, projet perso masqué, tâche non classée masquée et comptée.
+    await page.selectOption("#choix-espace", "pro");
+    t = await page.innerText(".vue");
+    assert.match(t, /Espace Pro : seulement ce que tu as classé Pro/);
+    assert.match(t, /1 tâche non classée masquée/);
+    assert.match(t, /Projet client/); assert.doesNotMatch(t, /Vacances/); assert.doesNotMatch(t, /Objet d'exemple/);
+    assert.match(t, /Tâche en retard/); assert.doesNotMatch(t, /Tâche sans date/);
+    await page.keyboard.press("3");
+    assert.doesNotMatch(await page.innerText(".vue"), /Rendez-vous fictif/);
+    // Perso : Google revient.
+    await page.selectOption("#choix-espace", "perso");
+    assert.match(await page.innerText(".vue"), /Rendez-vous fictif/);
+    await page.click('.esp-bandeau button:has-text("Tout afficher")');
+    assert.equal(await page.evaluate(() => localStorage.getItem("nexus-espace")), "tout");
+    // Aucune donnée n'a été déplacée ni recopiée.
+    assert.equal(JSON.parse(await page.evaluate(() => localStorage.getItem("nexus-projets"))).length, 2);
+    assert.deepEqual(erreurs, []);
+  } finally {
+    await navigateur.close();
+    s.close();
+  }
+});
