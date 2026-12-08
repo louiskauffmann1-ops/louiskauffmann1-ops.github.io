@@ -912,6 +912,7 @@ function vueComptes() {
   const seules = (i) => Object.values(etat.operations).filter((o) => { const p = M.provenances(o); return p.length === 1 && p[0] === i.id; }).length;
   return el("div", { class: "pl-pile" },
     el("div", { class: "pl-grille trois" }, cartes),
+    carteCreditsActifs(etat),
     carte("Imports", el("span", { class: "pl-doux" }, imports.length + " fichier(s)"),
       imports.length ? el("ul", { class: "pl-imports" }, imports.map((i) => el("li", null,
         ICONE(I.fichier),
@@ -924,6 +925,127 @@ function vueComptes() {
           "Supprimer l'import", async () => { await faire({ type: "supprimer-import", importId: i.id }); avis("Import supprimé."); }) }, "Supprimer"))))
         : el("p", { class: "pl-doux" }, "Aucun import pour l'instant."),
       el("button", { type: "button", class: "pl-btn", onclick: () => aller("importer") }, ICONE(I.plus), "Importer un relevé")));
+}
+
+/* ---------------------------------------------------------------- Crédits et actifs suivis (spec 7.5, 7.14) */
+const TYPES_ACTIF = [["livret", "Livret"], ["actions", "Actions"], ["etf", "ETF"], ["assurance-vie", "Assurance vie"], ["immobilier", "Immobilier"], ["autre", "Autre"]];
+const VALORISATIONS = { releve: ["Relevé", "vert", "Valeur lue sur un relevé ou une attestation"], cours: ["Cours × quantité", "lilas", "Quantité détenue × cours saisi à cette date"], estimation: ["Estimation", "miel", "Valeur estimée par toi, sans document"] };
+const moisLong = (ym) => ym ? MOIS_LONGS[Number(ym.slice(5, 7)) - 1] + " " + ym.slice(0, 4) : "";
+const suiviCredit = (c) => SIM() ? SIM().creditSuivi({ ...c, capital: c.capital / 100, assurance: (c.assurance || 0) / 100, remboursements: (c.remboursements || []).map((r) => ({ ...r, montant: r.montant / 100 })) }, moisCourant()) : { erreur: "Module de calcul indisponible." };
+const derniereValeur = (a) => (a.valeurs || []).slice().sort((x, y) => x.date.localeCompare(y.date)).at(-1) || null;
+function formCredit(c) {
+  const v = (x) => (x == null ? "" : String(x / 100).replace(".", ","));
+  const nom = el("input", { type: "text", maxlength: 60, value: c ? c.nom : "", placeholder: "ex. Prêt étudiant" });
+  const capital = el("input", { type: "text", inputmode: "decimal", value: c ? v(c.capital) : "" });
+  const taux = el("input", { type: "text", inputmode: "decimal", value: c ? String(c.taux).replace(".", ",") : "" });
+  const duree = el("input", { type: "text", inputmode: "numeric", value: c ? String(c.dureeMois) : "" });
+  const debut = el("input", { type: "month", value: c ? c.debut : "" });
+  const assurance = el("input", { type: "text", inputmode: "decimal", value: c ? v(c.assurance || 0) : "0" });
+  dialogue(c ? "Modifier le crédit" : "Ajouter un crédit", el("div", { class: "pl-form" },
+    el("p", { class: "pl-doux" }, "Les informations de ton contrat de prêt. Le capital restant est ensuite calculé échéance par échéance : compare-le au tableau d'amortissement de ta banque."),
+    el("label", null, "Nom", nom), el("label", null, "Capital emprunté (€)", capital), el("label", null, "Taux nominal annuel (%)", taux),
+    el("label", null, "Durée (mois)", duree), el("label", null, "Première échéance", debut), el("label", null, "Assurance par mois (€)", assurance)), [
+    ["Annuler", (f) => f()],
+    ["Enregistrer", async (f) => {
+      const cap = M.centimes(capital.value), ass = M.centimes(assurance.value || "0"), tx = Number(String(taux.value).replace(",", ".")), du = Number(duree.value);
+      if (!nom.value.trim() || cap == null || cap <= 0 || !Number.isFinite(tx) || tx < 0 || !Number.isInteger(du) || du <= 0 || du > 600 || !/^\d{4}-\d{2}$/.test(debut.value) || ass == null || ass < 0)
+        return avis("Vérifie le nom, le capital, le taux, la durée (en mois) et la première échéance.", true);
+      f(); await faire({ type: "credit", credit: { ...(c || {}), id: c ? c.id : "c" + uid(), nom: nom.value.trim(), capital: cap, taux: tx, dureeMois: du, debut: debut.value, assurance: ass, remboursements: c ? c.remboursements || [] : [] } });
+      avis("Crédit enregistré.");
+    }, true]]);
+}
+function formRemboursement(c) {
+  const mois = el("input", { type: "month", value: moisCourant() });
+  const montant = el("input", { type: "text", inputmode: "decimal", placeholder: "ex. 5 000" });
+  const mode = el("select", null, el("option", { value: "duree" }, "Durée réduite, même mensualité"), el("option", { value: "mensualite" }, "Mensualité réduite, même durée"));
+  dialogue("Remboursement anticipé effectué · " + c.nom, el("div", { class: "pl-form" },
+    el("p", { class: "pl-doux" }, "Un remboursement déjà fait, tel que ta banque l'a enregistré. Pour en tester un, utilise le simulateur."),
+    el("label", null, "Mois", mois), el("label", null, "Montant (€)", montant), el("label", null, "Effet", mode)), [
+    ["Annuler", (f) => f()],
+    ["Enregistrer", async (f) => {
+      const v = M.centimes(montant.value);
+      if (v == null || v <= 0 || !/^\d{4}-\d{2}$/.test(mois.value) || mois.value < c.debut) return avis("Mois ou montant invalide.", true);
+      f(); await faire({ type: "credit", credit: { ...c, remboursements: [...(c.remboursements || []), { id: "r" + uid(), mois: mois.value, montant: v, mode: mode.value }] } });
+      avis("Remboursement enregistré.");
+    }, true]]);
+}
+function formActif(a) {
+  const nom = el("input", { type: "text", maxlength: 60, value: a ? a.nom : "", placeholder: "ex. PEA, Livret A, ETF Monde" });
+  const type = el("select", null, TYPES_ACTIF.map(([v, n]) => el("option", { value: v, selected: a && a.type === v }, n)));
+  const valo = el("select", null, Object.entries(VALORISATIONS).map(([v, [n]]) => el("option", { value: v }, n)));
+  const date = el("input", { type: "date", value: aujourdhui() });
+  const montant = el("input", { type: "text", inputmode: "decimal", placeholder: "Valeur totale (€)" });
+  const quantite = el("input", { type: "text", inputmode: "decimal", placeholder: "Quantité" });
+  const cours = el("input", { type: "text", inputmode: "decimal", placeholder: "Cours (€)" });
+  const ligneCours = el("div", { class: "pl-actif-cours", hidden: true }, el("label", null, "Quantité", quantite), el("label", null, "Cours unitaire (€)", cours));
+  const ligneMontant = el("label", null, "Valeur (€)", montant);
+  valo.onchange = () => { ligneCours.hidden = valo.value !== "cours"; ligneMontant.hidden = valo.value === "cours"; };
+  if (a) { const d = derniereValeur(a); if (d) { valo.value = d.methode; valo.onchange(); } }
+  dialogue(a ? "Nouvelle valeur · " + a.nom : "Ajouter un actif", el("div", { class: "pl-form" },
+    el("p", { class: "pl-doux" }, "Un actif non relié à un relevé importé. Chaque valeur est datée et garde sa méthode : elle n'est jamais mise à jour toute seule."),
+    a ? null : el("label", null, "Nom", nom), a ? null : el("label", null, "Type", type),
+    el("label", null, "Méthode de valorisation", valo), el("label", null, "Date", date), ligneMontant, ligneCours), [
+    ["Annuler", (f) => f()],
+    ["Enregistrer", async (f) => {
+      let v = M.centimes(montant.value), q = null, c = null;
+      if (valo.value === "cours") { q = Number(String(quantite.value).replace(",", ".")); c = M.centimes(cours.value); v = Number.isFinite(q) && c != null ? Math.round(q * c) : null; }
+      if ((!a && !nom.value.trim()) || v == null || v < 0 || !date.value) return avis("Nom, date ou valeur invalide.", true);
+      const valeur = { date: date.value, montant: v, methode: valo.value, ...(q != null ? { quantite: q, cours: c } : {}) };
+      const base = a || { id: "a" + uid(), nom: nom.value.trim(), type: type.value, valeurs: [] };
+      f(); await faire({ type: "actif", actif: { ...base, valeurs: [...(base.valeurs || []).filter((x) => x.date !== valeur.date), valeur] } });
+      avis("Valeur enregistrée.");
+    }, true]]);
+}
+function simulerAnticipe(c, s) {
+  P.sim = { type: "anticipe", brut: { capital: String(c.capital / 100).replace(".", ","), taux: String(c.taux).replace(".", ","), dureeMois: String(c.dureeMois), assurance: String((c.assurance || 0) / 100).replace(".", ","), apres: String(Math.min(s.echeancesPayees, Math.max(0, s.lignes.length - 1))) },
+    id: null, nom: "", compare: new Set(), source: "Pré-rempli avec le contrat « " + c.nom + " ». Les remboursements déjà effectués ne sont pas repris : c'est une hypothèse." };
+  memo.ecrire("sim-type", "anticipe");
+  aller("simulations");
+}
+function carteCreditsActifs(etat) {
+  const credits = etat.config.credits || [], actifs = etat.config.actifs || [];
+  const lignesCredits = credits.map((c) => {
+    const s = suiviCredit(c);
+    if (s.erreur) return el("li", null, el("b", null, c.nom), el("span", { class: "pl-encart corail" }, s.erreur));
+    const conf = el("span", { hidden: true }, "Retirer ce crédit ? ", el("button", { type: "button", class: "pl-lien danger", onclick: async () => { await faire({ type: "credit", credit: { id: c.id, nom: c.nom }, supprimer: true }); avis("Crédit retiré."); } }, "Oui"),
+      el("button", { type: "button", class: "pl-lien", onclick: (e) => { e.target.parentNode.hidden = true; } }, "Non"));
+    return el("li", { class: "pl-credit" },
+      el("div", { class: "pl-credit-tete" }, el("b", null, c.nom), puce(s.termine ? "Remboursé" : "Calculé d'après le contrat", s.termine ? "vert" : "miel", "Échéances calculées à partir du capital, du taux et de la durée saisis, et des remboursements anticipés enregistrés. Ce n'est pas un relevé de la banque.")),
+      el("dl", { class: "pl-credit-chiffres" },
+        el("dt", null, "Capital emprunté"), el("dd", null, euros(c.capital)),
+        el("dt", null, "Capital restant (estimé)"), el("dd", null, el("b", null, euros(Math.round(s.restant * 100)))),
+        el("dt", null, "Taux nominal"), el("dd", null, String(c.taux).replace(".", ",") + " %"),
+        el("dt", null, "Mensualité"), el("dd", null, euros(Math.round(s.mensualite * 100)) + (c.assurance ? " + " + euros(c.assurance) + " d'assurance" : "")),
+        el("dt", null, "Fin prévue"), el("dd", null, moisLong(s.fin) + " · " + s.echeancesRestantes + " échéance" + (s.echeancesRestantes > 1 ? "s" : "") + " restante" + (s.echeancesRestantes > 1 ? "s" : "")),
+        el("dt", null, "Intérêts payés / restants"), el("dd", null, euros(Math.round(s.interetsPayes * 100)) + " / " + euros(Math.round(s.interetsRestants * 100))),
+        s.rembourseAnticipe ? el("dt", null, "Remboursé par anticipation") : null, s.rembourseAnticipe ? el("dd", null, euros(Math.round(s.rembourseAnticipe * 100)) + " (" + (c.remboursements || []).length + " fois, saisi)") : null),
+      el("details", { class: "pl-sim-detail" }, el("summary", null, "Échéancier"), el("div", { class: "pl-sim-table" }, el("table", null,
+        el("thead", null, el("tr", null, ["Mois", "Échéance", "Intérêts", "Capital", "Restant dû"].map((h) => el("th", null, h)))),
+        el("tbody", null, s.lignes.map((l, i) => el("tr", { class: i < s.echeancesPayees ? "pl-passe" : null }, el("td", null, l.mois.slice(5, 7) + "/" + l.mois.slice(0, 4)),
+          [l.mensualite, l.interets, l.capital, l.restant].map((x) => el("td", null, euros(Math.round(x * 100)))))))))),
+      el("div", { class: "pl-sim-btns" },
+        s.termine ? null : el("button", { type: "button", class: "pl-lien", onclick: () => simulerAnticipe(c, s) }, "Simuler un remboursement anticipé"),
+        s.termine ? null : el("button", { type: "button", class: "pl-lien", onclick: () => formRemboursement(c) }, "Noter un remboursement effectué"),
+        el("button", { type: "button", class: "pl-lien", onclick: () => formCredit(c) }, "Modifier"),
+        el("button", { type: "button", class: "pl-lien danger", onclick: () => { conf.hidden = false; } }, "Retirer"), conf));
+  });
+  const lignesActifs = actifs.map((a) => {
+    const d = derniereValeur(a), [mn, ton, aide] = d ? VALORISATIONS[d.methode] || VALORISATIONS.estimation : [];
+    const conf = el("span", { hidden: true }, "Retirer cet actif et son historique ? ", el("button", { type: "button", class: "pl-lien danger", onclick: async () => { await faire({ type: "actif", actif: { id: a.id, nom: a.nom }, supprimer: true }); avis("Actif retiré."); } }, "Oui"),
+      el("button", { type: "button", class: "pl-lien", onclick: (e) => { e.target.parentNode.hidden = true; } }, "Non"));
+    return el("li", null,
+      el("span", { class: "pl-sim-nom" }, el("b", null, a.nom), el("span", { class: "pl-doux" }, " · " + ((TYPES_ACTIF.find(([v]) => v === a.type) || [])[1] || a.type))),
+      d ? el("span", null, el("b", { class: "pl-montant" }, euros(d.montant)), " ", puce(mn, ton, aide), el("span", { class: "pl-doux" }, " au " + dateCourte(d.date) + " " + d.date.slice(0, 4) + (d.quantite != null ? " · " + String(d.quantite).replace(".", ",") + " × " + euros(d.cours) : "")))
+        : el("span", { class: "pl-doux" }, "non disponible"),
+      (a.valeurs || []).length > 1 ? el("span", { class: "pl-doux" }, (a.valeurs.length) + " valeurs datées") : null,
+      el("span", { class: "pl-sim-btns" }, el("button", { type: "button", class: "pl-lien", onclick: () => formActif(a) }, "Nouvelle valeur"),
+        el("button", { type: "button", class: "pl-lien danger", onclick: () => { conf.hidden = false; } }, "Retirer"), conf));
+  });
+  return el("div", { class: "pl-grille deux pl-suivis" },
+    carte("Crédits suivis", el("button", { type: "button", class: "pl-btn", onclick: () => formCredit(null) }, ICONE(I.plus), "Ajouter"),
+      credits.length ? el("ul", { class: "pl-sim-liste" }, lignesCredits) : el("p", { class: "pl-doux" }, "Aucun crédit suivi. Ajoute un prêt avec les informations de ton contrat pour suivre le capital restant, les intérêts et l'échéancier.")),
+    carte("Autres actifs", el("button", { type: "button", class: "pl-btn", onclick: () => formActif(null) }, ICONE(I.plus), "Ajouter"),
+      actifs.length ? el("ul", { class: "pl-sim-liste" }, lignesActifs) : el("p", { class: "pl-doux" }, "Aucun actif saisi. Ajoute ici ce qui n'arrive pas par un relevé importé (PEA, ETF, assurance vie, livret…), avec sa méthode de valorisation.")));
 }
 
 /* ---------------------------------------------------------------- Épargne */
@@ -1441,6 +1563,21 @@ function resultatSim(r) {
     notes.map((n) => el("p", { class: "pl-doux pl-note" }, n)),
     r.central.points ? tableauSim(r) : null);
 }
+/** Pré-remplit le capital avec ce qui est connu : soldes des comptes d'épargne et dernière valeur des actifs suivis.
+ *  Les comptes courants et les crédits ne sont pas comptés. La provenance est affichée ; rien n'est inventé. */
+function partirDeMesDonnees(st) {
+  const etat = E(), auj = aujourdhui(), parts = [];
+  let total = 0, manque = 0;
+  for (const c of etat.config.comptes.filter((x) => x.type === "epargne" && !x.archive)) {
+    const s = M.solde(etat, c.id, auj);
+    if (s && s.montant != null) { total += s.montant; parts.push(c.nom + " " + euros(s.montant)); } else manque++;
+  }
+  for (const a of etat.config.actifs || []) { const d = derniereValeur(a); if (d) { total += d.montant; parts.push(a.nom + " " + euros(d.montant) + " (" + VALORISATIONS[d.methode][0].toLowerCase() + ")"); } else manque++; }
+  if (!parts.length) return avis("Non disponible : aucun solde d'épargne ni actif suivi avec une valeur.", true);
+  st.brut = { ...st.brut, capital: String(total / 100).replace(".", ",") };
+  st.source = "Capital pré-rempli : " + parts.join(" + ") + " = " + euros(total) + (manque ? ". " + manque + " élément(s) sans valeur connue non compté(s)." : ".") + " Comptes courants et crédits non comptés.";
+  dessiner();
+}
 function vueSimulations() {
   const S = SIM();
   if (!S) return carte("Simulations", null, el("p", { class: "pl-doux" }, "Non disponible : le module de simulation n'a pas pu être chargé."));
@@ -1449,7 +1586,7 @@ function vueSimulations() {
   const def = S.TYPES[st.type], sims = (E().config.simulations || []);
   const zone = el("div", { class: "pl-sim-zone", "aria-live": "polite" });
   const recalculer = () => zone.replaceChildren(resultatSim(S.calculer(st.type, st.brut)));
-  const choisir = (type) => { st.type = type; st.brut = {}; st.id = null; st.nom = ""; memo.ecrire("sim-type", type); dessiner(); };
+  const choisir = (type) => { st.type = type; st.brut = {}; st.id = null; st.nom = ""; st.source = null; memo.ecrire("sim-type", type); dessiner(); };
   const champs = el("div", { class: "pl-sim-champs" }, def.champs.map((c) => {
     const val = st.brut[c.k] != null ? st.brut[c.k] : c.unite === "choix" ? c.defaut : String(c.defaut).replace(".", ",");
     const entree = c.unite === "choix"
@@ -1470,7 +1607,7 @@ function vueSimulations() {
     await faire({ type: "simulation", simulation: { id, nom: st.nom.trim(), type: st.type, params: brut, t: new Date().toISOString() } });
     avis("Scénario enregistré. Tes comptes ne changent pas.");
   };
-  const ouvrirSim = (x) => { st.type = x.type; st.brut = { ...x.params }; st.id = x.id; st.nom = x.nom; memo.ecrire("sim-type", x.type); dessiner(); };
+  const ouvrirSim = (x) => { st.type = x.type; st.brut = { ...x.params }; st.id = x.id; st.nom = x.nom; st.source = null; memo.ecrire("sim-type", x.type); dessiner(); };
   const comparables = sims.filter((x) => st.compare.has(x.id));
   const typesCompares = new Set(comparables.map((x) => x.type));
   let comparaison = null;
@@ -1492,7 +1629,9 @@ function vueSimulations() {
     carte("Simulateurs", puce("Hypothèses, pas des garanties", "miel"),
       el("div", { class: "pl-segments pl-sim-types", role: "tablist", "aria-label": "Simulateur" }, S.ORDRE.map((t) =>
         el("button", { type: "button", role: "tab", class: "pl-segment", "aria-selected": t === st.type ? "true" : "false", onclick: () => choisir(t) }, S.TYPES[t].nom))),
+      st.source ? el("p", { class: "pl-encart miel" }, st.source) : null,
       st.id ? el("p", { class: "pl-doux" }, "Scénario ouvert : ", el("b", null, st.nom), ". Modifie les hypothèses puis enregistre, ou enregistre une copie.") : null,
+      st.type === "independance" || st.type === "patrimoine" ? el("button", { type: "button", class: "pl-lien", onclick: () => partirDeMesDonnees(st) }, "Partir de mes données (épargne et actifs suivis)") : null,
       champs,
       el("div", { class: "pl-sim-actions" }, nom,
         el("button", { type: "button", class: "pl-btn principal", onclick: () => enregistrer(false) }, ICONE(I.plus), st.id ? "Enregistrer les modifications" : "Enregistrer le scénario"),

@@ -888,6 +888,68 @@ test("PLOUTOS : simulateurs (calcul en direct, scénarios favorable / défavorab
   }
 });
 
+test("PLOUTOS : crédits et actifs suivis (contrat, capital restant estimé, remboursement, simulation pré-remplie, capital de départ)", { skip: !playwright && "Playwright absent" }, async () => {
+  const s = await serveur();
+  const navigateur = await playwright.chromium.launch();
+  try {
+    const page = await navigateur.newPage({ viewport: { width: 1440, height: 900 } });
+    const erreurs = [];
+    page.on("pageerror", (e) => erreurs.push(e.message));
+    await page.clock.install({ time: new Date(MAINTENANT) });
+    await page.addInitScript((x) => { window.NEXUS_DEMO = x; sessionStorage.setItem("nexus-demarre", "1"); }, donnees());
+    await page.goto(`http://127.0.0.1:${s.address().port}/index.html`);
+    await page.waitForSelector("#appli:not([hidden])");
+    await page.keyboard.press("4");
+    await page.waitForSelector(".pl-onglet");
+    await page.click('.pl-onglet:has-text("Comptes")');
+    await page.waitForSelector('.pl-suivis');
+    assert.match(await page.innerText(".pl-suivis"), /Aucun crédit suivi/);
+    await page.click('.pl-carte:has-text("Crédits suivis") button:has-text("Ajouter")');
+    const f = (n) => `.pl-form label:has-text("${n}") input`;
+    await page.fill(f("Nom"), "Prêt fictif");
+    await page.fill(f("Capital emprunté"), "200000");
+    await page.fill(f("Taux nominal"), "3,5");
+    await page.fill(f("Durée"), "240");
+    await page.fill(f("Première échéance"), "2024-01");
+    await page.click('button:has-text("Enregistrer")');
+    await page.waitForSelector(".pl-credit");
+    let v = await page.innerText(".pl-credit");
+    assert.match(v, /Calculé d'après le contrat/i);
+    assert.match(v, /1\s159,92/);
+    assert.match(v, /décembre 2043/);
+    assert.match(v, /204 échéances restantes/);
+    await page.click('.pl-credit button:has-text("Noter un remboursement")');
+    await page.fill('.pl-form label:has-text("Mois") input', "2025-06");
+    await page.fill('.pl-form label:has-text("Montant") input', "20000");
+    await page.click('button:has-text("Enregistrer")');
+    await page.waitForSelector('.pl-credit dt:has-text("Remboursé par anticipation")');
+    assert.match(await page.innerText(".pl-credit"), /Remboursé par anticipation[\s\S]*20\s000,00/);
+    // Actif suivi au cours × quantité.
+    await page.click('.pl-carte:has-text("Autres actifs") button:has-text("Ajouter")');
+    await page.fill(f("Nom"), "ETF fictif");
+    await page.selectOption('.pl-form label:has-text("Méthode") select', "cours");
+    await page.fill(f("Quantité"), "10");
+    await page.fill(f("Cours unitaire"), "150");
+    await page.click('button:has-text("Enregistrer")');
+    await page.waitForSelector('.pl-suivis li:has-text("ETF fictif")');
+    assert.match(await page.innerText('.pl-suivis li:has-text("ETF fictif")'), /1\s500,00[\s\S]*Cours × quantité/);
+    // Simulation pré-remplie depuis le contrat : échéances de janvier 2024 à décembre 2026 comptées payées (36).
+    await page.click('.pl-credit button:has-text("Simuler un remboursement anticipé")');
+    await page.waitForSelector('.pl-sim-res');
+    assert.match(await page.innerText(".pl-corps"), /Pré-rempli avec le contrat « Prêt fictif »/);
+    assert.equal(await page.inputValue('.pl-sim-champ:has-text("Après combien") input'), "36");
+    // Indépendance financière : capital de départ = actifs suivis (pas de compte d'épargne avec solde).
+    await page.click('.pl-sim-types button:has-text("Indépendance")');
+    await page.click('button:has-text("Partir de mes données")');
+    await page.waitForSelector('.pl-encart:has-text("Capital pré-rempli")');
+    assert.equal(await page.inputValue('.pl-sim-champ:has-text("Capital investi") input'), "1500");
+    assert.deepEqual(erreurs, []);
+  } finally {
+    await navigateur.close();
+    s.close();
+  }
+});
+
 test("CHRONOS : routines (prévue, faite, reportée, annulée, bilan prévu / réalisé)", { skip: !playwright && "Playwright absent" }, async () => {
   const s = await serveur();
   const navigateur = await playwright.chromium.launch();

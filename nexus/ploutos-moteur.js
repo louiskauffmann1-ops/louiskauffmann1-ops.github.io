@@ -998,6 +998,18 @@ M.appliquer = function (etat, action) {
       ent.resume = (action.supprimer ? "Scénario supprimé : " : "Scénario enregistré : ") + action.simulation.nom;
       break;
     }
+    case "credit": {  // crédit suivi (contrat saisi, montants en centimes) ; supprimer = retirer une erreur de saisie
+      cfg.credits = (cfg.credits || []).filter((x) => x.id !== action.credit.id);
+      if (!action.supprimer) cfg.credits.push(action.credit);
+      ent.resume = (action.supprimer ? "Crédit retiré : " : "Crédit enregistré : ") + action.credit.nom;
+      break;
+    }
+    case "actif": {  // actif suivi à la main : chaque valorisation datée est gardée (historique)
+      cfg.actifs = (cfg.actifs || []).filter((x) => x.id !== action.actif.id);
+      if (!action.supprimer) cfg.actifs.push(action.actif);
+      ent.resume = (action.supprimer ? "Actif retiré : " : "Actif enregistré : ") + action.actif.nom;
+      break;
+    }
     case "hypotheses": {
       cfg.hypotheses = { ...M.hypothesesParDefaut(), ...(cfg.hypotheses || {}), ...action.hypotheses };
       ent.resume = "Hypothèses de prévision modifiées";
