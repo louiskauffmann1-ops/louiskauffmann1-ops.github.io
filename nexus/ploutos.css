@@ -517,3 +517,14 @@ html.prive .pl-rec-tete .pl-montant, html.prive .pl-ech b, html.prive .pl-rec-in
 .pl-revue-l .positif { color: var(--pl-vert); } .pl-revue-l .negatif { color: var(--pl-corail); }
 .pl-revue-obj, .pl-revue-anom { margin: 0; padding-left: 18px; display: grid; gap: 6px; font-size: 14px; }
 @media (max-width: 760px) { .pl-grille.deux { grid-template-columns: minmax(0, 1fr); } .pl-revue-l { grid-template-columns: minmax(0, 1.2fr) repeat(3, minmax(0, 1fr)); font-size: 13px; } }
+
+/* Budgets (spec 7.6, 7.7) */
+.pl-buds { list-style: none; margin: 0; padding: 0; display: grid; gap: 14px; }
+.pl-bud { display: grid; gap: 7px; }
+.pl-bud-tete { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.pl-bud-tete b { font-weight: 600; }
+.pl-bud-chiffres { margin-left: auto; font-variant-numeric: tabular-nums; }
+.pl-bud-pied { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; font-size: 12.5px; }
+.pl-bud-actions { margin-left: auto; display: inline-flex; gap: 14px; }
+.pl-bud.depasse .pl-obj-barre span { background: var(--pl-corail); }
+.pl-bud:not(.depasse) .pl-obj-barre span { background: var(--pl-neige); opacity: .75; }
