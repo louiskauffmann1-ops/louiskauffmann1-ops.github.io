@@ -1130,3 +1130,24 @@ html.prive #contacts .ct-nom, html.prive #contacts .ct-fiche { filter: blur(6px)
 .sv-sauvegarde { margin-top: 18px; padding-top: 12px; border-top: 1px solid var(--nt-bord); }
 .sv-apercu { margin-top: 10px; font-size: 13px; }
 .sv-doc { margin: 6px 0; padding-left: 20px; display: grid; gap: 4px; font-size: 13px; color: var(--nt-texte-2); }
+
+/* Règles et automatisations (spec 11.8) */
+.rg-note { color: var(--nt-texte-2); font-size: 13px; margin: 0 0 12px; }
+.rg-liste, .rg-journal { list-style: none; margin: 0 0 12px; padding: 0; display: grid; gap: 2px; }
+.rg-regle { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--nt-bord); }
+.rg-regle.inactive .rg-t b { color: var(--nt-texte-3); }
+.rg-t { flex: 1; display: grid; gap: 2px; min-width: 0; } .rg-t small { color: var(--nt-texte-2); font-size: 12px; }
+.rg-t .rg-etat { color: var(--nt-texte-3); }
+.rg-inter { display: flex; align-items: center; gap: 6px; min-width: 92px; font-size: 12px; color: var(--nt-texte-2); }
+.rg-boutons { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin: 8px 0 16px; }
+.rg-editeur { display: grid; gap: 10px; padding: 14px; border: 1px solid var(--nt-bord); border-radius: 10px; margin: 0 0 16px; }
+.rg-editeur label { display: grid; gap: 4px; font-size: 12px; color: var(--nt-texte-2); }
+.rg-editeur fieldset { border: 1px solid var(--nt-bord); border-radius: 8px; display: grid; gap: 8px; padding: 10px; }
+.rg-editeur legend { font-size: 12px; color: var(--nt-texte-2); padding: 0 4px; }
+.rg-cond { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.rg-apercu { font-size: 12px; color: var(--nt-texte-2); margin: 0; }
+.rg-h { font-size: 13px; font-weight: 600; margin: 8px 0; }
+.rg-journal li { display: flex; gap: 12px; align-items: baseline; padding: 6px 0; border-bottom: 1px solid var(--nt-bord); font-size: 13px; }
+.rg-journal li small { margin-left: auto; color: var(--nt-texte-3); font-size: 12px; }
+.rg-quand { min-width: 70px; color: var(--nt-texte-3); font-size: 12px; }
+.rg-actions { display: inline-flex; gap: 10px; flex-wrap: wrap; }
