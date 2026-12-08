@@ -649,7 +649,7 @@ kbd {
 }
 </style>
 <link rel="stylesheet" href="noir-tech.css?v=3">
-<link rel="stylesheet" href="console-noir.css?v=28">
+<link rel="stylesheet" href="console-noir.css?v=29">
 </head>
 <body>
 <div class="ambiance" aria-hidden="true"><div class="balayage"></div>
@@ -736,6 +736,13 @@ kbd {
     <div class="fenetre-tete"><b id="bilans-titre">BILANS</b><button class="cmd" id="bilans-fermer" type="button" aria-label="Fermer"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
     <div id="bilans-corps"></div>
     <div class="fenetre-pied">Chiffres tirés des modules, sans IA. Chaque ligne dit sa source et ce qui n'est pas disponible.</div>
+  </div>
+</div>
+<div class="voile" id="fenetre-prep" hidden>
+  <div class="fenetre large" role="dialog" aria-modal="true" aria-labelledby="prep-titre">
+    <div class="fenetre-tete"><b id="prep-titre">PRÉPARER</b><button class="cmd" id="prep-fermer" type="button" aria-label="Fermer"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
+    <div id="prep-corps"></div>
+    <div class="fenetre-pied">Associations par règles, sans résumé généré. Chaque section indique sa règle.</div>
   </div>
 </div>
 <div class="voile" id="fenetre-notifs" hidden>
@@ -2157,6 +2164,7 @@ function vueHermes(d) {
   return el("div", { class: "hx" },
     el("div", { class: "hx-grille" }, taches, el("div", { class: "nx-colonne" }, boite, briefing)),
     el("div", { class: "hx-grille hx-bas" }, el("div", { id: "en-attente" }, carteAttente(d)), el("div", { id: "decisions" }, carteDecisions())),
+    el("div", { id: "engagements", style: "margin-top:18px" }, carteEngagements(d)),
     el("div", { id: "projets", style: "margin-top:18px" }, carteProjets(d)),
     h.bilan ? el("div", { class: "s12", style: "margin-top:18px" }, panneau("Bilan des tâches", el("span", { class: "meta" }, h.bilan.faites_total + " BOUCLÉES AU TOTAL"), "", bilanTaches(h.bilan), analyseHermes(d))) : null);
 }
@@ -2387,6 +2395,133 @@ function carteDecisions() {
             x.modifiee ? el("small", null, "modifiée " + quand(x.modifiee)) : null)));
     })) : el("div", { class: "nt-vide" }, "Aucune décision notée.", el("span", { class: "sous" }, "Note ce qui a été décidé, pourquoi et quand y revenir.")),
     piedInfo(toutes.length + " décision" + (toutes.length > 1 ? "s" : ""), "Sur cet appareil", "inconnu"));
+}
+
+/* Engagements (§5.12) : ce que j'ai promis et ce qu'on m'a promis. Saisis à la main, éventuellement depuis un mail
+   (alors « potentiel » tant que je ne l'ai pas validé). Dépassé = échéance passée sans être réalisé. Aucune détection
+   automatique dans le texte des mails : seulement ce que je note. Gardé sur cet appareil (nexus-engagements). */
+const lireEngagements = () => lireJson("nexus-engagements", []);
+let vueEngagements = "moi", engagementEdite = null;
+function etatEngagement(x, auj = jourParis(new Date())) {
+  if (x.statut === "realise") return "realise";
+  if (x.echeance && x.echeance < auj) return "depasse";
+  return x.statut === "potentiel" ? "potentiel" : "confirme";
+}
+const NOMS_ENGAGEMENT = { potentiel: "Potentiel", confirme: "Confirmé", realise: "Réalisé", depasse: "Dépassé" };
+function sourcesMail(d) {
+  const h = d.hermes, out = [];
+  for (const m of h.mails || []) out.push({ cle: "m:" + m.id, nom: m.de, adresse: m.adresse || null, objet: m.objet, lien: m.lien, sens: "reçu" });
+  for (const f of ((h.envoyes || {}).fils) || []) out.push({ cle: "f:" + f.fil, nom: f.a, adresse: f.a_adresse || null, objet: f.objet, lien: f.lien, sens: "envoyé" });
+  return out;
+}
+function carteEngagements(d) {
+  const tous = lireEngagements(), auj = jourParis(new Date());
+  const redessiner = () => { const z = $("engagements"); if (z) z.replaceChildren(carteEngagements(d)); };
+  const modifier = (id, f, trace) => { const l = lireEngagements(), x = l.find((y) => y.id === id); if (!x) return; f(x); (x.historique ||= []).push({ t: new Date().toISOString(), texte: trace }); garderJson("nexus-engagements", l); redessiner(); };
+  const filtres = { moi: (x) => x.qui === "moi" && etatEngagement(x, auj) !== "realise", eux: (x) => x.qui === "eux" && etatEngagement(x, auj) !== "realise",
+    potentiel: (x) => etatEngagement(x, auj) === "potentiel", depasse: (x) => etatEngagement(x, auj) === "depasse", realise: (x) => etatEngagement(x, auj) === "realise" };
+  const visibles = tous.filter(filtres[vueEngagements]).sort((a, b) => (a.echeance || "9999").localeCompare(b.echeance || "9999"));
+  const v = engagementEdite ? tous.find((x) => x.id === engagementEdite) || {} : {};
+  const sources = sourcesMail(d);
+  const texte = el("input", { type: "text", maxlength: 160, required: true, placeholder: "Engagement (ex. envoyer le devis)", "aria-label": "Engagement", value: v.texte || "" });
+  const qui = el("select", { "aria-label": "Qui s'engage" }, el("option", { value: "moi", selected: v.qui !== "eux" }, "Moi"), el("option", { value: "eux", selected: v.qui === "eux" }, "Mon interlocuteur"));
+  const personne = el("input", { type: "text", maxlength: 80, placeholder: "Envers / de qui", "aria-label": "Personne", value: v.personne || "" });
+  const echeance = el("input", { type: "date", "aria-label": "Échéance", value: v.echeance || "" });
+  const statut = el("select", { "aria-label": "Statut" }, el("option", { value: "confirme", selected: v.statut !== "potentiel" }, "Confirmé"), el("option", { value: "potentiel", selected: v.statut === "potentiel" }, "Potentiel (à valider)"));
+  const source = el("select", { "aria-label": "Mail source", onchange: (e) => { const s2 = sources.find((x) => x.cle === e.target.value); if (s2) { if (!personne.value) personne.value = s2.nom; statut.value = "potentiel"; } } },
+    el("option", { value: "" }, "Sans mail source"), sources.map((s2) => el("option", { value: s2.cle, selected: v.source && v.source.cle === s2.cle }, (s2.sens === "reçu" ? "De " : "À ") + s2.nom + " · " + s2.objet)));
+  const form = el("form", { class: "eg-form", onsubmit: (e) => {
+    e.preventDefault(); if (!texte.value.trim()) return;
+    const s2 = sources.find((x) => x.cle === source.value) || (v.source && v.source.cle === source.value ? v.source : null);
+    const x = { texte: texte.value.trim(), qui: qui.value, personne: personne.value.trim(), adresse: s2 ? s2.adresse : v.adresse || (/@/.test(personne.value) ? personne.value.trim().toLowerCase() : null),
+      echeance: echeance.value || null, statut: statut.value, source: s2 ? { cle: s2.cle, objet: s2.objet, lien: s2.lien, nom: s2.nom } : null };
+    if (engagementEdite) modifier(engagementEdite, (y) => Object.assign(y, x), "Modifié");
+    else { garderJson("nexus-engagements", [...lireEngagements(), { id: "e" + Date.now().toString(36), cree: new Date().toISOString(), historique: [{ t: new Date().toISOString(), texte: "Noté" + (x.source ? " depuis un mail" : "") }], ...x }]); redessiner(); }
+    avis(engagementEdite ? "Engagement modifié." : "Engagement noté."); engagementEdite = null; redessiner();
+  } }, el("div", { class: "eg-ligne" }, texte, qui), el("div", { class: "eg-ligne" }, personne, echeance, statut), source,
+    el("div", { class: "dl-boutons" }, el("button", { class: "nt-btn", type: "submit" }, engagementEdite ? "Enregistrer" : "Noter"),
+      engagementEdite ? el("button", { class: "nt-lien", type: "button", onclick: () => { engagementEdite = null; redessiner(); } }, "Annuler") : null));
+  const n = (k) => tous.filter(filtres[k]).length;
+  return carte("hermes", "taches", "Engagements",
+    el("div", { class: "hx-barre" }, segment([["moi", "Mes engagements", n("moi")], ["eux", "Leurs engagements", n("eux")], ["potentiel", "Potentiels", n("potentiel")], ["depasse", "Dépassés", n("depasse")], ["realise", "Réalisés", n("realise")]],
+      vueEngagements, (x) => { vueEngagements = x; redessiner(); }, "Filtre des engagements")),
+    form,
+    visibles.length ? el("ul", { class: "eg-liste" }, visibles.map((x) => { const e = etatEngagement(x, auj); return el("li", { class: "eg " + e, "data-engagement": x.id },
+      el("span", { class: "eg-statut" }, NOMS_ENGAGEMENT[e]),
+      el("div", { class: "eg-corps" }, el("b", null, x.texte),
+        el("small", null, [x.qui === "moi" ? "moi → " + (x.personne || "?") : (x.personne || "?") + " → moi", x.echeance ? (e === "depasse" ? "échéance dépassée " : "échéance ") + fmtJour.format(new Date(x.echeance + "T12:00:00")) : "sans échéance",
+          x.source ? "mail : " + x.source.objet : null].filter(Boolean).join(" · "))),
+      el("div", { class: "wa-actions" },
+        x.source && x.source.lien ? lien(x.source.lien, { class: "nt-lien" }, "Gmail") : null,
+        x.statut === "potentiel" ? el("button", { type: "button", class: "nt-lien", onclick: () => { modifier(x.id, (y) => { y.statut = "confirme"; }, "Validé"); avis("Engagement validé."); } }, "Valider") : null,
+        x.statut !== "realise" ? el("button", { type: "button", class: "nt-lien", onclick: () => { modifier(x.id, (y) => { y.statut = "realise"; y.realise = jourParis(new Date()); }, "Réalisé"); avis("Engagement réalisé."); } }, "Réalisé")
+          : el("button", { type: "button", class: "nt-lien", onclick: () => modifier(x.id, (y) => { y.statut = "confirme"; delete y.realise; }, "Rouvert") }, "Rouvrir"),
+        el("button", { type: "button", class: "nt-lien", onclick: () => { engagementEdite = x.id; redessiner(); setTimeout(() => document.querySelector("#engagements .eg-form input")?.focus(), 0); } }, "Modifier"),
+        el("button", { type: "button", class: "nt-lien", "aria-label": "Supprimer l'engagement " + x.texte, onclick: () => { garderJson("nexus-engagements", lireEngagements().filter((y) => y.id !== x.id)); redessiner(); avis("Engagement supprimé."); } }, "✕"))); }))
+      : el("div", { class: "nt-vide" }, tous.length ? "Rien dans ce filtre." : "Aucun engagement noté.", el("span", { class: "sous" }, tous.length ? "" : "Note ce que tu as promis et ce qu'on t'a promis, avec une échéance.")),
+    el("p", { class: "hx-note" }, "Aucune détection automatique : un engagement noté depuis un mail reste « potentiel » tant que tu ne l'as pas validé."),
+    piedInfo(n("depasse") ? n("depasse") + " dépassé" + (n("depasse") > 1 ? "s" : "") : tous.length + " engagement" + (tous.length > 1 ? "s" : ""), "Sur cet appareil", n("depasse") ? "alerte" : "inconnu"));
+}
+
+/* Préparation d'un rendez-vous (§5.14) : uniquement par associations et règles, sans synthèse générée.
+   Chaque section dit la règle utilisée. Participants, documents et visio viennent de l'invitation Google Agenda. */
+const MOTS_VIDES = new Set(["avec", "pour", "point", "reunion", "rendez", "vous", "call", "appel", "meeting", "rdv", "visio", "entretien", "dans", "chez", "sur", "des", "les", "une", "the", "and"]);
+const motsCles = (t) => sansAccent(t || "").split(/[^a-z0-9]+/).filter((m) => m.length >= 4 && !MOTS_VIDES.has(m));
+const cleEvenement = (e) => (e.debut || e.date) + "|" + e.titre;
+function rendezVousAVenir(d) {
+  const vus = new Set(), maintenant = Date.now();
+  return [...d.chronos.aujourdhui, ...d.chronos.bientot].filter((e) => !e.journee_entiere && e.debut && new Date(e.fin || e.debut).getTime() > maintenant)
+    .filter((e) => { const k = cleEvenement(e); if (vus.has(k)) return false; vus.add(k); return true; })
+    .sort((a, b) => a.debut.localeCompare(b.debut)).slice(0, 10);
+}
+function preparation(d, e) {
+  const parts = e.participants || [], adresses = new Set(parts.map((p) => p.adresse)), noms = parts.map((p) => sansAccent(p.nom)).filter((n) => n.length >= 3);
+  const mots = motsCles(e.titre), contient = (texte, liste) => { const t = sansAccent(texte || ""); return liste.some((m) => t.includes(m)); };
+  const parPersonne = (adr, nom) => (adr && adresses.has(adr.toLowerCase())) || (!adr && nom && noms.includes(sansAccent(nom)));
+  const mails = (d.hermes.mails || []).filter((m) => parPersonne(m.adresse, m.de)).map((m) => ({ sens: "reçu", qui: m.de, objet: m.objet, quand: m.date, lien: m.lien }));
+  const fils = (((d.hermes.envoyes || {}).fils) || []).filter((f) => parPersonne(f.a_adresse, f.a)).map((f) => ({ sens: "envoyé", qui: f.a, objet: f.objet, quand: f.envoye, lien: f.lien }));
+  const projets = lireProjets().filter((p) => !["termine", "abandonne"].includes(p.statut) && ((mots.length && (contient(p.nom, mots) || motsCles(p.nom).some((m) => sansAccent(e.titre).includes(m))))
+    || (p.contacts && (contient(p.contacts, noms) || [...adresses].some((a) => (p.contacts || "").toLowerCase().includes(a))))));
+  const idsProjets = new Set(projets.flatMap((p) => p.taches || []));
+  const taches = d.hermes.taches.filter((t) => idsProjets.has(t.id) || (mots.length && contient(t.titre, mots)) || (noms.length && contient(t.titre, noms)));
+  const engagements = lireEngagements().filter((x) => x.statut !== "realise" && ((x.adresse && adresses.has(x.adresse)) || (x.personne && noms.includes(sansAccent(x.personne)))));
+  const nomsProjets = projets.map((p) => sansAccent(p.nom));
+  const decisions = lireDecisions().filter((x) => (x.projet && nomsProjets.includes(sansAccent(x.projet))) || (noms.length && contient(x.participants, noms)) || (mots.length && contient(x.titre, mots)))
+    .sort((a, b) => b.date.localeCompare(a.date));
+  const documents = [...(e.documents || []).map((x) => ({ titre: x.titre, lien: x.lien, source: "invitation" })),
+    ...projets.flatMap((p) => (p.liens || "").split(/\s+/).filter((u) => /^https:\/\//.test(u)).map((u) => ({ titre: u.replace(/^https:\/\//, "").slice(0, 60), lien: u, source: "projet " + p.nom })))];
+  return { parts, echanges: [...mails, ...fils].sort((a, b) => b.quand.localeCompare(a.quand)), projets, taches, engagements, decisions, documents };
+}
+function ouvrirPreparation(e) {
+  const p = preparation(donnees, e);
+  const section = (titre, regle, contenu, vide) => el("section", { class: "bl-section pr-section", style: "--m:var(--nt-hermes)", "aria-label": titre },
+    el("h4", null, titre), contenu && (!Array.isArray(contenu) || contenu.length) ? contenu : el("p", { class: "pr-vide" }, vide), el("small", { class: "pr-regle" }, "Règle : " + regle));
+  const REPONSES = { accepted: "a accepté", declined: "a refusé", tentative: "peut-être", needsAction: "sans réponse" };
+  $("prep-titre").textContent = "PRÉPARER · " + e.titre.toUpperCase();
+  $("prep-corps").replaceChildren(
+    el("p", { class: "pr-quand" }, (e.jour || "") + " · " + (e.horaire || "") + (e.lieu ? " · " + e.lieu : ""), e.visio ? lien(e.visio, { class: "nt-lien" }, "Rejoindre la visio") : null),
+    el("div", { class: "bl-grille" },
+      section("Participants", "invités de l'invitation Google Agenda (toi exclu)", p.parts.length ? el("ul", { class: "pr-liste" }, p.parts.map((x) => el("li", null, el("b", null, x.nom), el("small", null, x.adresse + " · " + (REPONSES[x.reponse] || x.reponse))))) : null,
+        e.participants ? "Aucun invité sur cette invitation." : "Non disponible : les invités arrivent avec la prochaine mise à jour des données."),
+      section("Derniers échanges", "mails reçus (3 jours) et envoyés (30 jours) avec l'adresse exacte d'un participant", p.echanges.length ? el("ul", { class: "pr-liste" }, p.echanges.slice(0, 8).map((x) => el("li", null,
+        lien(x.lien, { class: "nt-lien" }, x.objet), el("small", null, (x.sens === "reçu" ? "de " : "à ") + x.qui + " · " + quand(x.quand))))) : null, "Aucun échange récent avec les participants."),
+      section("Projets associés", "nom du projet présent dans le titre (ou l'inverse), ou participant cité dans les contacts du projet", p.projets.length ? el("ul", { class: "pr-liste" }, p.projets.map((x) => el("li", null, el("b", null, x.nom), el("small", null, STATUTS_PROJET.find(([v]) => v === x.statut)[1] + (x.echeance ? " · échéance " + fmtJour.format(new Date(x.echeance + "T12:00:00")) : ""))))) : null, "Aucun projet associé."),
+      section("Tâches ouvertes", "tâches liées à un projet associé, ou dont le titre cite un mot du rendez-vous ou un participant", p.taches.length ? el("ul", { class: "pr-liste" }, p.taches.map((t) => el("li", null, el("span", null, t.titre), el("small", null, t.quand || "sans échéance")))) : null, "Aucune tâche ouverte associée."),
+      section("Engagements", "engagements non réalisés envers ou de la part d'un participant", p.engagements.length ? el("ul", { class: "pr-liste" }, p.engagements.map((x) => el("li", null, el("span", null, x.texte), el("small", null, (x.qui === "moi" ? "promis par moi" : "promis par " + x.personne) + " · " + NOMS_ENGAGEMENT[etatEngagement(x)])))) : null, "Aucun engagement en cours avec les participants."),
+      section("Décisions précédentes", "décisions du journal liées à un projet associé, citant un participant ou un mot du titre", p.decisions.length ? el("ul", { class: "pr-liste" }, p.decisions.slice(0, 6).map((x) => el("li", null, el("span", null, x.titre + (x.retenue ? " : " + x.retenue : "")), el("small", null, fmtJour.format(new Date(x.date + "T12:00:00")))))) : null, "Aucune décision associée."),
+      section("Documents", "pièces jointes de l'invitation et liens des projets associés", p.documents.length ? el("ul", { class: "pr-liste" }, p.documents.map((x) => el("li", null, lien(x.lien, { class: "nt-lien" }, x.titre), el("small", null, x.source)))) : null, "Aucun document joint.")));
+  $("fenetre-prep").hidden = false; $("prep-fermer").focus();
+}
+function fermerPreparation() { $("fenetre-prep").hidden = true; }
+function cartePreparation(d) {
+  const rdv = rendezVousAVenir(d);
+  return carte("chronos", "chronos", "Préparer un rendez-vous",
+    rdv.length ? el("ul", { class: "pr-rdv" }, rdv.map((e) => el("li", null,
+      el("span", { class: "pr-rdv-h num" }, e.jour + " · " + e.horaire),
+      el("span", { class: "pr-rdv-t" }, e.titre, (e.participants || []).length ? el("small", null, e.participants.length + " participant" + (e.participants.length > 1 ? "s" : "")) : null),
+      el("button", { type: "button", class: "nt-lien", onclick: () => ouvrirPreparation(e) }, "Préparer"))))
+      : el("div", { class: "nt-vide" }, "Aucun rendez-vous à venir dans les 7 jours."),
+    piedInfo("Par associations, sans IA", "Google Agenda " + sync(d), fraicheur().etat === "ok" ? "ok" : "alerte"));
 }
 
 /* --- CHRONOS --- */
@@ -2623,6 +2758,7 @@ function vueChronos(d) {
   return el("div", { class: "cx" },
     el("div", { class: "cx-grille" }, cadran, journee(d)),
     el("div", { class: "grille", style: "margin-top:18px" },
+      el("div", { class: "s12", id: "preparation" }, cartePreparation(d)),
       el("div", { class: "s7" }, panneauPlanifier(d)),
       el("div", { class: "s5", id: "nouvel-evenement" }, panneau("Nouvel événement", el("span", { class: "meta" }, "AGENDA GOOGLE"), "", formEvenement({}))),
       el("div", { class: "s12", id: "semaine" }, vueSemaine(d)),
@@ -4321,6 +4457,8 @@ function preparerClavier() {
   $("bouton-notifs").onclick = ouvrirNotifs;
   $("notifs-fermer").onclick = fermerNotifs;
   $("bilans-fermer").onclick = fermerBilans;
+  $("prep-fermer").onclick = fermerPreparation;
+  $("fenetre-prep").onclick = (ev) => { if (ev.target === $("fenetre-prep")) fermerPreparation(); };
   $("fenetre-bilans").onclick = (ev) => { if (ev.target === $("fenetre-bilans")) fermerBilans(); };
   $("fenetre-notifs").onclick = (ev) => { if (ev.target === $("fenetre-notifs")) fermerNotifs(); };
   majBoutonNotifs();
@@ -4340,6 +4478,7 @@ function preparerClavier() {
     if ($("appli").hidden || !$("palette").hidden || ev.ctrlKey || ev.metaKey || ev.altKey || ev.isComposing) return;
     if (!$("fenetre-notifs").hidden) { if (ev.key === "Escape") { ev.preventDefault(); fermerNotifs(); } return; }
     if (!$("fenetre-bilans").hidden) { if (ev.key === "Escape") { ev.preventDefault(); fermerBilans(); } return; }
+    if (!$("fenetre-prep").hidden) { if (ev.key === "Escape") { ev.preventDefault(); fermerPreparation(); } return; }
     if (!$("fenetre-sante").hidden) { if (ev.key === "Escape" || ev.key === "h" || ev.key === "H") { ev.preventDefault(); fermerSante(); } return; }
     if (!$("aide-clavier").hidden) { if (ev.key === "Escape" || ev.key === "?") { ev.preventDefault(); fermerAide(); } return; }
     if (/^(input|select|textarea)$/i.test(document.activeElement?.tagName || "") || document.activeElement?.isContentEditable) return;

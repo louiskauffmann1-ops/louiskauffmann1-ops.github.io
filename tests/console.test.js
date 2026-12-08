@@ -1259,3 +1259,71 @@ test("PLOUTOS : budgets (création avec moyenne réelle, consommé, restant, hor
     s.close();
   }
 });
+
+test("Préparation de rendez-vous par associations et engagements (potentiel, validé, dépassé, réalisé)", { skip: !playwright && "Playwright absent" }, async () => {
+  const s = await serveur();
+  const navigateur = await playwright.chromium.launch();
+  try {
+    const page = await navigateur.newPage({ viewport: { width: 1440, height: 900 } });
+    const erreurs = [];
+    page.on("pageerror", (e) => erreurs.push(e.message));
+    await page.clock.install({ time: new Date(MAINTENANT) });
+    const d = donnees();
+    d.hermes.mails[0] = { ...d.hermes.mails[0], de: "Alice Fictive", adresse: "alice@exemple.fr", objet: "Devis Atlas" };
+    d.hermes.envoyes = { fils: [{ fil: "f1", id: "x1", a: "Alice Fictive", a_adresse: "alice@exemple.fr", objet: "Planning Atlas", envoye: "2026-12-05T10:00:00+00:00", messages: 1, repondu: false, reponse: null, lien: "https://mail.google.com/mail/u/0/#all/x1" },
+      { fil: "f2", id: "x2", a: "Quelqu'un d'autre", a_adresse: "autre@exemple.fr", objet: "Sans rapport", envoye: "2026-12-05T10:00:00+00:00", messages: 1, repondu: false, reponse: null, lien: "https://mail.google.com/mail/u/0/#all/x2" }] };
+    d.hermes.taches.push({ id: "t3", titre: "Relire la maquette Atlas", quand: "demain", echeance: "2026-12-08", retard: false, lien: null, manuelle: true });
+    d.chronos.bientot[0] = { ...d.chronos.bientot[0], titre: "Point projet Atlas", participants: [{ nom: "Alice Fictive", adresse: "alice@exemple.fr", reponse: "accepted" }],
+      documents: [{ titre: "Ordre du jour", lien: "https://docs.example/odj" }], visio: "https://visio.example/abc" };
+    await page.addInitScript((x) => { window.NEXUS_DEMO = x; sessionStorage.setItem("nexus-demarre", "1");
+      localStorage.setItem("nexus-projets", JSON.stringify([{ id: "pj1", nom: "Atlas", statut: "actif", jalons: [], sousTaches: [], taches: [], cree: "2026-12-01T10:00:00Z", historique: [] },
+        { id: "pj2", nom: "Autre chose", statut: "actif", jalons: [], sousTaches: [], taches: [], cree: "2026-12-01T10:00:00Z", historique: [] }]));
+      localStorage.setItem("nexus-decisions", JSON.stringify([{ id: "d1", titre: "Choix du prestataire", retenue: "Studio B", date: "2026-11-20", projet: "Atlas" }, { id: "d2", titre: "Sans lien", date: "2026-11-21" }])); }, d);
+    await page.goto(`http://127.0.0.1:${s.address().port}/index.html`);
+    await page.waitForSelector("#appli:not([hidden])");
+    // Engagements : noté depuis un mail → potentiel ; validé ; un autre dépassé ; puis réalisé.
+    await page.keyboard.press("2");
+    await page.waitForSelector("#engagements");
+    await page.fill('#engagements input[aria-label="Engagement"]', "Envoyer le planning");
+    await page.selectOption('#engagements select[aria-label="Mail source"]', "m:m1");
+    assert.equal(await page.inputValue('#engagements input[aria-label="Personne"]'), "Alice Fictive");
+    await page.fill('#engagements input[aria-label="Échéance"]', "2026-12-10");
+    await page.click('#engagements button:has-text("Noter")');
+    await page.click('#engagements [role="tab"]:has-text("Potentiels")');
+    assert.match(await page.innerText("#engagements"), /Potentiel\s*Envoyer le planning[\s\S]*mail : Devis Atlas/i);
+    await page.click('#engagements .eg button:has-text("Valider")');
+    await page.fill('#engagements input[aria-label="Engagement"]', "Rendre le rapport");
+    await page.fill('#engagements input[aria-label="Personne"]', "Prof fictif");
+    await page.fill('#engagements input[aria-label="Échéance"]', "2026-12-01");
+    await page.click('#engagements button:has-text("Noter")');
+    await page.click('#engagements [role="tab"]:has-text("Dépassés")');
+    assert.match(await page.innerText("#engagements"), /Dépassé\s*Rendre le rapport/i);
+    await page.click('#engagements .eg button:has-text("Réalisé")');
+    await page.click('#engagements [role="tab"]:has-text("Réalisés")');
+    assert.match(await page.innerText("#engagements"), /Rendre le rapport/);
+    // Préparation du rendez-vous Atlas.
+    await page.keyboard.press("3");
+    await page.waitForSelector("#preparation");
+    await page.click('#preparation li:has-text("Point projet Atlas") button:has-text("Préparer")');
+    await page.waitForSelector("#fenetre-prep:not([hidden])");
+    const p = await page.innerText("#prep-corps");
+    assert.match(p, /Rejoindre la visio/);
+    assert.match(p, /Participants\s*Alice Fictive\s*alice@exemple\.fr · a accepté/);
+    assert.match(p, /Derniers échanges[\s\S]*Devis Atlas[\s\S]*Planning Atlas/);
+    assert.doesNotMatch(p, /Sans rapport/);
+    assert.match(p, /Projets associés\s*Atlas/);
+    assert.doesNotMatch(p, /Autre chose/);
+    assert.match(p, /Tâches ouvertes\s*Relire la maquette Atlas/);
+    assert.match(p, /Engagements\s*Envoyer le planning/);
+    assert.match(p, /Décisions précédentes\s*Choix du prestataire : Studio B/);
+    assert.doesNotMatch(p, /Sans lien/);
+    assert.match(p, /Documents\s*Ordre du jour\s*invitation/);
+    assert.match(p, /Règle : /);
+    await page.keyboard.press("Escape");
+    assert.equal(await page.isHidden("#fenetre-prep"), true);
+    assert.deepEqual(erreurs, []);
+  } finally {
+    await navigateur.close();
+    s.close();
+  }
+});
