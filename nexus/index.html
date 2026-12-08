@@ -649,7 +649,7 @@ kbd {
 }
 </style>
 <link rel="stylesheet" href="noir-tech.css?v=3">
-<link rel="stylesheet" href="console-noir.css?v=22">
+<link rel="stylesheet" href="console-noir.css?v=23">
 </head>
 <body>
 <div class="ambiance" aria-hidden="true"><div class="balayage"></div>
@@ -729,6 +729,13 @@ kbd {
     <div class="fenetre-tete"><b id="sante-titre">SANTÉ DU SYSTÈME</b><button class="cmd" id="sante-fermer" type="button" aria-label="Fermer"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
     <ul class="liste sante" id="sante-liste"></ul>
     <div class="fenetre-pied" id="sante-pied"></div>
+  </div>
+</div>
+<div class="voile" id="fenetre-bilans" hidden>
+  <div class="fenetre large" role="dialog" aria-modal="true" aria-labelledby="bilans-titre">
+    <div class="fenetre-tete"><b id="bilans-titre">BILANS</b><button class="cmd" id="bilans-fermer" type="button" aria-label="Fermer"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
+    <div id="bilans-corps"></div>
+    <div class="fenetre-pied">Chiffres tirés des modules, sans IA. Chaque ligne dit sa source et ce qui n'est pas disponible.</div>
   </div>
 </div>
 <div class="voile" id="fenetre-notifs" hidden>
@@ -1175,6 +1182,7 @@ function vueNexus(d) {
   const choixMode = modeFocus ? null : el("div", { class: "nx-modes" },
     segment(MODES_ACCUEIL.map((m) => [m.id, m.nom]), lirePref("nexus-mode", "auto"), choisirMode, "Mode de l'accueil"),
     el("span", { class: "nx-mode-note" }, lirePref("nexus-mode", "auto") === "auto" ? "Auto : " + MODES_ACCUEIL.find((m) => m.id === mode).nom.toLowerCase() + " d'après l'heure" : MODES_ACCUEIL.find((m) => m.id === mode).aide),
+    el("button", { class: "nt-lien nx-bilans-btn", type: "button", onclick: ouvrirBilans }, "Bilans"),
     el("button", { class: "nt-lien nx-perso-btn", type: "button", "aria-expanded": String(studioOuvert), "aria-controls": "studio", onclick: basculerStudio },
       studioOuvert ? "Terminer" : "Personnaliser", dispositionPerso(mode) ? el("span", { class: "nx-perso-marque" }, " · personnalisé") : null));
 
@@ -1777,6 +1785,94 @@ function ouvrirNotifs() {
   $("notifs-pied").textContent = "Envoyées par le robot NEXUS entre 7 h et 22 h, une seule fois par rappel. Historique des 60 derniers envois.";
   $("fenetre-notifs").hidden = false; $("notifs-fermer").focus();
 }
+/* Bilans transversaux (spec 4.12) : jour, mois, trimestre, année ou dates choisies. Seulement des chiffres vérifiés,
+   chacun avec sa source ; ce qui n'existe pas pour la période est dit « non disponible », jamais 0. */
+const PERIODES_BILAN = [["jour", "Aujourd'hui"], ["mois", "Ce mois"], ["trimestre", "Ce trimestre"], ["annee", "Cette année"], ["perso", "Dates choisies"]];
+let bilanChoix = { periode: "mois", du: "", au: "" };
+function bornesBilan(choix, auj) {
+  const [a, m] = auj.split("-").map(Number), fin = (an, mo) => new Date(Date.UTC(an, mo, 0)).toISOString().slice(0, 10);
+  if (choix.periode === "jour") return { du: auj, au: auj, nom: "aujourd'hui" };
+  if (choix.periode === "mois") return { du: auj.slice(0, 8) + "01", au: fin(a, m), nom: fmtMoisAnnee(auj) };
+  if (choix.periode === "trimestre") { const t = Math.floor((m - 1) / 3); return { du: `${a}-${String(t * 3 + 1).padStart(2, "0")}-01`, au: fin(a, t * 3 + 3), nom: (t + 1) + "e trimestre " + a }; }
+  if (choix.periode === "annee") return { du: `${a}-01-01`, au: `${a}-12-31`, nom: "année " + a };
+  const du = choix.du || auj, au = choix.au && choix.au >= du ? choix.au : du;
+  return { du, au, nom: "du " + fmtJour.format(new Date(du + "T12:00:00")) + " au " + fmtJour.format(new Date(au + "T12:00:00")) };
+}
+function fmtMoisAnnee(iso) { return new Intl.DateTimeFormat("fr-FR", { month: "long", year: "numeric", timeZone: "UTC" }).format(new Date(iso.slice(0, 7) + "-15T12:00:00Z")); }
+function donneesBilan(d, du, au) {
+  const dans = (iso) => iso && iso >= du && iso <= au, auj = jourParis(new Date());
+  const fmtMin = (m) => Math.floor(m / 60) + " h " + String(Math.round(m % 60)).padStart(2, "0");
+  const sections = [];
+  // HERMÈS : tâches bouclées (30 derniers jours publiés), décisions et relances.
+  const bil = d.hermes.bilan, recentes = (bil && bil.recentes) || [], depuisTaches = jourParis(new Date(Date.now() - 30 * 864e5));
+  const decisions = lireJson("nexus-decisions", []).filter((x) => dans(x.date));
+  sections.push({ module: "hermes", nom: "HERMÈS", lignes: [
+    bil ? ["Tâches bouclées", du >= depuisTaches ? String(recentes.filter((t) => dans(t.fermee)).length) : recentes.filter((t) => dans(t.fermee)).length + " depuis le " + fmtJour.format(new Date(depuisTaches + "T12:00:00")),
+      "Tâches suivies par le robot (30 derniers jours publiés)" + (du < depuisTaches ? " : période plus ancienne non disponible" : ""), () => aller("hermes")] : ["Tâches bouclées", null, "Bilan des tâches non publié"],
+    ["Tâches ouvertes aujourd'hui", String(d.hermes.taches.length) + (d.hermes.taches.filter((t) => t.retard).length ? " dont " + d.hermes.taches.filter((t) => t.retard).length + " en retard" : ""), "État actuel, pas historique", () => aller("hermes")],
+    ["Décisions notées", String(decisions.length), "Journal des décisions, sur cet appareil", () => { aller("hermes"); setTimeout(() => $("decisions")?.scrollIntoView({ block: "start" }), 60); }],
+  ] });
+  // CHRONOS : sessions focus, routines.
+  const focus = lireJson("nexus-focus-historique", []).filter((s) => dans(jourParis(new Date(s.debut))));
+  let prevu = 0, fait = 0;
+  const routines = lireRoutines();
+  for (let x = du; x <= au && x <= auj; x = decalerJour(x, 1)) for (const o of occurrencesRoutines(x, routines)) { if (o.etat === "annule" || o.etat === "reporte") continue; prevu++; if (o.etat === "fait") fait++; }
+  sections.push({ module: "chronos", nom: "CHRONOS", lignes: [
+    ["Sessions focus", focus.length ? focus.length + " · " + fmtMin(focus.reduce((t2, s) => t2 + (s.effective || 0), 0)) + " effectives" : "0", "Chronomètre focus, sur cet appareil (100 dernières)", () => { aller("chronos"); setTimeout(() => $("focus-sessions")?.scrollIntoView({ block: "start" }), 60); }],
+    routines.length ? ["Routines réalisées", fait + " / " + prevu, "Prévu hors annulations et reports, sur cet appareil", () => { aller("chronos"); setTimeout(() => $("routines")?.scrollIntoView({ block: "start" }), 60); }] : ["Routines réalisées", null, "Aucune routine créée"],
+    dans(auj) ? ["Rendez-vous aujourd'hui", String(d.chronos.aujourdhui.length), "Google Agenda " + sync(d), () => aller("chronos")] : null,
+  ].filter(Boolean) });
+  // ARÈS : calendrier Hevy (12 mois).
+  const cal = d.ares && !d.ares.erreur && d.ares.calendrier;
+  if (cal) {
+    const jours = cal.jours.filter((j) => dans(j.date)), partiel = du < cal.depuis;
+    const seances = jours.reduce((t2, j) => t2 + j.seances, 0);
+    sections.push({ module: "ares", nom: "ARÈS", lignes: [
+      ["Séances", String(seances) + (partiel ? " depuis le " + fmtJour.format(new Date(cal.depuis + "T12:00:00")) : ""), "Hevy " + sync(d) + (partiel ? " · historique lu à partir de cette date" : ""), () => aller("ares")],
+      ["Temps d'entraînement", seances ? fmtMin(jours.reduce((t2, j) => t2 + (j.minutes || 0), 0)) : "—", "Hevy, durée des séances", () => aller("ares")],
+      ["Volume soulevé", seances ? Math.round(jours.reduce((t2, j) => t2 + (j.volume || 0), 0)).toLocaleString("fr-FR") + " kg" : "—", "Hevy, charge × répétitions", () => aller("ares")],
+    ] });
+  } else sections.push({ module: "ares", nom: "ARÈS", lignes: [["Séances", null, d.ares && !d.ares.erreur ? "Historique Hevy pas encore publié" : "Hevy non connecté"]] });
+  // PLOUTOS : seulement si le coffre est ouvert sur cet appareil.
+  const pl = window.Ploutos && window.Ploutos.bilan ? window.Ploutos.bilan(du, au) : null;
+  const eur = (c) => (c / 100).toLocaleString("fr-FR", { style: "currency", currency: "EUR" });
+  sections.push({ module: "ploutos", nom: "PLOUTOS", lignes: pl ? [
+    ["Dépenses", eur(pl.depenses), "Relevés importés, par date de débit" + (du < pl.depuis ? " · relevés à partir du " + fmtJour.format(new Date(pl.depuis + "T12:00:00")) : ""), () => { aller("ploutos"); setTimeout(() => window.Ploutos.voirPeriode(du, au), 80); }],
+    ["Revenus", eur(pl.revenus) + (pl.salaire ? " dont salaire " + eur(pl.salaire) : ""), "Mêmes règles que PLOUTOS", () => { aller("ploutos"); setTimeout(() => window.Ploutos.voirPeriode(du, au), 80); }],
+    ["Résultat", eur(pl.resultat), "Revenus − dépenses", null],
+    ["Mis de côté", pl.misDeCote == null ? null : eur(pl.misDeCote), pl.misDeCote == null ? "Aucun relevé de compte d'épargne importé" : "Comptes d'épargne", null],
+    pl.aVerifier ? ["À vérifier", String(pl.aVerifier) + " opération" + (pl.aVerifier > 1 ? "s" : ""), "Doublons possibles ou à valider", () => aller("ploutos")] : null,
+  ].filter(Boolean) : [["Budget", null, "Non disponible : ouvre PLOUTOS une fois sur cet appareil pour déverrouiller le coffre", () => aller("ploutos")]] });
+  // PHÉMÈ : lectures et bibliothèque (sur cet appareil).
+  const lus = lireJson("nexus-lus", []).filter((x) => dans(jourParis(new Date(x.t))));
+  const gardes = lireBiblio().filter((x) => x.ajoute ? dans(jourParis(new Date(x.ajoute))) : false);
+  sections.push({ module: "pheme", nom: "PHÉMÈ", lignes: [
+    ["Articles ouverts", String(lus.length), "Historique de lecture, sur cet appareil (100 derniers)", () => aller("pheme")],
+    ["Articles gardés", String(gardes.length), "Bibliothèque, sur cet appareil", () => aller("pheme")],
+  ] });
+  return sections;
+}
+function ouvrirBilans() {
+  const dessiner = () => {
+    const auj = jourParis(new Date()), b = bornesBilan(bilanChoix, auj), sections = donneesBilan(donnees, b.du, b.au);
+    $("bilans-corps").replaceChildren(
+      el("div", { class: "bl-tete" },
+        segment(PERIODES_BILAN, bilanChoix.periode, (v) => { bilanChoix.periode = v; if (v === "perso" && !bilanChoix.du) { bilanChoix.du = decalerJour(auj, -6); bilanChoix.au = auj; } dessiner(); }, "Période du bilan"),
+        bilanChoix.periode === "perso" ? el("span", { class: "bl-dates" },
+          el("input", { type: "date", value: b.du, "aria-label": "Du", onchange: (e) => { bilanChoix.du = e.target.value; dessiner(); } }),
+          el("input", { type: "date", value: b.au, "aria-label": "Au", onchange: (e) => { bilanChoix.au = e.target.value; dessiner(); } })) : null),
+      el("h3", { class: "bl-titre" }, "Bilan · " + b.nom),
+      el("div", { class: "bl-grille" }, sections.map((sct) => el("section", { class: "bl-section", style: `--m:var(--nt-${sct.module})`, "aria-label": sct.nom },
+        el("h4", null, sct.nom),
+        el("dl", null, sct.lignes.map(([nom, valeur, source, aller_a]) => [
+          el("dt", null, nom),
+          el("dd", null, valeur == null ? el("span", { class: "bl-nd" }, "non disponible") : aller_a ? el("button", { type: "button", class: "nt-lien bl-valeur", title: "Voir dans le module", onclick: () => { fermerBilans(); aller_a(); } }, valeur) : el("span", { class: "bl-valeur" }, valeur),
+            el("small", null, source))]).flat())))));
+  };
+  dessiner();
+  $("fenetre-bilans").hidden = false; $("bilans-fermer").focus();
+}
+function fermerBilans() { $("fenetre-bilans").hidden = true; }
 function fermerNotifs() {
   $("fenetre-notifs").hidden = true;
   const h = historiqueNotifs();
@@ -2665,7 +2761,7 @@ function chargerPloutos() {
       e.onload = ok; e.onerror = () => ko(new Error("Fichier introuvable : " + src)); document.head.append(e);
     });
     await Promise.all([charger("ploutos.css?v=8"), charger("ploutos-moteur.js?v=8"), charger("ploutos-coffre.js?v=5")]);
-    await charger("ploutos.js?v=9");
+    await charger("ploutos.js?v=10");
     if (!window.Ploutos || !window.PloutosMoteur || !window.PloutosCoffre) throw new Error("PLOUTOS n'a pas pu démarrer");
   })().catch((e) => { ploutosPromesse = null; throw e; });
 }
@@ -3565,6 +3661,7 @@ function elementsPalette() {
     { groupe: "Actions", titre: document.documentElement.dataset.theme === "clair" ? "Thème sombre" : "Thème clair", cle: "T", faire: basculerTheme },
     { groupe: "Actions", titre: document.documentElement.classList.contains("prive") ? "Quitter le mode discret" : "Mode discret", sous: "masquer montants, mails, chiffres", cle: "D", faire: basculerDiscret },
     ...MODES_ACCUEIL.map((m) => ({ groupe: "Actions", titre: "Accueil : mode " + m.nom.toLowerCase(), sous: m.aide || "selon l'heure", faire: () => { if (courant !== "nexus") aller("nexus"); choisirMode(m.id); } })),
+    { groupe: "Actions", titre: "Bilans", sous: "jour, mois, trimestre, année, dates choisies", faire: ouvrirBilans },
     { groupe: "Actions", titre: "Personnaliser l'accueil", sous: "cartes, ordre, taille", faire: () => { if (courant !== "nexus") aller("nexus"); if (!studioOuvert) basculerStudio(); } },
     { groupe: "Actions", titre: document.documentElement.classList.contains("texte-grand") ? "Texte de taille normale" : "Texte plus grand", sous: "accessibilité, gardé sur cet appareil", faire: basculerTexte },
     { groupe: "Actions", titre: "Centre de notifications", sous: "envois récents, non lus, état", faire: ouvrirNotifs },
@@ -3817,6 +3914,8 @@ function preparerClavier() {
   $("fenetre-sante").onclick = (ev) => { if (ev.target === $("fenetre-sante")) fermerSante(); };
   $("bouton-notifs").onclick = ouvrirNotifs;
   $("notifs-fermer").onclick = fermerNotifs;
+  $("bilans-fermer").onclick = fermerBilans;
+  $("fenetre-bilans").onclick = (ev) => { if (ev.target === $("fenetre-bilans")) fermerBilans(); };
   $("fenetre-notifs").onclick = (ev) => { if (ev.target === $("fenetre-notifs")) fermerNotifs(); };
   majBoutonNotifs();
   $("bouton-focus").setAttribute("aria-pressed", String(modeFocus));
@@ -3834,6 +3933,7 @@ function preparerClavier() {
     }
     if ($("appli").hidden || !$("palette").hidden || ev.ctrlKey || ev.metaKey || ev.altKey || ev.isComposing) return;
     if (!$("fenetre-notifs").hidden) { if (ev.key === "Escape") { ev.preventDefault(); fermerNotifs(); } return; }
+    if (!$("fenetre-bilans").hidden) { if (ev.key === "Escape") { ev.preventDefault(); fermerBilans(); } return; }
     if (!$("fenetre-sante").hidden) { if (ev.key === "Escape" || ev.key === "h" || ev.key === "H") { ev.preventDefault(); fermerSante(); } return; }
     if (!$("aide-clavier").hidden) { if (ev.key === "Escape" || ev.key === "?") { ev.preventDefault(); fermerAide(); } return; }
     if (/^(input|select|textarea)$/i.test(document.activeElement?.tagName || "") || document.activeElement?.isContentEditable) return;
