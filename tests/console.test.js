@@ -965,3 +965,45 @@ test("NEXUS : bilans transversaux (périodes, sources, non disponible, lien vers
     s.close();
   }
 });
+
+test("HERMÈS : projets (jalons, sous-tâche bloquée par une dépendance, décision liée, historique)", { skip: !playwright && "Playwright absent" }, async () => {
+  const s = await serveur();
+  const navigateur = await playwright.chromium.launch();
+  try {
+    const page = await navigateur.newPage({ viewport: { width: 1440, height: 900 } });
+    const erreurs = [];
+    page.on("pageerror", (e) => erreurs.push(e.message));
+    await page.clock.install({ time: new Date(MAINTENANT) });
+    await page.addInitScript((x) => { window.NEXUS_DEMO = x; sessionStorage.setItem("nexus-demarre", "1");
+      localStorage.setItem("nexus-decisions", JSON.stringify([{ id: "d1", date: "2026-12-02", titre: "Choix fictif", projet: "Projet fictif" }])); }, donnees());
+    await page.goto(`http://127.0.0.1:${s.address().port}/index.html`);
+    await page.keyboard.press("2");
+    await page.waitForSelector("#projets");
+    await page.fill('#projets [aria-label="Nom du projet"]', "Projet fictif");
+    await page.fill('#projets [aria-label="Échéance du projet"]', "2027-01-31");
+    await page.click('#projets button:has-text("Créer")');
+    await page.waitForSelector("#projets .pj-detail");
+    await page.fill('#projets [aria-label="Titre du jalon"]', "Jalon fictif");
+    await page.fill('#projets [aria-label="Date du jalon"]', "2026-12-20");
+    await page.click('#projets button:has-text("+ Jalon")');
+    await page.fill('#projets [aria-label="Titre de la sous-tâche"]', "Étape A");
+    await page.click('#projets button:has-text("+ Sous-tâche")');
+    await page.fill('#projets [aria-label="Titre de la sous-tâche"]', "Étape B");
+    await page.selectOption('#projets [aria-label="Bloquée par"]', { label: "après : Étape A" });
+    await page.click('#projets button:has-text("+ Sous-tâche")');
+    assert.match(await page.innerText('#projets .pj-liste li:has-text("Étape B")'), /bloquée par Étape A/);
+    assert.equal(await page.isDisabled('#projets [aria-label="Sous-tâche faite : Étape B"]'), true);
+    assert.match(await page.innerText("#projets .pj-tete"), /0 \/ 1 jalons franchis · 0 \/ 2 sous-tâches faites · 1 bloquée/);
+    await page.check('#projets [aria-label="Sous-tâche faite : Étape A"]');
+    assert.equal(await page.isDisabled('#projets [aria-label="Sous-tâche faite : Étape B"]'), false, "débloquée quand A est faite");
+    assert.match(await page.innerText('#projets section[aria-label="Liens"]'), /Choix fictif/);
+    await page.selectOption('#projets [aria-label="Lier une tâche"]', { label: "Tâche en retard" });
+    assert.match(await page.innerText('#projets section[aria-label="Liens"]'), /Tâche en retard[\s\S]*HISTORIQUE[\s\S]*Tâche liée/i);
+    assert.ok(await page.locator("#projets .pj-frise").count() === 1);
+    assert.doesNotMatch(await page.innerText("#projets"), /\d+ ?%/, "aucun pourcentage de progression");
+    assert.deepEqual(erreurs, []);
+  } finally {
+    await navigateur.close();
+    s.close();
+  }
+});
