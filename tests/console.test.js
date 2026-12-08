@@ -1093,3 +1093,38 @@ test("PLOUTOS : revue financière (période précédente, navigation, anomalies 
     s.close();
   }
 });
+
+test("HERMÈS : analyse (comptes sans score, dans les délais, backlog par semaine)", { skip: !playwright && "Playwright absent" }, async () => {
+  const s = await serveur();
+  const navigateur = await playwright.chromium.launch();
+  try {
+    const page = await navigateur.newPage({ viewport: { width: 1440, height: 900 } });
+    const erreurs = [];
+    page.on("pageerror", (e) => erreurs.push(e.message));
+    await page.clock.install({ time: new Date(MAINTENANT) });
+    const d = donnees();
+    // Sans les nouveaux champs : le détail est annoncé non disponible.
+    await page.addInitScript((x) => { window.NEXUS_DEMO = x; sessionStorage.setItem("nexus-demarre", "1"); }, d);
+    await page.goto(`http://127.0.0.1:${s.address().port}/index.html`);
+    await page.keyboard.press("2");
+    await page.waitForSelector(".an-hermes");
+    assert.match(await page.innerText(".an-hermes"), /par semaine : non disponible/);
+    assert.match(await page.innerText(".an-hermes"), /2\s*Tâches ouvertes\s*1 en retard/);
+    await page.close();
+    const p2 = await navigateur.newPage({ viewport: { width: 1440, height: 900 } });
+    p2.on("pageerror", (e) => erreurs.push(e.message));
+    await p2.clock.install({ time: new Date(MAINTENANT) });
+    d.hermes.bilan.semaines = d.hermes.bilan.semaines.map((x, k) => ({ ...x, a_temps: k ? 1 : 0, en_retard: k === 5 ? 2 : 0, restantes: [4, 5, 5, 3, 3, 2][k] }));
+    await p2.addInitScript((x) => { window.NEXUS_DEMO = x; sessionStorage.setItem("nexus-demarre", "1"); }, d);
+    await p2.goto(`http://127.0.0.1:${s.address().port}/index.html`);
+    await p2.keyboard.press("2");
+    await p2.waitForSelector(".an-table");
+    const l = await p2.innerText(".an-l.courante");
+    assert.match(l, /Cette semaine\s+6\s+5\s+1\s+2\s+2\s*▼/);
+    assert.doesNotMatch(await p2.innerText(".an-hermes"), /score\s*:|\d+\s*\/\s*100/i);
+    assert.deepEqual(erreurs, []);
+  } finally {
+    await navigateur.close();
+    s.close();
+  }
+});

@@ -649,7 +649,7 @@ kbd {
 }
 </style>
 <link rel="stylesheet" href="noir-tech.css?v=3">
-<link rel="stylesheet" href="console-noir.css?v=25">
+<link rel="stylesheet" href="console-noir.css?v=26">
 </head>
 <body>
 <div class="ambiance" aria-hidden="true"><div class="balayage"></div>
@@ -2057,7 +2057,7 @@ function vueHermes(d) {
     el("div", { class: "hx-grille" }, taches, el("div", { class: "nx-colonne" }, boite, briefing)),
     el("div", { class: "hx-grille hx-bas" }, el("div", { id: "en-attente" }, carteAttente(d)), el("div", { id: "decisions" }, carteDecisions())),
     el("div", { id: "projets", style: "margin-top:18px" }, carteProjets(d)),
-    h.bilan ? el("div", { class: "s12", style: "margin-top:18px" }, panneau("Bilan des tâches", el("span", { class: "meta" }, h.bilan.faites_total + " BOUCLÉES AU TOTAL"), "", bilanTaches(h.bilan))) : null);
+    h.bilan ? el("div", { class: "s12", style: "margin-top:18px" }, panneau("Bilan des tâches", el("span", { class: "meta" }, h.bilan.faites_total + " BOUCLÉES AU TOTAL"), "", bilanTaches(h.bilan), analyseHermes(d))) : null);
 }
 
 /* « En attente de » (§5.11) : les conversations où j'attends une réponse. Les fils viennent de Gmail
@@ -3178,6 +3178,34 @@ function bilanTaches(bilan) {
         el("span", { class: "temps" }, (() => { const n = joursEntre(t.fermee); return n === 0 ? "aujourd'hui" : n === -1 ? "hier" : fmtJour.format(new Date(t.fermee + "T12:00:00")); })()))),
       bilan.plus_ancienne ? el("p", { class: "secondaire", style: "margin:12px 0 0" },
         "La plus ancienne encore ouverte : « " + bilan.plus_ancienne.titre + " », depuis " + bilan.plus_ancienne.depuis + " jour" + (bilan.plus_ancienne.depuis > 1 ? "s" : "") + ".") : null));
+}
+/* Analyse de la productivité (spec 5.17) : des comptes, jamais de score. Chaque chiffre dit d'où il vient. */
+function analyseHermes(d) {
+  const h = d.hermes, b = h.bilan, auj = jourParis(new Date());
+  const ouvertes = h.taches.length, retard = h.taches.filter((x) => x.retard).length;
+  const sept = h.taches.filter((x) => x.echeance && x.echeance >= auj && joursEntre(x.echeance) <= 7).length;
+  const attente = h.envoyes ? etatsAttente(d).filter((x) => x.statut === "attente" || x.statut === "relancer") : null;
+  const projets = lireProjets().filter((p) => p.statut === "actif");
+  const st = projets.flatMap((p) => p.sousTaches || []), bloquees = projets.reduce((n, p) => n + (p.sousTaches || []).filter((x) => etatSousTache(x, p.sousTaches) === "bloquee").length, 0);
+  const complet = b.semaines.every((x) => x.restantes != null);
+  const chiffre = (valeur, nom, sous) => el("div", { class: "an-chiffre" }, el("b", null, valeur), el("span", null, nom), sous ? el("small", null, sous) : null);
+  return el("div", { class: "an-hermes" },
+    el("h3", { class: "sous-titre" }, "Analyse"),
+    el("div", { class: "an-chiffres" },
+      chiffre(String(ouvertes), "Tâches ouvertes", retard ? retard + " en retard" : "aucune en retard"),
+      chiffre(String(sept), "Échéances sous 7 jours", "charge estimée en nombre de tâches"),
+      chiffre(b.delai_moyen == null ? "—" : String(b.delai_moyen).replace(".", ",") + " j", "Durée moyenne de traitement", "tâches bouclées sur 30 jours"),
+      chiffre(attente == null ? "—" : String(attente.length), "Réponses attendues", attente == null ? "mails envoyés non disponibles" : "conversations suivies sans réponse"),
+      chiffre(String(projets.length), "Projets actifs", projets.length ? st.filter((x) => x.fait).length + " / " + st.length + " sous-tâches faites" + (bloquees ? " · " + bloquees + " bloquée" + (bloquees > 1 ? "s" : "") : "") : "sur cet appareil")),
+    complet ? el("div", { class: "an-table", role: "table", "aria-label": "Tâches par semaine" },
+      el("div", { class: "an-l an-t", role: "row" }, ["Semaine", "Ajoutées", "Bouclées", "Dans les délais", "Après l'échéance", "Restantes"].map((x) => el("span", { role: "columnheader" }, x))),
+      b.semaines.map((x, i) => el("div", { class: "an-l" + (i === b.semaines.length - 1 ? " courante" : ""), role: "row" },
+        el("span", { role: "cell" }, i === b.semaines.length - 1 ? "Cette semaine" : "Sem. du " + fmtJour.format(new Date(x.lundi + "T12:00:00"))),
+        el("span", { role: "cell" }, String(x.ajoutees)), el("span", { role: "cell" }, String(x.faites)), el("span", { role: "cell" }, String(x.a_temps)),
+        el("span", { role: "cell", class: x.en_retard ? "alerte" : "" }, String(x.en_retard)),
+        el("span", { role: "cell" }, String(x.restantes), i ? el("small", null, x.restantes > b.semaines[i - 1].restantes ? " ▲" : x.restantes < b.semaines[i - 1].restantes ? " ▼" : " =") : null))))
+      : el("p", { class: "hx-note" }, "Détail dans les délais / backlog par semaine : non disponible, arrive avec la prochaine mise à jour du tableau de bord."),
+    el("p", { class: "hx-note" }, "Pas de score de productivité. « Dans les délais » ne compte que les tâches qui avaient une échéance ; « Restantes » = tâches encore ouvertes le dimanche soir."));
 }
 function histogramme(semaines, objectif) {
   const w = 560, h = 190, bas = 160, max = Math.max(1, ...semaines.map((x) => x.volume));
