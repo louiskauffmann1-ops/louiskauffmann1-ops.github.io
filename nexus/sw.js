@@ -1,7 +1,7 @@
 // NEXUS : garde la page en cache pour l'ouvrir hors connexion, toujours en version fraîche si le réseau répond.
-const CACHE = "nexus-v71";
-const FICHIERS = ["./", "index.html", "manifest.webmanifest", "icone.svg", "icone-180.png", "icone-192.png", "icone-512.png", "noir-tech.css?v=3", "console-noir.css?v=45",
-  "ploutos.css?v=15", "ploutos-moteur.js?v=14", "ploutos-coffre.js?v=6", "ploutos-simulateur.js?v=2", "ploutos.js?v=17", "ares-carte.js?v=1", "ares-ombre-face.webp?v=1", "ares-ombre-dos.webp?v=1", "ares-moteur.js?v=3", "contacts-moteur.js?v=1", "chronos-dispo.js?v=2"];
+const CACHE = "nexus-v72";
+const FICHIERS = ["./", "index.html", "manifest.webmanifest", "icone.svg", "icone-180.png", "icone-192.png", "icone-512.png", "noir-tech.css?v=3", "console-noir.css?v=46",
+  "ploutos.css?v=15", "ploutos-moteur.js?v=14", "ploutos-coffre.js?v=6", "ploutos-simulateur.js?v=2", "ploutos.js?v=18", "ares-carte.js?v=1", "ares-ombre-face.webp?v=1", "ares-ombre-dos.webp?v=1", "ares-moteur.js?v=3", "contacts-moteur.js?v=1", "chronos-dispo.js?v=2", "regles-moteur.js?v=1"];
 
 self.addEventListener("install", (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FICHIERS)).then(() => self.skipWaiting()));

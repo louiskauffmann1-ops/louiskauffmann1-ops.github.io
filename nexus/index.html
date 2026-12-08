@@ -649,7 +649,7 @@ kbd {
 }
 </style>
 <link rel="stylesheet" href="noir-tech.css?v=3">
-<link rel="stylesheet" href="console-noir.css?v=45">
+<link rel="stylesheet" href="console-noir.css?v=46">
 </head>
 <body>
 <div class="ambiance" aria-hidden="true"><div class="balayage"></div>
@@ -736,6 +736,13 @@ kbd {
     <div class="fenetre-tete"><b id="integrations-titre">REGISTRE DES INTÉGRATIONS</b><button class="cmd" id="integrations-fermer" type="button" aria-label="Fermer"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
     <div id="integrations-corps"></div>
     <div class="fenetre-pied">État tel que connu au dernier passage du tableau de bord, ou sur cet appareil pour les imports. Aucune nouvelle source n'est branchée sans ton accord.</div>
+  </div>
+</div>
+<div class="voile" id="fenetre-regles" hidden>
+  <div class="fenetre large" role="dialog" aria-modal="true" aria-labelledby="regles-titre">
+    <div class="fenetre-tete"><b id="regles-titre">RÈGLES ET AUTOMATISATIONS</b><button class="cmd" id="regles-fermer" type="button" aria-label="Fermer"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
+    <div id="regles-corps"></div>
+    <div class="fenetre-pied">Moteur sans IA, gardé sur cet appareil. Chaque signal dit la règle et la donnée qui l'ont déclenché.</div>
   </div>
 </div>
 <div class="voile" id="fenetre-bilans" hidden>
@@ -830,6 +837,7 @@ kbd {
 <script src="ares-carte.js?v=1"></script>
 <script src="contacts-moteur.js?v=1"></script>
 <script src="chronos-dispo.js?v=2"></script>
+<script src="regles-moteur.js?v=1"></script>
 <script src="ares-moteur.js?v=3"></script>
 <script>
 "use strict";
@@ -1246,6 +1254,7 @@ function vueNexus(d) {
     segment(MODES_ACCUEIL.map((m) => [m.id, m.nom]), lirePref("nexus-mode", "auto"), choisirMode, "Mode de l'accueil"),
     el("span", { class: "nx-mode-note" }, lirePref("nexus-mode", "auto") === "auto" ? "Auto : " + MODES_ACCUEIL.find((m) => m.id === mode).nom.toLowerCase() + " d'après l'heure" : MODES_ACCUEIL.find((m) => m.id === mode).aide),
     el("button", { class: "nt-lien nx-bilans-btn", type: "button", onclick: ouvrirBilans }, "Bilans"),
+    el("button", { class: "nt-lien nx-bilans-btn", type: "button", onclick: ouvrirRegles }, "Règles"),
     el("button", { class: "nt-lien nx-perso-btn", type: "button", "aria-expanded": String(studioOuvert), "aria-controls": "studio", onclick: basculerStudio },
       studioOuvert ? "Terminer" : "Personnaliser", dispositionPerso(mode) ? el("span", { class: "nx-perso-marque" }, " · personnalisé") : null));
 
@@ -1265,8 +1274,12 @@ function vueNexus(d) {
       el("button", { class: "nt-lien nx-sig-action", type: "button", onclick: () => aller("chronos") }, "Voir"))),
     ...relancesDues(d).slice(0, 2).map((x) => signal("Relance", "HERMÈS · En attente de", "Relancer " + x.f.a + " : " + x.f.objet, "sans réponse depuis le " + fmtJour.format(new Date(x.f.envoye)),
       el("button", { class: "nt-lien nx-sig-action", type: "button", onclick: () => { aller("hermes"); setTimeout(() => $("en-attente")?.scrollIntoView({ block: "start" }), 60); } }, "Voir"))),
+    ...sortiesRegles(d).map((x) => signal(x.type === "suggestion" ? "Suggestion" : "Règle", x.origine, x.texte, "règle « " + x.nom + " »", actionsSortie(x))),
     ...(duJour ? b.attention : []).map((x) => signal("Briefing", "Briefing du matin · préparé par l'IA", x, "")),
-  ].slice(0, 5);
+  ];
+  if (signaux.length > 6) signaux.splice(5, signaux.length, el("li", { class: "nx-signal" }, el("span", { class: "nx-cat" }, "+" + (signaux.length - 5)),
+    el("span", { class: "nx-sig-corps" }, el("span", null, "Autres points non affichés"), el("small", null, "signaux des règles, briefing")),
+    el("button", { class: "nt-lien nx-sig-action", type: "button", onclick: ouvrirRegles }, "Règles")));
   const grave = f.etat === "panne" || pannes.length;
   const attention = signaux.length ? el("div", { class: "nt-attention nx-attention" + (grave ? "" : " alerte"), role: "status" },
     el("span", { class: "titre" }, icone("alerte", ""), "Attention"),
@@ -3660,7 +3673,7 @@ function chargerPloutos() {
       e.onload = ok; e.onerror = () => ko(new Error("Fichier introuvable : " + src)); document.head.append(e);
     });
     await Promise.all([charger("ploutos.css?v=15"), charger("ploutos-moteur.js?v=14"), charger("ploutos-coffre.js?v=6"), charger("ploutos-simulateur.js?v=2")]);
-    await charger("ploutos.js?v=17");
+    await charger("ploutos.js?v=18");
     if (!window.Ploutos || !window.PloutosMoteur || !window.PloutosCoffre) throw new Error("PLOUTOS n'a pas pu démarrer");
   })().catch((e) => { ploutosPromesse = null; throw e; });
 }
@@ -5515,6 +5528,7 @@ function elementsPalette() {
     { groupe: "Actions", titre: "Actualiser les données", cle: "R", faire: () => $("rafraichir").click() },
     { groupe: "Actions", titre: notifsActives() ? "Réactiver les notifications" : "Activer les notifications", sous: "iPhone et PC", faire: activerNotifs },
     { groupe: "Actions", titre: "Santé du système", sous: libelleSante(bilanSante()), cle: "H", faire: ouvrirSante },
+    { groupe: "Actions", titre: "Règles et automatisations", sous: "signaux et suggestions dans Attention, sans IA", faire: ouvrirRegles },
     { groupe: "Actions", titre: "Registre des intégrations", sous: "sources, autorisations, état, limites, coût", faire: ouvrirIntegrations },
     { groupe: "Actions", titre: "Sauvegarder cet appareil", sous: "exporter ou restaurer les données gardées ici", faire: ouvrirIntegrations },
     { groupe: "Actions", titre: "Raccourcis clavier", cle: "?", faire: ouvrirAide },
@@ -5651,6 +5665,121 @@ function ouvrirIntegrations() {
   $("fenetre-integrations").hidden = false; $("integrations-fermer").focus();
 }
 function fermerIntegrations() { $("fenetre-integrations").hidden = true; }
+/* Règles et automatisations (spec 11.8). Moteur déterministe dans regles-moteur.js ; ici, les faits lus dans les
+   modules et l'affichage. Une règle ne fait qu'afficher (signal) ou proposer (suggestion) : rien n'est envoyé, créé
+   ni modifié sans un clic. Prefs : nexus-regles (règles), nexus-regles-etat (sorties montrées, écartées, reportées),
+   nexus-regles-journal (200 dernières entrées). */
+const lireRegles = () => lireJson("nexus-regles", null) || NexusRegles.DEFAUT.map((r) => ({ ...r, conditions: r.conditions.map((c) => ({ ...c })) }));
+function faitsRegles(d) {
+  const f = {}, faites = lireFaites(), jourFr = (iso) => fmtJour.format(new Date(iso.slice(0, 10) + "T12:00:00"));
+  f["tache-echeance"] = d.hermes.taches.filter((t) => t.echeance && !faites[t.id]).map((t) => ({ cle: t.id + "|" + t.echeance, texte: t.titre,
+    origine: "HERMÈS · échéance " + jourFr(t.echeance), module: "hermes", champs: { titre: t.titre, jours: joursEntre(t.echeance), importante: estImportante(t), espace: espaceTache(t) || "" } }));
+  const cal = window.Ploutos && window.Ploutos.calendrier ? window.Ploutos.calendrier(45) : null, ech = window.Ploutos && window.Ploutos.echeances ? window.Ploutos.echeances(45) : null;
+  f["finance-echeance"] = [...(cal || []).map((x) => ({ date: x.date, titre: x.titre, nature: { confirme: "confirmée", calcule: "calculée", rappel: "rappel" }[x.nature] || x.nature })),
+    ...(ech || []).map((x) => ({ date: x.date, titre: x.tiers, nature: "estimée" }))].map((x) => ({ cle: x.date + "|" + x.titre, texte: x.titre, origine: "PLOUTOS · " + x.nature + " · " + jourFr(x.date),
+    module: "ploutos", champs: { titre: x.titre, jours: joursEntre(x.date), nature: x.nature } }));
+  f["seance-importee"] = d.ares && !d.ares.erreur && d.ares.journal ? d.ares.journal.seances.map((x) => ({ cle: x.id || x.date + "|" + x.titre, texte: x.titre + " · " + x.minutes + " min",
+    origine: "ARÈS · Hevy · " + jourFr(x.date), module: "ares", champs: { titre: x.titre, age: -joursEntre(x.date), minutes: x.minutes } })) : [];
+  f["donnee-obsolete"] = registreIntegrations(d).map((x) => ({ cle: x.nom + "|" + (x.synchro || "jamais"), texte: x.nom + " : dernière synchro " + (x.synchro ? quand(x.synchro) : "inconnue"),
+    origine: "NEXUS · registre des intégrations", module: "nexus", champs: { nom: x.nom, heures: x.synchro ? Math.floor((Date.now() - Date.parse(x.synchro)) / 36e5) : null, etat: x.etat[0] } }));
+  f["mail-sans-reponse"] = ((d.hermes.envoyes || {}).fils || []).filter((x) => !x.repondu).map((x) => ({ cle: x.fil, texte: "Sans réponse : " + x.objet + " (" + x.a + ")",
+    origine: "HERMÈS · envoyé " + jourFr(x.envoye), module: "hermes", champs: { a: x.a, objet: x.objet, jours: -joursEntre(jourParis(new Date(x.envoye))) } }));
+  f["evenement-agenda"] = [...d.chronos.aujourdhui, ...d.chronos.bientot].filter((e) => e.date).map((e) => ({ cle: (e.debut || e.date) + "|" + e.titre, texte: e.titre + (e.horaire ? " · " + e.horaire : ""),
+    origine: "CHRONOS · Google Agenda · " + jourFr(e.date), module: "chronos", champs: { titre: e.titre, jours: joursEntre(e.date), participants: (e.participants || []).length } }));
+  f["publication-eco"] = (d.calendrier_eco && !d.calendrier_eco.erreur ? d.calendrier_eco.evenements : []).map((e) => ({ cle: e.date + "|" + e.titre, texte: e.titre,
+    origine: "PHÉMÈ · " + (d.calendrier_eco.source || "Eurostat") + " · " + jourFr(e.date), module: "pheme", champs: { titre: e.titre, jours: joursEntre(e.date), principal: !!e.principal } }));
+  const pos = window.Ploutos && window.Ploutos.positions ? window.Ploutos.positions() : null;
+  f["position-ploutos"] = (pos || []).filter((a) => !a.veille).map((a) => ({ cle: a.id, texte: "Suivre l'actualité de " + a.nom + " dans la veille PHÉMÈ ?", origine: "PLOUTOS · actif suivi",
+    module: "ploutos", champs: { nom: a.nom, type: a.type }, appliquer: () => { aller("ploutos"); setTimeout(() => window.Ploutos.suivreActif(a.id), 60); } }));
+  // Ce qui n'a pas pu être lu sur cet appareil (affiché dans la fenêtre des règles).
+  f._indisponibles = { "finance-echeance": cal ? null : "coffre PLOUTOS fermé sur cet appareil", "position-ploutos": pos ? null : "coffre PLOUTOS fermé sur cet appareil",
+    "seance-importee": d.ares && !d.ares.erreur && d.ares.journal ? null : "journal Hevy non disponible", "mail-sans-reponse": d.hermes.envoyes ? null : "mails envoyés non disponibles",
+    "publication-eco": d.calendrier_eco && !d.calendrier_eco.erreur ? null : "calendrier économique non disponible" };
+  return f;
+}
+let derniersFaits = null;
+/** Évalue les règles, garde l'état et le journal, renvoie les sorties (avec leurs faits pour les actions). */
+function sortiesRegles(d) {
+  if (!window.NexusRegles) return [];
+  const faits = derniersFaits = faitsRegles(d), regles = lireRegles();
+  const r = NexusRegles.evaluer(regles, faits, lireJson("nexus-regles-etat", {}), Date.now());
+  garderJson("nexus-regles-etat", NexusRegles.nettoyer(r.etat, Date.now()));
+  if (r.journal.length) garderJson("nexus-regles-journal", [...lireJson("nexus-regles-journal", []), ...r.journal].slice(-200));
+  return r.sorties.map((s) => ({ ...s, fait: faits[s.declencheur].find((x) => x.cle === s.cle) }));
+}
+function marquerSortie(s, quoi) {
+  const jusqua = quoi === "reporte" ? new Date(Date.now() + 864e5).toISOString() : undefined;
+  garderJson("nexus-regles-etat", NexusRegles.marquer(lireJson("nexus-regles-etat", {}), s.regle, s.cle, quoi, Date.now(), jusqua));
+  const mots = { ecarte: "écarté par toi", reporte: "reporté à demain par toi", applique: "suggestion ouverte par toi" };
+  garderJson("nexus-regles-journal", [...lireJson("nexus-regles-journal", []), { t: new Date().toISOString(), regle: s.regle, nom: s.nom, cle: s.cle, texte: s.texte, quoi: mots[quoi] }].slice(-200));
+}
+function actionsSortie(s) {
+  const b = (texte, fn, titre) => el("button", { type: "button", class: "nt-lien nx-sig-action", title: titre || "", onclick: fn }, texte);
+  return el("span", { class: "rg-actions" },
+    s.type === "suggestion" && s.fait && s.fait.appliquer ? b("Ouvrir", () => { marquerSortie(s, "applique"); s.fait.appliquer(); }, "Ouvre la proposition : rien n'est créé sans ta validation") : null,
+    b("Demain", () => { marquerSortie(s, "reporte"); rendre(); }, "Reporter de 24 h"),
+    b("Écarter", () => { marquerSortie(s, "ecarte"); rendre(); avis("Écarté. Il ne reviendra pas tant que la donnée ne change pas."); }));
+}
+function ouvrirRegles() { dessinerRegles(); $("fenetre-regles").hidden = false; $("regles-fermer").focus(); }
+function fermerRegles() { $("fenetre-regles").hidden = true; }
+let regleEditee = null;
+function dessinerRegles() {
+  const R = NexusRegles, regles = lireRegles();
+  if (!derniersFaits) derniersFaits = faitsRegles(donnees);
+  const garder = (l) => { garderJson("nexus-regles", l); dessinerRegles(); rendre(); };
+  const sorties = sortiesRegles(donnees);
+  const lignes = regles.map((r, i) => {
+    const n = (derniersFaits[r.declencheur] || []).filter((f) => R.correspond(r, f)).length, ind = derniersFaits._indisponibles[r.declencheur];
+    const montrees = sorties.filter((s) => s.regle === r.id).length;
+    return el("li", { class: "rg-regle" + (r.actif ? "" : " inactive") },
+      el("label", { class: "rg-inter" }, el("input", { type: "checkbox", checked: r.actif, "aria-label": "Activer « " + r.nom + " »",
+        onchange: (e) => { const l = lireRegles(); l[i].actif = e.target.checked; garder(l); } }), el("span", null, r.actif ? "Active" : "Inactive")),
+      el("div", { class: "rg-t" }, el("b", null, r.nom), el("small", null, R.decrire(r)),
+        el("small", { class: "rg-etat" }, ind ? "Non évaluable ici : " + ind + "." : n + " fait" + (n > 1 ? "s" : "") + " correspond" + (n > 1 ? "ent" : "") + " maintenant" + (r.actif ? ", " + montrees + " affiché" + (montrees > 1 ? "s" : "") + " dans Attention" : "") + ".")),
+      el("button", { type: "button", class: "nt-lien", onclick: () => { regleEditee = JSON.parse(JSON.stringify(r)); dessinerRegles(); } }, "Modifier"),
+      el("button", { type: "button", class: "nt-lien", onclick: () => { const l = lireRegles(); l.splice(i, 1); garder(l); avis("Règle supprimée."); } }, "Supprimer"));
+  });
+  const journal = lireJson("nexus-regles-journal", []).slice(-30).reverse();
+  $("regles-corps").replaceChildren(
+    el("p", { class: "rg-note" }, "Une règle lit les données déjà présentes dans NEXUS et ne fait qu'afficher un signal ou une suggestion dans Attention, sur l'accueil. Rien n'est envoyé, créé ni modifié sans ton clic, et une règle ne peut pas en déclencher une autre."),
+    el("ul", { class: "rg-liste" }, lignes.length ? lignes : el("li", { class: "nt-vide" }, "Aucune règle.")),
+    el("div", { class: "rg-boutons" }, el("button", { type: "button", class: "nt-btn", onclick: () => { regleEditee = { id: "r" + Date.now().toString(36), nom: "", declencheur: "tache-echeance", conditions: [], action: "signal", delaiHeures: 0, actif: true, neuve: true }; dessinerRegles(); } }, "Nouvelle règle"),
+      el("button", { type: "button", class: "nt-lien", onclick: () => { if (!confirmerRemise()) return; localStorage.removeItem("nexus-regles"); dessinerRegles(); rendre(); } }, "Revenir aux règles d'exemple")),
+    regleEditee ? editeurRegle(regleEditee, (r) => { const l = lireRegles(), i = l.findIndex((x) => x.id === r.id); delete r.neuve; if (i >= 0) l[i] = r; else l.push(r); regleEditee = null; garder(l); avis("Règle enregistrée."); }) : null,
+    el("h3", { class: "rg-h" }, "Historique"),
+    journal.length ? el("ul", { class: "rg-journal" }, journal.map((j) => el("li", null, el("span", { class: "rg-quand" }, quand(j.t)), el("span", null, el("b", null, j.quoi), " · " + j.texte), el("small", null, j.nom))))
+      : el("div", { class: "nt-vide" }, "Rien pour l'instant."));
+}
+let remiseDemandee = 0;
+function confirmerRemise() { if (Date.now() - remiseDemandee < 5000) return true; remiseDemandee = Date.now(); avis("Tes règles seront remplacées par les exemples. Clique à nouveau pour confirmer."); return false; }
+function editeurRegle(r, enregistrer) {
+  const R = NexusRegles, dec = () => R.DECLENCHEURS[r.declencheur];
+  const redessiner = () => dessinerRegles();
+  const ligneCond = (c, i) => {
+    const ch = dec().champs[c.champ] || Object.values(dec().champs)[0];
+    return el("div", { class: "rg-cond" },
+      el("select", { "aria-label": "Champ", onchange: (e) => { c.champ = e.target.value; c.op = R.OPERATEURS_PAR_TYPE[dec().champs[c.champ][1]][0]; c.valeur = ""; redessiner(); } },
+        Object.entries(dec().champs).map(([k, v]) => el("option", { value: k, selected: k === c.champ }, v[0]))),
+      el("select", { "aria-label": "Opérateur", onchange: (e) => { c.op = e.target.value; } }, R.OPERATEURS_PAR_TYPE[ch[1]].map((o) => el("option", { value: o, selected: o === c.op }, R.OPERATEURS[o][0]))),
+      ch[1] === "oui-non" ? el("select", { "aria-label": "Valeur", onchange: (e) => { c.valeur = e.target.value; } }, ["oui", "non"].map((v) => el("option", { value: v, selected: c.valeur === v }, v)))
+        : el("input", { type: ch[1] === "nombre" ? "number" : "text", value: c.valeur, "aria-label": "Valeur", oninput: (e) => { c.valeur = e.target.value; } }),
+      el("button", { type: "button", class: "nt-lien", onclick: () => { r.conditions.splice(i, 1); redessiner(); } }, "Retirer"));
+  };
+  const apercu = () => { const n = (derniersFaits[r.declencheur] || []).filter((f) => R.verifier({ ...r, nom: r.nom || "x" }).length === 0 && R.correspond(r, f)); return n; };
+  const ap = apercu();
+  return el("form", { class: "rg-editeur", "aria-label": "Modifier la règle", onsubmit: (e) => { e.preventDefault(); const p = R.verifier(r); if (p.length) return avis("À corriger : " + p.join(", ") + ".", true); enregistrer(r); } },
+    el("label", null, "Nom", el("input", { type: "text", value: r.nom, maxlength: 80, required: true, oninput: (e) => { r.nom = e.target.value; } })),
+    el("label", null, "Déclencheur", el("select", { onchange: (e) => { r.declencheur = e.target.value; r.conditions = []; if (!dec().actions.includes(r.action)) r.action = dec().actions[0]; redessiner(); } },
+      Object.entries(R.DECLENCHEURS).map(([k, v]) => el("option", { value: k, selected: k === r.declencheur }, v.module + " · " + v.nom)))),
+    el("fieldset", null, el("legend", null, "Conditions (toutes doivent être vraies)"), r.conditions.map(ligneCond),
+      el("button", { type: "button", class: "nt-lien", onclick: () => { const k = Object.keys(dec().champs)[0]; r.conditions.push({ champ: k, op: R.OPERATEURS_PAR_TYPE[dec().champs[k][1]][0], valeur: "" }); redessiner(); } }, "Ajouter une condition")),
+    el("label", null, "Action", el("select", { onchange: (e) => { r.action = e.target.value; } }, dec().actions.map((a) => el("option", { value: a, selected: a === r.action }, R.ACTIONS[a])))),
+    el("label", null, "Attendre avant d'afficher (heures, 0 = tout de suite)", el("input", { type: "number", min: 0, max: 720, value: r.delaiHeures || 0, oninput: (e) => { r.delaiHeures = Math.max(0, +e.target.value || 0); } })),
+    el("p", { class: "rg-apercu" }, derniersFaits._indisponibles[r.declencheur] ? "Aperçu non disponible : " + derniersFaits._indisponibles[r.declencheur] + "."
+      : "Aperçu avec les données actuelles : " + ap.length + " fait" + (ap.length > 1 ? "s" : "") + (ap.length ? " (" + ap.slice(0, 3).map((f) => f.texte).join(" ; ") + (ap.length > 3 ? "…" : "") + ")" : "") + ".",
+      " ", el("button", { type: "button", class: "nt-lien", onclick: redessiner }, "Recalculer")),
+    el("div", { class: "rg-boutons" }, el("button", { type: "submit", class: "nt-btn" }, "Enregistrer"), el("button", { type: "button", class: "nt-lien", onclick: () => { regleEditee = null; redessiner(); } }, "Annuler")));
+}
 /* Sauvegarde et restauration de cet appareil (spec 14.5) : tout ce que la console garde ici (préférences nexus-*,
    routines, scénarios, contacts, imports ARÈS…). Le coffre PLOUTOS a ses propres copies chiffrées. Avant toute
    restauration : vérification du fichier (format, empreinte), aperçu clé par clé, et copie de l'état actuel. */
@@ -5878,6 +6007,8 @@ function preparerClavier() {
   $("bouton-sante").onclick = ouvrirSante;
   $("sante-fermer").onclick = fermerSante;
   $("integrations-fermer").onclick = fermerIntegrations;
+  $("regles-fermer").onclick = fermerRegles;
+  $("fenetre-regles").onclick = (ev) => { if (ev.target === $("fenetre-regles")) fermerRegles(); };
   $("fenetre-integrations").onclick = (ev) => { if (ev.target === $("fenetre-integrations")) fermerIntegrations(); };
   $("fenetre-sante").onclick = (ev) => { if (ev.target === $("fenetre-sante")) fermerSante(); };
   $("bouton-notifs").onclick = ouvrirNotifs;
@@ -5905,6 +6036,7 @@ function preparerClavier() {
     if (!$("fenetre-notifs").hidden) { if (ev.key === "Escape") { ev.preventDefault(); fermerNotifs(); } return; }
     if (!$("fenetre-bilans").hidden) { if (ev.key === "Escape") { ev.preventDefault(); fermerBilans(); } return; }
     if (!$("fenetre-prep").hidden) { if (ev.key === "Escape") { ev.preventDefault(); fermerPreparation(); } return; }
+    if (!$("fenetre-regles").hidden) { if (ev.key === "Escape") { ev.preventDefault(); if (regleEditee) { regleEditee = null; dessinerRegles(); } else fermerRegles(); } return; }
     if (!$("fenetre-integrations").hidden) { if (ev.key === "Escape") { ev.preventDefault(); fermerIntegrations(); } return; }
     if (!$("fenetre-sante").hidden) { if (ev.key === "Escape" || ev.key === "h" || ev.key === "H") { ev.preventDefault(); fermerSante(); } return; }
     if (!$("aide-clavier").hidden) { if (ev.key === "Escape" || ev.key === "?") { ev.preventDefault(); fermerAide(); } return; }

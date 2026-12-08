@@ -1362,6 +1362,59 @@ test("Interconnexions : publications et jalons PHÉMÈ dans la frise, repère d'
   }
 });
 
+test("Règles et automatisations : signal dans Attention, écarter, nouvelle règle avec aperçu, historique", { skip: !playwright && "Playwright absent" }, async () => {
+  const s = await serveur();
+  const navigateur = await playwright.chromium.launch();
+  try {
+    const page = await navigateur.newPage({ viewport: { width: 1440, height: 900 } });
+    const erreurs = [], ecritures = [];
+    page.on("pageerror", (e) => erreurs.push(e.message));
+    page.on("request", (r) => { if (r.method() !== "GET" && r.url().startsWith("https://")) ecritures.push(r.url()); });
+    await page.clock.install({ time: new Date(MAINTENANT) });
+    await page.addInitScript((d) => { window.NEXUS_DEMO = d; sessionStorage.setItem("nexus-demarre", "1"); }, donnees());
+    await page.goto(`http://127.0.0.1:${s.address().port}/index.html`);
+    await page.waitForSelector("#appli:not([hidden])");
+    // Règle d'exemple active : la tâche en retard apparaît dans Attention, avec son origine et sa règle.
+    const sig = page.locator('.nx-signal:has-text("Tâche en retard")');
+    await sig.waitFor();
+    assert.match(await sig.innerText(), /RÈGLE[\s\S]*HERMÈS · échéance[\s\S]*règle « Tâche qui arrive à échéance »/);
+    await sig.locator('button:has-text("Écarter")').click();
+    await page.waitForFunction(() => !document.querySelector('.nx-signal') || ![...document.querySelectorAll(".nx-signal")].some((x) => x.textContent.includes("Tâche en retard")));
+    // La fenêtre des règles : exemples, état, historique (signalé puis écarté).
+    await page.click('button.nx-bilans-btn:has-text("Règles")');
+    await page.waitForSelector("#fenetre-regles:not([hidden])");
+    const corps = await page.innerText("#regles-corps");
+    assert.match(corps, /Active\nTâche qui arrive à échéance/);
+    assert.match(corps, /Échéance financière proche[\s\S]*Non évaluable ici : coffre PLOUTOS fermé/);
+    assert.match(corps, /écarté par toi · Tâche en retard/);
+    assert.match(corps, /signalé · Tâche en retard/);
+    // Nouvelle règle : événement de l'agenda dont le titre contient « fictif », avec aperçu.
+    await page.click('#regles-corps button:has-text("Nouvelle règle")');
+    await page.fill('.rg-editeur input[type="text"]', "Rendez-vous fictifs");
+    await page.selectOption(".rg-editeur > label:nth-of-type(2) select", "evenement-agenda");
+    await page.click('.rg-editeur button:has-text("Ajouter une condition")');
+    await page.fill('.rg-cond input', "rendez-vous");
+    await page.click('.rg-editeur button:has-text("Recalculer")');
+    assert.match(await page.innerText(".rg-apercu"), /1 fait \(Rendez-vous fictif · 16:00/);
+    await page.click('.rg-editeur button:has-text("Enregistrer")');
+    await page.waitForSelector('.rg-regle:has-text("Rendez-vous fictifs")');
+    assert.match(await page.innerText('.rg-regle:has-text("Rendez-vous fictifs")'), /si titre contient rendez-vous → signal dans Attention/);
+    await page.keyboard.press("Escape");
+    await page.waitForSelector("#fenetre-regles[hidden]", { state: "attached" });
+    await page.waitForSelector('.nx-signal:has-text("Rendez-vous fictif")');
+    // Désactiver la règle retire le signal ; rien n'est écrit ailleurs que sur l'appareil.
+    await page.click('button.nx-bilans-btn:has-text("Règles")');
+    await page.uncheck('.rg-regle:has-text("Rendez-vous fictifs") input[type="checkbox"]');
+    await page.keyboard.press("Escape");
+    await page.waitForFunction(() => ![...document.querySelectorAll(".nx-signal")].some((x) => x.textContent.includes("Rendez-vous fictif")));
+    assert.deepEqual(ecritures, []);
+    assert.deepEqual(erreurs, []);
+  } finally {
+    await navigateur.close();
+    s.close();
+  }
+});
+
 test("CHRONOS : routines (prévue, faite, reportée, annulée, bilan prévu / réalisé)", { skip: !playwright && "Playwright absent" }, async () => {
   const s = await serveur();
   const navigateur = await playwright.chromium.launch();

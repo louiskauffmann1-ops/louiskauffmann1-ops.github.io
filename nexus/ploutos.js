@@ -2114,5 +2114,16 @@ function bilan(du, au) {
 }
 /** Ouvre les opérations de la période dans PLOUTOS. */
 function voirPeriode(du, au) { aller("operations", { periode: "perso", du, au, compte: "", cible: "" }); }
-window.Ploutos = { vue, ouvrir, resume, echeances, calendrier, bilan, voirPeriode, _etat: () => P };
+/** Actions et ETF suivis (nom, type, déjà en veille), sans montant, pour les règles NEXUS. Null si le coffre est fermé. */
+function positions() {
+  if (P.phase !== "pret" || !P.etat) return null;
+  return (P.etat.config.actifs || []).filter((a) => a.type === "actions" || a.type === "etf").map((a) => ({ id: a.id, nom: a.nom, type: a.type, veille: dansVeille(a) }));
+}
+/** Ouvre la proposition de veille d'un actif (rien n'est créé sans validation dans la fenêtre). */
+function suivreActif(id) {
+  const a = P.etat && (P.etat.config.actifs || []).find((x) => x.id === id);
+  if (!a) return avis("Cet actif n'existe plus.", true);
+  aller("comptes"); proposerVeille(a);
+}
+window.Ploutos = { vue, ouvrir, resume, echeances, calendrier, bilan, voirPeriode, positions, suivreActif, _etat: () => P };
 })();
