@@ -1048,13 +1048,12 @@ function vueBudgets() {
   return el("div", { class: "pl-pile" },
     el("div", { class: "pl-revue-barre" },
       navigateurMois(dessiner),
-      el("div", { class: "pl-segments", role: "tablist", "aria-label": "Méthode de budget" }, Object.keys(M.METHODES_BUDGET).map((v) =>
+      el("div", { class: "pl-segments", role: "tablist", "aria-label": "Méthode de budget" }, M.ORDRE_METHODES.map((v) =>
         el("button", { type: "button", role: "tab", class: "pl-segment", "aria-selected": b.methode === v ? "true" : "false",
           onclick: async () => { if (v === b.methode) return; await faire({ type: "methode-budget", methode: v, depuis: m }); avis(nomMethode(v) + " à partir de " + nomMois(m).toLowerCase() + "."); } }, nomMethode(v))))),
-    el("p", { class: "pl-doux pl-note" }, b.methode === "enveloppes"
-      ? "Enveloppes : ce qui n'est pas dépensé un mois passe au mois suivant. Un dépassement ne se reporte pas."
-      : "Par catégorie : chaque mois repart du montant prévu, le reste n'est pas reporté.",
+    el("p", { class: "pl-doux pl-note" }, NOTES_METHODE[b.methode] || NOTES_METHODE.categories,
       methodes.length ? " Historique : " + methodes.map((x) => nomMethode(x.methode) + " depuis " + nomMois(x.depuis).toLowerCase()).join(", ") + "." : ""),
+    ["503020", "zero", "epargne"].includes(b.methode) ? carteMethodeRevenus(etat, m, b.methode) : null,
     b.couvert !== "complet" && !aucun ? el("div", { class: "pl-encart miel" }, el("b", null, b.couvert === "aucun" ? "Aucun relevé sur ce mois." : "Mois couvert en partie."),
       el("span", null, " Les dépenses ne portent que sur ce qui a été importé.")) : null,
     aucun ? carte("Aucun budget pour l'instant", null,
@@ -1069,6 +1068,87 @@ function vueBudgets() {
         carte("Budgets de " + nomMois(m).toLowerCase(), el("button", { type: "button", class: "pl-lien", onclick: () => editerBudget(null, m) }, "+ Budget"),
           b.lignes.length ? el("ul", { class: "pl-buds" }, b.lignes.map((l) => ligneBudget(l, m))) : el("p", { class: "pl-doux" }, "Aucun budget actif ce mois-ci."),
           el("p", { class: "pl-doux pl-note" }, "Solde bancaire ≠ budget : le solde des comptes est dans Vue globale ; ici, seulement les dépenses du mois (date de débit, virements internes exclus) face aux montants prévus."))));
+}
+const NOTES_METHODE = {
+  categories: "Par catégorie : chaque mois repart du montant prévu, le reste n'est pas reporté.",
+  enveloppes: "Enveloppes : ce qui n'est pas dépensé un mois passe au mois suivant. Un dépassement ne se reporte pas.",
+  "503020": "50/30/20 : les revenus du mois partagés entre besoins, envies et épargne, avec tes propres pourcentages. Tu choisis quels groupes sont des besoins ou des envies.",
+  zero: "Base zéro : chaque euro de revenu reçoit un rôle (budgets et épargne d'abord) jusqu'à ce qu'il ne reste rien à affecter.",
+  epargne: "Épargne d'abord : un montant mis de côté en premier, le reste est ce qui peut être dépensé.",
+};
+/* Méthodes fondées sur les revenus du mois (spec 7.7), calculées par M.methodeRevenus. Sans revenu importé : non disponible. */
+function carteMethodeRevenus(etat, m, methode) {
+  const x = M.methodeRevenus(etat, m), rv = x.revenus;
+  const reglages = el("button", { type: "button", class: "pl-lien", onclick: () => reglerMethode(m, methode) }, "Régler");
+  if (!rv) return carte(nomMethode(methode) + " · " + nomMois(m).toLowerCase(), reglages,
+    el("p", { class: "pl-doux" }, "Non disponible : aucun revenu importé sur ce mois. Rien n'est calculé à partir d'un revenu à zéro."));
+  const ligne = (nom, reel, cible, ids, sens) => {
+    const part = cible > 0 ? Math.min(1, reel / cible) : 0, ecart = reel - cible, mauvais = sens === "max" ? ecart > 0 : ecart < 0;
+    return el("li", { class: "pl-bud" + (mauvais ? " depasse" : "") },
+      el("div", { class: "pl-bud-tete" }, el("b", null, nom), el("span", { class: "pl-bud-chiffres" }, el("span", { class: "pl-montant" }, euros(reel)), el("span", { class: "pl-doux" }, " / " + euros(cible)))),
+      el("div", { class: "pl-obj-barre", role: "img", "aria-label": nom + " : " + euros(reel) + " sur " + euros(cible) }, el("span", { style: "width:" + (part * 100).toFixed(1) + "%" })),
+      el("div", { class: "pl-bud-pied" }, el("span", { class: mauvais ? "negatif" : "pl-doux" }, ecart === 0 ? "Pile sur la cible" : (ecart > 0 ? "Au-dessus de " : "En dessous de ") + euros(Math.abs(ecart))),
+        ids && ids.length ? el("span", { class: "pl-bud-actions" }, el("button", { type: "button", class: "pl-lien", onclick: () => justifier(nom + " · " + nomMois(m), ids, "") }, "Justifier")) : null));
+  };
+  const titre = el("p", { class: "pl-doux" }, "Revenus du mois : ", el("b", { class: "pl-montant" }, euros(rv.valeur)), " ",
+    el("button", { type: "button", class: "pl-lien", onclick: () => justifier("Revenus · " + nomMois(m), rv.ids, "Revenus rattachés à ce mois (salaire selon la règle du 25).") }, "Justifier"),
+    x.couvert !== "complet" ? " · mois couvert en partie" : "");
+  if (methode === "503020") {
+    const r = x.regle, rep = x.repartition;
+    return carte("50/30/20 · " + nomMois(m).toLowerCase(), reglages, titre,
+      el("ul", { class: "pl-buds" }, ligne("Besoins (" + rep.besoins + " %)", r.besoins.valeur, r.besoins.cible, r.besoins.ids, "max"), ligne("Envies (" + rep.envies + " %)", r.envies.valeur, r.envies.cible, r.envies.ids, "max"),
+        ligne("Épargne (" + rep.epargne + " %)", r.epargne.valeur, r.epargne.cible, r.epargne.ids, "min")),
+      r.nonAffecte.valeur ? el("div", { class: "pl-encart miel" }, el("b", null, euros(r.nonAffecte.valeur) + " de dépenses non affectées."),
+        el("span", null, " Groupes sans rôle : " + r.nonAffecte.groupes.join(", ") + ". Choisis « besoins » ou « envies » dans Régler. "),
+        el("button", { type: "button", class: "pl-lien", onclick: () => justifier("Non affecté · " + nomMois(m), r.nonAffecte.ids, "") }, "Justifier")) : null,
+      el("p", { class: "pl-doux pl-note" }, "Épargne réelle = versements nets vers les comptes d'épargne suivis." + (rep.depuis ? " Répartition en vigueur depuis " + nomMois(rep.depuis).toLowerCase() + "." : " Répartition par défaut 50/30/20, modifiable.")));
+  }
+  if (methode === "zero") {
+    const z = x.zero, ok = z.aAffecter === 0;
+    return carte("Base zéro · " + nomMois(m).toLowerCase(), reglages, titre,
+      el("dl", { class: "pl-calcul" },
+        el("dt", null, "Budgets du mois"), el("dd", null, euros(z.budgets)),
+        el("dt", null, "Épargne d'abord"), el("dd", null, x.epargneAvant != null ? euros(x.epargneAvant) : "aucune"),
+        el("dt", null, z.aAffecter < 0 ? "Affecté en trop" : "Reste à affecter"), el("dd", { class: ok ? "positif" : "negatif" }, euros(Math.abs(z.aAffecter)))),
+      el("p", { class: "pl-doux pl-note" }, ok ? "Chaque euro a un rôle." : z.aAffecter > 0 ? "Ajoute un budget ou de l'épargne pour donner un rôle à ce montant." : "Les budgets dépassent les revenus du mois : réduis-en un."));
+  }
+  const a = x.avant;
+  return carte("Épargne d'abord · " + nomMois(m).toLowerCase(), reglages, titre,
+    a.prevu == null ? el("p", { class: "pl-doux" }, "Aucun montant d'épargne d'abord défini : règle-le pour voir ce qui reste à dépenser.")
+      : el("div", { class: "pl-pile" }, el("ul", { class: "pl-buds" }, ligne("Mis de côté", a.reel.valeur, a.prevu, a.reel.ids, "min")),
+        el("dl", { class: "pl-calcul" }, el("dt", null, "Revenus − épargne d'abord − dépenses"), el("dd", { class: a.resteADepenser < 0 ? "negatif" : "" }, euros(a.resteADepenser)))),
+    el("p", { class: "pl-doux pl-note" }, "Mis de côté = versements nets vers les comptes d'épargne suivis ce mois-ci."));
+}
+function reglerMethode(mois, methode) {
+  const etat = E(), x = M.methodeRevenus(etat, mois), rep = x.repartition, roles = (etat.config.repartition || {}).groupes || {};
+  const pct = (v, nom) => el("input", { type: "number", min: 0, max: 100, step: 1, value: v, "aria-label": nom + " (%)" });
+  const besoins = pct(rep.besoins, "Besoins"), envies = pct(rep.envies, "Envies"), epargne = pct(rep.epargne, "Épargne");
+  const depuis = el("input", { type: "month", value: mois, "aria-label": "À partir de" });
+  const groupes = etat.config.groupes.filter((g) => g.type === "depense" && !g.archive).map((g) => {
+    const s2 = el("select", { "aria-label": "Rôle du groupe " + g.nom, "data-groupe": g.id }, [["", "Non affecté"], ["besoins", "Besoins"], ["envies", "Envies"]].map(([v, t]) => el("option", { value: v, selected: (roles[g.id] || "") === v }, t)));
+    return el("label", null, g.nom, s2);
+  });
+  const montant = el("input", { type: "text", inputmode: "decimal", value: x.epargneAvant != null ? String(x.epargneAvant / 100).replace(".", ",") : "", placeholder: "ex. 300", "aria-label": "Épargne d'abord par mois" });
+  dialogue("Régler · " + nomMethode(methode), el("div", { class: "pl-form" },
+    el("h4", null, "Répartition 50/30/20 (en %)"), el("div", { class: "pl-ligne" }, el("label", null, "Besoins", besoins), el("label", null, "Envies", envies), el("label", null, "Épargne", epargne)),
+    el("h4", null, "Rôle des groupes de dépenses"), el("div", { class: "pl-grille-champs" }, groupes),
+    el("h4", null, "Épargne d'abord (€ par mois)"), montant,
+    el("label", null, "Valable à partir de", depuis), el("p", { class: "pl-doux" }, "Les mois précédents gardent leurs réglages.")), [
+    ["Annuler", (f) => f()],
+    ["Enregistrer", async (f) => {
+      const d = depuis.value, p = [besoins, envies, epargne].map((i) => Number(i.value));
+      if (!/^\d{4}-\d{2}$/.test(d)) return avis("Mois de départ invalide.", true);
+      if (p.some((v) => !Number.isInteger(v) || v < 0) || p[0] + p[1] + p[2] !== 100) return avis("La répartition doit faire 100 % (actuellement " + (p[0] + p[1] + p[2]) + " %).", true);
+      const c = montant.value.trim() ? M.centimes(montant.value) : null;
+      if (montant.value.trim() && (c == null || c < 0)) return avis("Montant d'épargne invalide.", true);
+      const choix = [...document.querySelectorAll(".pl-dialogue [data-groupe]")].map((s2) => [s2.dataset.groupe, s2.value]);
+      f();
+      if (p[0] !== rep.besoins || p[1] !== rep.envies || p[2] !== rep.epargne) await faire({ type: "repartition-budget", besoins: p[0], envies: p[1], epargne: p[2], depuis: d }, { redessiner: false });
+      for (const [g, v] of choix) if ((roles[g] || "") !== v) await faire({ type: "repartition-groupe", groupe: g, role: v || null }, { redessiner: false });
+      if (c != null && c !== x.epargneAvant) await faire({ type: "epargne-avant", montant: c, depuis: d }, { redessiner: false });
+      dessiner();
+      avis("Réglages enregistrés à partir de " + nomMois(d).toLowerCase() + ".");
+    }, true]], { large: true });
 }
 function editerBudget(l, mois) {
   const etat = E();

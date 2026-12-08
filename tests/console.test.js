@@ -1255,6 +1255,25 @@ test("PLOUTOS : budgets (création avec moyenne réelle, consommé, restant, hor
     await page.click('.pl-segment:has-text("Enveloppes")');
     await page.waitForSelector('.pl-segment[aria-selected="true"]:has-text("Enveloppes")');
     assert.match(await page.innerText(".pl-corps"), /Historique : Enveloppes depuis décembre 2026/);
+    // 50/30/20 sans revenu importé : non disponible, jamais calculé sur zéro ; réglages validés à 100 %.
+    await page.click('.pl-segment:has-text("50/30/20")');
+    await page.waitForSelector('.pl-segment[aria-selected="true"]:has-text("50/30/20")');
+    assert.match(await page.innerText(".pl-corps"), /Non disponible : aucun revenu importé sur ce mois/);
+    await page.click('.pl-corps button:has-text("Régler")');
+    await page.fill('.pl-dialogue input[aria-label="Besoins (%)"]', "60");
+    await page.click('.pl-dialogue button:has-text("Enregistrer")');
+    assert.match(await page.innerText("body"), /La répartition doit faire 100 % \(actuellement 110 %\)/);
+    await page.fill('.pl-dialogue input[aria-label="Envies (%)"]', "20");
+    await page.locator('.pl-dialogue select[data-groupe]').first().selectOption("besoins");
+    await page.click('.pl-dialogue button:has-text("Enregistrer")');
+    await page.waitForSelector(".pl-dialogue", { state: "detached" });
+    await page.waitForFunction(() => { const r = window.Ploutos._etat().etat.config.repartition; return r && r.groupes; });
+    const cfg = await page.evaluate(() => window.Ploutos._etat().etat.config.repartition);
+    assert.equal(cfg.historique[0].besoins, 60); assert.equal(Object.values(cfg.groupes)[0], "besoins");
+    await page.click('.pl-segment:has-text("Base zéro")');
+    await page.waitForSelector('.pl-segment[aria-selected="true"]:has-text("Base zéro")');
+    assert.match(await page.innerText(".pl-corps"), /Base zéro[\s\S]*Non disponible/);
+    assert.match(await page.innerText(".pl-corps"), /Historique : Base zéro depuis décembre 2026/, "la dernière méthode choisie pour un mois remplace la précédente pour ce mois");
     await page.click('.pl-onglet:has-text("Vue globale")');
     assert.match(await page.innerText(".pl-corps"), /Budget de décembre[\s\S]*80,00\s*€ \/ 100,00\s*€/);
     assert.deepEqual(erreurs, []);

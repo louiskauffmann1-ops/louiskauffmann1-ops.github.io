@@ -442,3 +442,42 @@ test("budgets : par catégorie et par groupe sans double comptage, historique de
   assert.equal(M.budgetMois(e, "2026-11").lignes.length, 2, "novembre garde ses deux budgets");
   assert.equal(M.budgetMois(e, "2026-09").couvert, "aucun");
 });
+
+test("méthodes sur revenus : 50/30/20 personnalisable et datée, base zéro, épargne d'abord ; sans revenu = non disponible", () => {
+  const e = M.etatVide();
+  const cat = (nom) => e.config.categories.find((c) => c.nom === nom);
+  const courses = cat("Courses alimentaires"), resto = cat("Restaurants");
+  let k = 0;
+  const op = (date, montant, categorie, compte = "lcl-courant") => { const id = "op" + ++k; e.operations[id] = { id, compte, date, dateValeur: date, montant, libelle: "x" + k, categorie, source: "import" }; };
+  op("2026-11-02", 300000, M.ID_CATEGORIE.salaire);
+  op("2026-11-04", -60000, courses.id); op("2026-11-20", -20000, resto.id);
+  op("2026-11-05", -50000, M.ID_CATEGORIE.versement); op("2026-11-05", 50000, M.ID_CATEGORIE.versement, "revolut-epargne");
+  const t = "2026-12-07T08:00:00Z";
+  // Sans revenu importé : rien n'est calculé.
+  let x = M.methodeRevenus(e, "2026-10");
+  assert.equal(x.revenus, null); assert.equal(x.regle.besoins.cible, null); assert.equal(x.zero.aAffecter, null);
+  x = M.methodeRevenus(e, "2026-11");
+  assert.equal(x.revenus.valeur, 300000);
+  assert.deepEqual([x.repartition.besoins, x.repartition.envies, x.repartition.epargne], [50, 30, 20], "50/30/20 par défaut");
+  assert.equal(x.regle.besoins.cible, 150000);
+  assert.equal(x.regle.nonAffecte.valeur, 80000, "groupes non affectés tant que je ne les ai pas classés");
+  // Affectation manuelle des groupes.
+  M.appliquer(e, { type: "repartition-groupe", groupe: courses.groupe, role: "besoins", id: "a1", t });
+  x = M.methodeRevenus(e, "2026-11");
+  assert.equal(x.regle.besoins.valeur, 80000, "courses et restaurants sont dans le même groupe");
+  assert.equal(x.regle.epargne.valeur, 50000, "versements vers les comptes d'épargne suivis");
+  // Pourcentages personnalisés à partir de décembre : novembre n'est pas réécrit.
+  M.appliquer(e, { type: "repartition-budget", besoins: 60, envies: 20, epargne: 20, depuis: "2026-12", id: "a2", t });
+  assert.equal(M.methodeRevenus(e, "2026-11").repartition.besoins, 50);
+  assert.equal(M.methodeRevenus(e, "2026-12").repartition.besoins, 60);
+  assert.throws(() => M.appliquer(e, { type: "repartition-budget", besoins: 60, envies: 30, epargne: 20, depuis: "2027-01", id: "a3", t }), /100 %/);
+  // Base zéro et épargne d'abord.
+  M.appliquer(e, { type: "budget", budget: { id: "b1", cible: courses.id, niveau: "categorie" }, montant: 70000, depuis: "2026-11", id: "a4", t });
+  M.appliquer(e, { type: "epargne-avant", montant: 40000, depuis: "2026-11", id: "a5", t });
+  x = M.methodeRevenus(e, "2026-11");
+  assert.equal(x.zero.planifie, 110000); assert.equal(x.zero.aAffecter, 190000);
+  assert.equal(x.avant.prevu, 40000); assert.equal(x.avant.resteADepenser, 300000 - 40000 - 80000);
+  M.appliquer(e, { type: "methode-budget", methode: "zero", depuis: "2026-11", id: "a6", t });
+  assert.equal(M.budgetMois(e, "2026-11").methode, "zero");
+  assert.equal(M.METHODES_BUDGET["503020"], "50/30/20");
+});
