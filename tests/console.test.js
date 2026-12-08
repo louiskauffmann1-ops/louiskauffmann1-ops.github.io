@@ -1209,3 +1209,53 @@ test("Météo : aucun appel sans ville, recherche, coordonnées arrondies, prév
     s.close();
   }
 });
+
+test("PLOUTOS : budgets (création avec moyenne réelle, consommé, restant, hors budget, carte en vue globale, méthode enveloppes)", { skip: !playwright && "Playwright absent" }, async () => {
+  const s = await serveur();
+  const navigateur = await playwright.chromium.launch();
+  try {
+    const page = await navigateur.newPage({ viewport: { width: 1440, height: 900 } });
+    const erreurs = [];
+    page.on("pageerror", (e) => erreurs.push(e.message));
+    await page.clock.install({ time: new Date(MAINTENANT) });
+    await page.addInitScript((x) => { window.NEXUS_DEMO = x; sessionStorage.setItem("nexus-demarre", "1"); }, donnees());
+    await page.goto(`http://127.0.0.1:${s.address().port}/index.html`);
+    await page.waitForSelector("#appli:not([hidden])");
+    await page.keyboard.press("4");
+    await page.waitForSelector(".pl-onglet");
+    await page.evaluate(async () => {
+      const M = window.PloutosMoteur, P = window.Ploutos._etat();
+      const l = ["01/06/2026;0,00;;01234 567890A", "10/09/2026;-50,00;Carte;;CB MONOPRIX FICTIF;;", "10/10/2026;-50,00;Carte;;CB MONOPRIX FICTIF;;",
+        "10/11/2026;-650,00;Carte;;CB MONOPRIX FICTIF;;", "05/12/2026;-80,00;Carte;;CB MONOPRIX FICTIF;;", "06/12/2026;-30,00;Carte;;CB FNAC FICTIF;;"];
+      await P.coffre.faire({ ...M.actionImport(M.lireReleve(M.lireCsv(l.join("\n")), { nomFichier: "x.csv" }), "i1"), id: "a1", t: "2026-12-07T10:00:00Z" });
+      P.etat = P.coffre.etat;
+    });
+    await page.click('.pl-onglet:has-text("Budgets")');
+    await page.click('button:has-text("Créer un budget")');
+    const cat = await page.evaluate(() => window.Ploutos._etat().etat.operations[Object.keys(window.Ploutos._etat().etat.operations).find((k) => window.Ploutos._etat().etat.operations[k].montant === -8000)].categorie);
+    await page.selectOption('.pl-dialogue select[aria-label="Catégorie ou groupe"]', cat);
+    assert.match(await page.innerText(".pl-dialogue"), /Moyenne réelle des 3 mois précédents : 250,00\s*€/);
+    await page.fill('.pl-dialogue input[aria-label="Montant mensuel"]', "100");
+    await page.click('.pl-dialogue button:has-text("Enregistrer")');
+    await page.waitForSelector(".pl-bud");
+    const v = await page.innerText(".pl-corps");
+    assert.match(v, /Budget du mois\s*100,00\s*€/);
+    assert.match(v, /Consommé\s*80,00\s*€\s*80 % du budget/);
+    assert.match(v, /Restant\s*20,00\s*€/);
+    assert.match(v, /Hors budget\s*30,00\s*€/);
+    // Novembre : pas de budget (il commence en décembre).
+    await page.click('[aria-label="Mois précédent"]');
+    assert.match(await page.innerText(".pl-corps"), /Aucun budget actif ce mois-ci/);
+    await page.click('button:has-text("Revenir à")');
+    // Enveloppes à partir de décembre : la méthode est datée et listée.
+    await page.click('.pl-segment:has-text("Enveloppes")');
+    await page.waitForSelector('.pl-segment[aria-selected="true"]:has-text("Enveloppes")');
+    assert.match(await page.innerText(".pl-corps"), /Historique : Enveloppes depuis décembre 2026/);
+    await page.click('.pl-onglet:has-text("Vue globale")');
+    assert.match(await page.innerText(".pl-corps"), /Budget de décembre[\s\S]*80,00\s*€ \/ 100,00\s*€/);
+    assert.deepEqual(erreurs, []);
+  } finally {
+    await navigateur.close();
+    s.close();
+  }
+});

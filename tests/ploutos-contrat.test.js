@@ -395,3 +395,50 @@ test("revue financière : bornes, comparaison à la période précédente, anoma
   assert.ok(rv.anomalies.some((a) => a.type === "inhabituel" && a.ids.length === 1), "600 € contre une moyenne de 50 €");
   assert.equal(M.revue(e, "annee", "2026-12-07", -1).couvert, "aucun");
 });
+
+test("budgets : par catégorie et par groupe sans double comptage, historique des montants, enveloppes avec report, méthode datée", () => {
+  const e = M.etatVide();
+  const cat = (nom) => e.config.categories.find((c) => c.nom === nom);
+  const courses = cat("Courses alimentaires"), resto = cat("Restaurants");
+  assert.ok(courses && resto && courses.groupe === resto.groupe, "deux catégories du même groupe");
+  const groupe = courses.groupe;
+  let k = 0;
+  const op = (date, montant, categorie) => { const id = "op" + ++k; e.operations[id] = { id, compte: "lcl-courant", date, dateValeur: date, montant, libelle: "x" + k, categorie, source: "import" }; };
+  op("2026-10-03", -20000, courses.id); op("2026-10-12", -5000, resto.id);
+  op("2026-11-04", -26000, courses.id); op("2026-11-20", -3000, resto.id);
+  op("2026-12-02", -10000, courses.id); op("2026-12-05", -4000, resto.id);
+  const t = "2026-12-07T08:00:00Z";
+  M.appliquer(e, { type: "budget", budget: { id: "b1", cible: courses.id, niveau: "categorie" }, montant: 25000, depuis: "2026-10", id: "a1", t });
+  M.appliquer(e, { type: "budget", budget: { id: "b2", cible: groupe, niveau: "groupe" }, montant: 10000, depuis: "2026-10", id: "a2", t });
+  // Le budget du groupe ne recompte pas les courses (qui ont leur propre budget).
+  let b = M.budgetMois(e, "2026-11");
+  assert.equal(b.methode, "categories");
+  const l = (x, id) => x.lignes.find((y) => y.id === id);
+  assert.equal(l(b, "b1").depense, 26000); assert.equal(l(b, "b1").depasse, true); assert.equal(l(b, "b1").reste, -1000);
+  assert.equal(l(b, "b2").depense, 3000, "restaurants seulement");
+  assert.equal(b.total.depense, 29000);
+  assert.equal(b.horsBudget.valeur, 0);
+  // Changer le montant à partir de décembre ne réécrit pas novembre.
+  M.appliquer(e, { type: "budget", budget: { id: "b1", cible: courses.id, niveau: "categorie" }, montant: 30000, depuis: "2026-12", id: "a3", t });
+  assert.equal(l(M.budgetMois(e, "2026-11"), "b1").montant, 25000);
+  assert.equal(l(M.budgetMois(e, "2026-12"), "b1").montant, 30000);
+  // Enveloppes à partir de novembre : le reste d'octobre (méthode par catégorie) n'est pas reporté.
+  M.appliquer(e, { type: "methode-budget", methode: "enveloppes", depuis: "2026-11", id: "a4", t });
+  assert.equal(M.methodeBudget(e, "2026-10"), "categories");
+  b = M.budgetMois(e, "2026-11");
+  assert.equal(l(b, "b1").report, 0); assert.equal(l(b, "b2").report, 0);
+  // Décembre : courses dépassées en novembre → pas de report négatif ; groupe : 100 − 30 = 70 reportés.
+  b = M.budgetMois(e, "2026-12");
+  assert.equal(l(b, "b1").report, 0);
+  assert.equal(l(b, "b2").report, 7000);
+  assert.equal(l(b, "b2").disponible, 17000);
+  assert.equal(b.total.budget, 47000);
+  // Arrêter le budget du groupe à partir de décembre : les restaurants passent hors budget.
+  M.appliquer(e, { type: "budget", budget: { id: "b2", cible: groupe, niveau: "groupe" }, montant: null, depuis: "2026-12", id: "a5", t });
+  b = M.budgetMois(e, "2026-12");
+  assert.deepEqual(b.lignes.map((x) => x.id), ["b1"]);
+  assert.equal(b.horsBudget.valeur, 4000);
+  assert.equal(b.horsBudget.ids.length, 1);
+  assert.equal(M.budgetMois(e, "2026-11").lignes.length, 2, "novembre garde ses deux budgets");
+  assert.equal(M.budgetMois(e, "2026-09").couvert, "aucun");
+});

@@ -36,6 +36,7 @@ const I = {
   reglages: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>',
   revue: '<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/>',
   prevision: '<path d="M3 17l5-5 4 3 4-6"/><path d="M16 9l5-3" stroke-dasharray="2 2.5"/><path d="M3 21h18"/>',
+  budgets: '<path d="M4 7h16v12H4z"/><path d="M4 7l3-4h10l3 4"/><path d="M9 12h6"/>',
   recurrents: '<path d="M17 2l4 4-4 4"/><path d="M3 11V9a3 3 0 0 1 3-3h15"/><path d="M7 22l-4-4 4-4"/><path d="M21 13v2a3 3 0 0 1-3 3H3"/>',
   alerte: '<path d="M12 3 2 20h20z"/><path d="M12 10v4M12 17h.01"/>', fleche: '<path d="m9 6 6 6-6 6"/>',
 };
@@ -119,9 +120,9 @@ async function faire(action, { redessiner = true } = {}) {
 
 /* ---------------------------------------------------------------- Structure */
 // Fintech Premium : barre latérale sur ordinateur, pastilles en haut sur téléphone (la barre NEXUS occupe le bas).
-// Budgets arrivera avec P3 ; Importer et Paramètres sont des boutons à part.
-const ONGLETS = [["apercu", "Vue globale", "apercu"], ["operations", "Opérations", "operations"], ["recurrents", "Récurrents", "recurrents"], ["prevision", "Prévision", "prevision"], ["revue", "Revue", "revue"], ["epargne", "Épargne", "epargne"], ["comptes", "Comptes", "comptes"]];
-const TITRES = { apercu: "Vue globale", operations: "Opérations", recurrents: "Récurrents et abonnements", prevision: "Prévision de trésorerie", revue: "Revue financière", epargne: "Épargne", comptes: "Comptes", importer: "Importer des relevés", reglages: "Paramètres" };
+// Importer et Paramètres sont des boutons à part.
+const ONGLETS = [["apercu", "Vue globale", "apercu"], ["budgets", "Budgets", "budgets"], ["operations", "Opérations", "operations"], ["recurrents", "Récurrents", "recurrents"], ["prevision", "Prévision", "prevision"], ["revue", "Revue", "revue"], ["epargne", "Épargne", "epargne"], ["comptes", "Comptes", "comptes"]];
+const TITRES = { apercu: "Vue globale", budgets: "Budgets", operations: "Opérations", recurrents: "Récurrents et abonnements", prevision: "Prévision de trésorerie", revue: "Revue financière", epargne: "Épargne", comptes: "Comptes", importer: "Importer des relevés", reglages: "Paramètres" };
 const MOIS_NOMS = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre"];
 function vue() {
   if (!P.racine) {
@@ -161,7 +162,7 @@ function dessiner() {
     case "cle": corps = vueCle(); break;
     case "ancienne-cle": corps = vueAncienneCle(); break;
     case "erreur": corps = carte("Coffre indisponible", null, el("p", null, P.erreur || "Erreur inconnue."), el("button", { class: "pl-btn", type: "button", onclick: () => location.reload() }, "Recharger")); break;
-    default: corps = ({ apercu: vueApercu, operations: vueOperations, recurrents: vueRecurrents, prevision: vuePrevision, revue: vueRevue, epargne: vueEpargne, comptes: vueComptes, importer: vueImporter, reglages: vueReglages }[P.onglet] || vueApercu)();
+    default: corps = ({ apercu: vueApercu, budgets: vueBudgets, operations: vueOperations, recurrents: vueRecurrents, prevision: vuePrevision, revue: vueRevue, epargne: vueEpargne, comptes: vueComptes, importer: vueImporter, reglages: vueReglages }[P.onglet] || vueApercu)();
   }
   const recherche = pret ? el("label", { class: "pl-cherche-haut" }, ICONE(I.recherche),
     el("input", { type: "search", placeholder: "Rechercher une opération", "aria-label": "Rechercher une opération", value: P.onglet === "operations" ? P.filtres.q : "",
@@ -401,6 +402,7 @@ function vueApercu() {
   return el("div", { class: "pl-pile" },
     hero,
     alertes.length ? el("div", { class: "pl-alertes" }, alertes) : null,
+    carteBudgetMois(etat, m),
     el("div", { class: "pl-grille" },
       el("section", { class: "pl-carte pl-mois-carte" },
         el("div", { class: "pl-carte-tete" }, el("h2", null, "Bilan du mois"), navigateurMois(dessiner)),
@@ -1007,6 +1009,109 @@ function editerObjectif(o) {
     }, true]]);
 }
 
+/* ---------------------------------------------------------------- Budgets (spec 7.6, 7.7)
+   Montants mensuels par catégorie ou par groupe, avec historique ; méthode « par catégorie » ou « enveloppes » (report du
+   non-consommé). Aucune IA : la seule aide est la moyenne réelle des 3 mois précédents, affichée comme telle. */
+const nomMethode = (m) => M.METHODES_BUDGET[m] || m;
+function moyenne3(etat, cible, niveau, mois) {
+  const ops = Object.values(etat.operations), vals = [];
+  for (let i = 1; i <= 3; i++) {
+    const m = decalerMois(mois, -i), dans = ops.filter((o) => M.moisDe(etat, o) === m);
+    if (!dans.length) continue;
+    const r = M.indicateurs(etat, dans), x = niveau === "groupe" ? r.parGroupe[cible] : r.parCategorie[cible];
+    vals.push(x ? x.valeur : 0);
+  }
+  return vals.length ? { valeur: Math.round(vals.reduce((t, v) => t + v, 0) / vals.length), mois: vals.length } : null;
+}
+function ligneBudget(l, mois, { compact = false } = {}) {
+  const part = l.disponible > 0 ? Math.min(1, l.depense / l.disponible) : l.depense > 0 ? 1 : 0;
+  return el("li", { class: "pl-bud" + (l.depasse ? " depasse" : "") },
+    el("div", { class: "pl-bud-tete" },
+      el("b", null, l.nom), l.niveau === "groupe" ? puce("Groupe", "", "Toutes les catégories du groupe qui n'ont pas leur propre budget") : null,
+      el("span", { class: "pl-bud-chiffres" }, el("span", { class: "pl-montant" }, euros(l.depense)), el("span", { class: "pl-doux" }, " / " + euros(l.disponible)))),
+    el("div", { class: "pl-obj-barre", role: "img", "aria-label": euros(l.depense) + " dépensés sur " + euros(l.disponible) }, el("span", { style: "width:" + (part * 100).toFixed(1) + "%" })),
+    el("div", { class: "pl-bud-pied" },
+      el("span", { class: l.depasse ? "negatif" : "pl-doux" }, l.depasse ? "Dépassé de " + euros(-l.reste) : "Reste " + euros(l.reste)),
+      l.report ? el("span", { class: "pl-doux" }, "dont " + euros(l.report) + " reportés") : null,
+      compact ? null : el("span", { class: "pl-bud-actions" },
+        el("button", { type: "button", class: "pl-lien", onclick: () => justifier(l.nom + " · " + nomMois(mois), l.ids, "Dépenses de la période rattachées à ce budget.") }, "Justifier"),
+        el("button", { type: "button", class: "pl-lien", onclick: () => editerBudget(l, mois) }, "Modifier"))));
+}
+function vueBudgets() {
+  const etat = E();
+  if (P.filtres.periode !== "mois") P.filtres.periode = "mois";
+  const m = moisChoisi(), b = M.budgetMois(etat, m), aucun = !(etat.config.budgets || []).length;
+  const methodes = [...(etat.config.methodesBudget || [])];
+  const kpi = (titre, valeur, ton, sous, ids) => el(ids ? "button" : "div", { type: ids ? "button" : null, class: "pl-kpi", onclick: ids ? () => justifier(titre + " · " + nomMois(m), ids, "") : null },
+    el("span", { class: "pl-kpi-nom" }, titre), el("b", { class: "pl-montant " + (ton || "") }, valeur), sous ? el("span", { class: "pl-kpi-sous" }, sous) : null,
+    ids ? el("span", { class: "pl-justifier" }, "Justifier ", ICONE(I.fleche)) : null);
+  return el("div", { class: "pl-pile" },
+    el("div", { class: "pl-revue-barre" },
+      navigateurMois(dessiner),
+      el("div", { class: "pl-segments", role: "tablist", "aria-label": "Méthode de budget" }, Object.keys(M.METHODES_BUDGET).map((v) =>
+        el("button", { type: "button", role: "tab", class: "pl-segment", "aria-selected": b.methode === v ? "true" : "false",
+          onclick: async () => { if (v === b.methode) return; await faire({ type: "methode-budget", methode: v, depuis: m }); avis(nomMethode(v) + " à partir de " + nomMois(m).toLowerCase() + "."); } }, nomMethode(v))))),
+    el("p", { class: "pl-doux pl-note" }, b.methode === "enveloppes"
+      ? "Enveloppes : ce qui n'est pas dépensé un mois passe au mois suivant. Un dépassement ne se reporte pas."
+      : "Par catégorie : chaque mois repart du montant prévu, le reste n'est pas reporté.",
+      methodes.length ? " Historique : " + methodes.map((x) => nomMethode(x.methode) + " depuis " + nomMois(x.depuis).toLowerCase()).join(", ") + "." : ""),
+    b.couvert !== "complet" && !aucun ? el("div", { class: "pl-encart miel" }, el("b", null, b.couvert === "aucun" ? "Aucun relevé sur ce mois." : "Mois couvert en partie."),
+      el("span", null, " Les dépenses ne portent que sur ce qui a été importé.")) : null,
+    aucun ? carte("Aucun budget pour l'instant", null,
+      el("p", { class: "pl-doux" }, "Fixe un montant mensuel pour une catégorie (ex. Courses alimentaires) ou pour un groupe entier (ex. Loisirs). PLOUTOS affiche ce qui est dépensé, ce qui reste et les dépassements. Pour t'aider, la moyenne réelle des 3 mois précédents est proposée."),
+      el("button", { type: "button", class: "cmd pl-principal", onclick: () => editerBudget(null, m) }, ICONE(I.plus), "Créer un budget"))
+      : el("div", { class: "pl-pile" },
+        el("div", { class: "pl-kpis" },
+          kpi("Budget du mois", b.lignes.length ? euros(b.total.budget) : "aucun", "", b.lignes.some((l) => l.report) ? "dont " + euros(b.lignes.reduce((t, l) => t + l.report, 0)) + " reportés" : null),
+          kpi("Consommé", euros(b.total.depense), "", b.total.budget > 0 ? Math.round(b.total.depense / b.total.budget * 100) + " % du budget" : null, b.lignes.flatMap((l) => l.ids)),
+          kpi(b.total.reste < 0 ? "Dépassement" : "Restant", euros(Math.abs(b.total.reste)), b.total.reste < 0 ? "negatif" : "positif", b.lignes.filter((l) => l.depasse).length ? b.lignes.filter((l) => l.depasse).length + " budget(s) dépassé(s)" : null),
+          kpi("Hors budget", euros(b.horsBudget.valeur), "", "dépenses sans budget ce mois", b.horsBudget.ids)),
+        carte("Budgets de " + nomMois(m).toLowerCase(), el("button", { type: "button", class: "pl-lien", onclick: () => editerBudget(null, m) }, "+ Budget"),
+          b.lignes.length ? el("ul", { class: "pl-buds" }, b.lignes.map((l) => ligneBudget(l, m))) : el("p", { class: "pl-doux" }, "Aucun budget actif ce mois-ci."),
+          el("p", { class: "pl-doux pl-note" }, "Solde bancaire ≠ budget : le solde des comptes est dans Vue globale ; ici, seulement les dépenses du mois (date de débit, virements internes exclus) face aux montants prévus."))));
+}
+function editerBudget(l, mois) {
+  const etat = E();
+  const groupes = etat.config.groupes.filter((g) => g.type === "depense" && !g.archive);
+  const cible = el("select", { "aria-label": "Catégorie ou groupe", disabled: !!l },
+    groupes.map((g) => el("optgroup", { label: g.nom },
+      el("option", { value: "g:" + g.id, selected: l && l.niveau === "groupe" && l.cible === g.id }, "Tout le groupe " + g.nom),
+      etat.config.categories.filter((c) => c.groupe === g.id && !c.archivee && !c.masquee).map((c) => el("option", { value: c.id, selected: l && l.niveau !== "groupe" && l.cible === c.id }, c.nom)))));
+  const montant = el("input", { type: "text", inputmode: "decimal", value: l ? String(l.montant / 100).replace(".", ",") : "", placeholder: "ex. 250", "aria-label": "Montant mensuel" });
+  const depuis = el("input", { type: "month", value: mois, "aria-label": "À partir de" });
+  const aide = el("p", { class: "pl-doux" });
+  const lire = () => { const v = cible.value; return v.startsWith("g:") ? { cible: v.slice(2), niveau: "groupe" } : { cible: v, niveau: "categorie" }; };
+  const majAide = () => { const x = lire(), moy = moyenne3(etat, x.cible, x.niveau, depuis.value || mois);
+    aide.textContent = moy ? "Moyenne réelle des " + moy.mois + " mois précédents : " + euros(moy.valeur) + " par mois." : "Pas de relevé sur les 3 mois précédents : pas de moyenne."; };
+  cible.addEventListener("change", majAide); depuis.addEventListener("change", majAide); majAide();
+  const enregistrer = async (f, arreter) => {
+    const x = lire(), c = arreter ? null : M.centimes(montant.value), d = depuis.value;
+    if (!/^\d{4}-\d{2}$/.test(d)) return avis("Mois de départ invalide.", true);
+    if (!arreter && (c == null || c <= 0)) return avis("Montant invalide.", true);
+    const existant = !l && (etat.config.budgets || []).find((b) => b.cible === x.cible && (b.niveau || "categorie") === x.niveau);
+    f(); await faire({ type: "budget", budget: { id: l ? l.id : existant ? existant.id : "b" + uid(), cible: x.cible, niveau: x.niveau }, montant: c, depuis: d });
+    avis(arreter ? "Budget arrêté à partir de " + nomMois(d).toLowerCase() + "." : "Budget enregistré à partir de " + nomMois(d).toLowerCase() + ".");
+  };
+  dialogue(l ? "Modifier le budget · " + l.nom : "Nouveau budget", el("div", { class: "pl-form" },
+    el("label", null, "Catégorie ou groupe", cible), el("label", null, "Montant mensuel (€)", montant), aide,
+    el("label", null, "À partir de", depuis),
+    el("p", { class: "pl-doux" }, "Les mois précédents gardent leur ancien montant.")), [
+    ["Annuler", (f) => f()],
+    ...(l ? [["Arrêter à partir de ce mois", (f) => enregistrer(f, true), false, true]] : []),
+    ["Enregistrer", (f) => enregistrer(f, false), true]]);
+}
+function carteBudgetMois(etat, m) {
+  const b = M.budgetMois(etat, m);
+  if (!b.lignes.length) return null;
+  const tri = [...b.lignes].sort((x, y) => (y.depasse - x.depasse) || (y.depense / (y.disponible || 1)) - (x.depense / (x.disponible || 1))).slice(0, 4);
+  return carte("Budget de " + nomMois(m, false).toLowerCase(), el("button", { type: "button", class: "pl-lien", onclick: () => aller("budgets") }, "Détail"),
+    el("dl", { class: "pl-calcul" },
+      el("dt", null, "Consommé"), el("dd", null, euros(b.total.depense) + " / " + euros(b.total.budget)),
+      el("dt", null, b.total.reste < 0 ? "Dépassement" : "Restant"), el("dd", { class: b.total.reste < 0 ? "negatif" : "" }, euros(Math.abs(b.total.reste))),
+      el("dt", null, "Hors budget"), el("dd", null, euros(b.horsBudget.valeur))),
+    el("ul", { class: "pl-buds" }, tri.map((l) => ligneBudget(l, m, { compact: true }))));
+}
+
 /* ---------------------------------------------------------------- Récurrents et abonnements (spec 7.12, 7.13, 7.19)
    Détection statistique (moteur M.recurrentes), sans IA. Les dates à venir sont estimées et le disent. */
 const FREQ_COURTE = { hebdomadaire: "/ sem.", mensuelle: "/ mois", bimestrielle: "/ 2 mois", trimestrielle: "/ trim.", semestrielle: "/ 6 mois", annuelle: "/ an" };
@@ -1108,7 +1213,10 @@ function vueRevue() {
     carte("Objectifs d'épargne", el("button", { type: "button", class: "pl-lien", onclick: () => aller("epargne") }, "Gérer"),
       rv.objectifs.liste.length ? el("ul", { class: "pl-revue-obj" }, rv.objectifs.liste.map((o) => el("li", null, el("b", null, o.nom), " · " + euros(o.affecte) + " / " + euros(o.cible) + (o.atteint ? " · atteint" : o.effortMensuel ? " · effort " + euros(o.effortMensuel) + " / mois" : ""))))
         : el("p", { class: "pl-doux" }, "Aucun objectif."),
-      el("p", { class: "pl-doux" }, "Budget par catégorie : non défini pour l'instant, les écarts au budget apparaîtront quand les budgets seront créés.")),
+      (() => { if (P.revue.type !== "mois") return el("p", { class: "pl-doux" }, "Budgets : mensuels, voir la revue du mois.");
+        const bm = M.budgetMois(etat, rv.periode.du.slice(0, 7));
+        return bm.lignes.length ? el("p", { class: "pl-doux" }, "Budgets : " + euros(bm.total.depense) + " dépensés sur " + euros(bm.total.budget) + (bm.lignes.some((l) => l.depasse) ? " · dépassés : " + bm.lignes.filter((l) => l.depasse).map((l) => l.nom + " (+" + euros(-l.reste) + ")").join(", ") : " · aucun dépassement") + " · hors budget " + euros(bm.horsBudget.valeur) + ".")
+          : el("p", { class: "pl-doux" }, "Budgets : aucun budget défini pour ce mois (onglet Budgets)."); })()),
     carte("Anomalies à vérifier", el("span", { class: "pl-doux" }, rv.anomalies.length + " point" + (rv.anomalies.length > 1 ? "s" : "")),
       rv.anomalies.length ? el("ul", { class: "pl-revue-anom" }, rv.anomalies.map((a) => el("li", null,
         a.ids.length ? el("button", { type: "button", class: "pl-lien", onclick: () => justifier(a.texte, a.ids, "") }, a.texte) : el("span", null, a.texte))))

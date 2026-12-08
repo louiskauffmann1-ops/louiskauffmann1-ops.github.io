@@ -939,7 +939,9 @@ M.appliquer = function (etat, action) {
     case "fusionner": {  // une catégorie utilisée ne disparaît pas : ses opérations et règles passent dans une autre
       for (const o of Object.values(ops)) if (o.categorie === action.source) { o.categorie = action.cible; out.ids.push(o.id); }
       for (const r of cfg.regles) if (r.action.categorie === action.source) r.action.categorie = action.cible;
-      for (const b of cfg.budgets) if (b.cible === action.source) b.cible = action.cible;
+      // Un budget de la catégorie fusionnée passe à la cible, sauf si la cible a déjà le sien (sinon double comptage).
+      cfg.budgets = (cfg.budgets || []).filter((b) => !(b.cible === action.source && (b.niveau || "categorie") === "categorie" && cfg.budgets.some((x) => x.cible === action.cible && (x.niveau || "categorie") === "categorie")));
+      for (const b of cfg.budgets) if (b.cible === action.source && (b.niveau || "categorie") === "categorie") b.cible = action.cible;
       const c = cfg.categories.find((x) => x.id === action.source);
       if (c) c.archivee = true;
       ent.resume = `Catégorie ${c ? c.nom : ""} fusionnée dans ${resumeCategorie(etat, action.cible)} (${out.ids.length} opérations)`;
@@ -993,6 +995,28 @@ M.appliquer = function (etat, action) {
     case "hypotheses": {
       cfg.hypotheses = { ...M.hypothesesParDefaut(), ...(cfg.hypotheses || {}), ...action.hypotheses };
       ent.resume = "Hypothèses de prévision modifiées";
+      break;
+    }
+    case "budget": {  // créer un budget, ou changer son montant à partir d'un mois (null : arrêté à partir de ce mois)
+      cfg.budgets = [...(cfg.budgets || [])];
+      const b = action.budget, i = cfg.budgets.findIndex((x) => x.id === b.id), avant = i > -1 ? cfg.budgets[i] : null;
+      const historique = ((avant && avant.historique) || []).filter((h) => h.depuis !== action.depuis)
+        .concat({ depuis: action.depuis, montant: action.montant == null ? null : action.montant, t: action.t || null }).sort((x, y) => x.depuis.localeCompare(y.depuis));
+      const nouvel = { ...(avant || {}), id: b.id, cible: b.cible, niveau: b.niveau || "categorie", historique };
+      if (i > -1) cfg.budgets[i] = nouvel; else cfg.budgets.push(nouvel);
+      const nom = nouvel.niveau === "groupe" ? (M.groupe(etat, b.cible) || { nom: b.cible }).nom : (M.categorie(etat, b.cible) || { nom: b.cible }).nom;
+      ent.resume = (action.montant == null ? "Budget arrêté : " : avant ? "Budget modifié : " : "Budget créé : ") + nom + " à partir de " + action.depuis;
+      break;
+    }
+    case "budget-supprimer": {  // pour une erreur de saisie ; pour arrêter un budget, mettre son montant à null
+      cfg.budgets = (cfg.budgets || []).filter((x) => x.id !== action.budgetId);
+      ent.resume = "Budget supprimé";
+      break;
+    }
+    case "methode-budget": {
+      cfg.methodesBudget = (cfg.methodesBudget || []).filter((x) => x.depuis !== action.depuis)
+        .concat({ depuis: action.depuis, methode: action.methode, t: action.t || null }).sort((x, y) => x.depuis.localeCompare(y.depuis));
+      ent.resume = "Méthode de budget : " + (M.METHODES_BUDGET[action.methode] || action.methode) + " à partir de " + action.depuis;
       break;
     }
     case "objectif-supprimer": {
@@ -1460,6 +1484,67 @@ M.prevision = function (etat, auj, horizon = 90) {
 
 /** Revue financière (spec 7.20) : une période (semaine, mois, trimestre, année) comparée à la précédente de même durée.
  *  Tous les chiffres viennent de M.indicateurs (mêmes formules partout) ; les anomalies sont des faits vérifiables. */
+/** Budgets (spec 7.6, 7.7). Un budget vise une catégorie ou un groupe de dépenses. Son montant mensuel a un historique :
+ *  un changement vaut à partir d'un mois, le passé n'est jamais réécrit ; un montant null arrête le budget à partir de ce mois.
+ *  Méthodes : « categories » (budget classique, chaque mois repart de son montant) et « enveloppes » (ce qui n'est pas
+ *  consommé un mois passe au mois suivant, un dépassement ne se reporte pas). L'historique des méthodes est gardé.
+ *  Une catégorie qui a son propre budget sort du budget de son groupe : une dépense n'est jamais comptée deux fois. */
+const moisPlus = (m, n) => new Date(Date.UTC(Number(m.slice(0, 4)), Number(m.slice(5, 7)) - 1 + n, 1)).toISOString().slice(0, 7);
+M.METHODES_BUDGET = { categories: "Par catégorie", enveloppes: "Enveloppes" };
+const parDepuis = (a, b) => a.depuis.localeCompare(b.depuis);
+M.methodeBudget = function (etat, mois) {
+  let m = "categories";
+  for (const x of [...(etat.config.methodesBudget || [])].sort(parDepuis)) if (x.depuis <= mois) m = x.methode;
+  return m;
+};
+M.montantBudget = function (b, mois) {
+  let v = null;
+  for (const h of [...(b.historique || [])].sort(parDepuis)) if (h.depuis <= mois) v = h.montant;
+  return v;
+};
+M.budgetMois = function (etat, mois) {
+  const ops = Object.values(etat.operations), budgets = etat.config.budgets || [];
+  const cache = {};
+  const ind = (m) => cache[m] ||= M.indicateurs(etat, ops.filter((o) => M.moisDe(etat, o) === m));
+  const actifs = (m) => budgets.filter((b) => M.montantBudget(b, m) != null);
+  const propres = (m) => new Set(actifs(m).filter((b) => b.niveau !== "groupe").map((b) => b.cible));
+  const consomme = (b, m) => {
+    const r = ind(m);
+    if (b.niveau !== "groupe") { const x = r.parCategorie[b.cible]; return x ? { valeur: x.valeur, ids: [...x.ids] } : { valeur: 0, ids: [] }; }
+    const p = propres(m), out = { valeur: 0, ids: [] };
+    for (const [k, x] of Object.entries(r.parCategorie)) {
+      const c = M.categorie(etat, k);
+      if (c && c.groupe === b.cible && !p.has(k)) { out.valeur += x.valeur; out.ids.push(...x.ids); }
+    }
+    return out;
+  };
+  const premiere = ops.reduce((x, o) => { const m = M.moisDe(etat, o); return m < x ? m : x; }, "9999-12");
+  const methode = M.methodeBudget(etat, mois);
+  const nomDe = (b) => b.niveau === "groupe" ? (M.groupe(etat, b.cible) || { nom: b.cible }).nom : (M.categorie(etat, b.cible) || { nom: b.cible }).nom;
+  const lignes = actifs(mois).map((b) => {
+    const montant = M.montantBudget(b, mois);
+    let report = 0;
+    if (methode === "enveloppes") {
+      const debut = [...(b.historique || [])].sort(parDepuis)[0].depuis;
+      let m = debut > premiere ? debut : premiere, garde = 0;
+      while (m < mois && garde++ < 120) {
+        const v = M.montantBudget(b, m);
+        report = M.methodeBudget(etat, m) === "enveloppes" && v != null ? Math.max(0, report + v - consomme(b, m).valeur) : 0;
+        m = moisPlus(m, 1);
+      }
+    }
+    const c = consomme(b, mois), disponible = montant + report;
+    return { id: b.id, cible: b.cible, niveau: b.niveau || "categorie", nom: nomDe(b), montant, report, disponible,
+      depense: c.valeur, ids: c.ids, reste: disponible - c.valeur, depasse: c.valeur > disponible };
+  }).sort((a, b) => b.disponible - a.disponible);
+  const r = ind(mois), dansBudget = new Set(lignes.flatMap((l) => l.ids));
+  const total = { budget: lignes.reduce((t, l) => t + l.disponible, 0), depense: lignes.reduce((t, l) => t + l.depense, 0) };
+  total.reste = total.budget - total.depense;
+  return { mois, methode, lignes, total, depensesMois: { valeur: r.depenses.valeur, ids: r.depenses.ids },
+    horsBudget: { valeur: r.depenses.valeur - total.depense, ids: r.depenses.ids.filter((id) => !dansBudget.has(id)) },
+    couvert: !ops.length || mois < premiere ? "aucun" : mois === premiere ? "partiel" : "complet", premiere: ops.length ? premiere : null };
+};
+
 M.bornesRevue = function (type, auj, decalage = 0) {
   const [a, m] = auj.split("-").map(Number), fin = (an, mo) => new Date(Date.UTC(an, mo, 0)).toISOString().slice(0, 10);
   if (type === "semaine") {
