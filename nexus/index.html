@@ -649,7 +649,7 @@ kbd {
 }
 </style>
 <link rel="stylesheet" href="noir-tech.css?v=3">
-<link rel="stylesheet" href="console-noir.css?v=43">
+<link rel="stylesheet" href="console-noir.css?v=44">
 </head>
 <body>
 <div class="ambiance" aria-hidden="true"><div class="balayage"></div>
@@ -3854,15 +3854,64 @@ function vueMacro(d) {
       (m.non_couverts || []).length ? el("span", null, " Non couverts : " + m.non_couverts.join(" ")) : null),
     piedInfo("Eurostat · BCE", "lu " + sync(d) + (ko ? " · " + ko + " en panne" : ""), ko ? "alerte" : fraicheur().etat === "ok" ? "ok" : "alerte"));
 }
+/* Suivi d'événements (spec 8.10) : un sujet suivi dans le temps. Les articles du fil et de la bibliothèque qui
+   contiennent ses mots-clés sont proposés, jamais ajoutés d'office : un rapprochement reste une proposition tant
+   qu'il n'est pas accepté, et peut être retiré. Jalons datés et notes saisis à la main. Sur cet appareil (nexus-suivis). */
+const lireSuivis = () => lireJson("nexus-suivis", []);
+let suiviOuvert = null;
+function vueSuivis(d) {
+  const suivis = lireSuivis();
+  const changer = (id, f) => { const l = lireSuivis(), x = l.find((y) => y.id === id); if (x) f(x); garderJson("nexus-suivis", l); rendre(); };
+  const nom = el("input", { type: "text", maxlength: 60, placeholder: "Événement à suivre (ex. Budget 2027)", "aria-label": "Événement à suivre" });
+  const mots = el("input", { type: "text", maxlength: 200, placeholder: "Mots-clés, séparés par des virgules", "aria-label": "Mots-clés du suivi" });
+  const creer = el("form", { class: "cr-form", onsubmit: (e) => { e.preventDefault(); if (!nom.value.trim() || !motsListe(mots.value).length) return avis("Nom et au moins un mot-clé.", true);
+    const id = "s" + Date.now().toString(36); garderJson("nexus-suivis", [...lireSuivis(), { id, nom: nom.value.trim(), mots: mots.value, cree: jourParis(new Date()), articles: [], ignores: [], jalons: [], note: "" }]); suiviOuvert = id; rendre(); } },
+    nom, mots, el("button", { class: "nt-btn", type: "submit" }, "Suivre"));
+  const sv = suivis.find((x) => x.id === suiviOuvert) || suivis[0];
+  if (!sv) return carte("pheme", "pheme", "Suivi d'événements", creer, el("div", { class: "nt-vide" }, "Aucun événement suivi.", el("span", { class: "sous" }, "Un suivi regroupe dans le temps les articles, dates et notes d'un même sujet.")));
+  const regle = { mots: sv.mots };
+  const deja = new Set(sv.articles.map((a) => a.lien)), ignores = new Set(sv.ignores || []);
+  const candidats = [...articlesDe(d), ...lireBiblio()].filter((a, i, l) => l.findIndex((b) => b.lien === a.lien) === i)
+    .filter((a) => !deja.has(a.lien) && !ignores.has(a.lien) && correspond(regle, a));
+  const accepter = (a) => changer(sv.id, (x) => x.articles.push({ lien: a.lien, titre: a.titre, source: a.source, date: a.date || "", ajoute: jourParis(new Date()), mots: motsListe(sv.mots).filter((m) => sansAccent(a.titre + " " + (a.resume || "")).includes(m)) }));
+  const texteJ = el("input", { type: "text", maxlength: 120, placeholder: "Jalon (ex. Vote à l'Assemblée)", "aria-label": "Texte du jalon" });
+  const dateJ = el("input", { type: "date", value: jourParis(new Date()), "aria-label": "Date du jalon" });
+  const frise = [...sv.articles.map((a) => ({ type: "article", date: (a.date || a.ajoute || "").slice(0, 10), a })), ...(sv.jalons || []).map((j) => ({ type: "jalon", date: j.date, j }))]
+    .sort((x, y) => (y.date || "").localeCompare(x.date || ""));
+  return carte("pheme", "pheme", "Suivi d'événements",
+    el("div", { class: "sc-tete" },
+      el("select", { "aria-label": "Événement suivi", onchange: (e) => { suiviOuvert = e.target.value; rendre(); } }, suivis.map((x) => el("option", { value: x.id, selected: x.id === sv.id }, x.nom + " (" + x.articles.length + ")"))),
+      el("span", { class: "sc-meta" }, "mots-clés : " + motsListe(sv.mots).join(", ") + " · suivi depuis le " + sv.cree.slice(8, 10) + "/" + sv.cree.slice(5, 7)),
+      el("button", { type: "button", class: "nt-lien", onclick: () => { const l = lireSuivis().filter((y) => y.id !== sv.id); garderJson("nexus-suivis", l); suiviOuvert = null; avis("Suivi supprimé."); rendre(); } }, "Ne plus suivre")),
+    el("h3", { class: "sous-titre" }, "Proposés", el("span", { class: "meta" }, " " + (candidats.length || "aucun"))),
+    candidats.length ? el("ul", { class: "sv-liste" }, candidats.slice(0, 12).map((a) => el("li", null,
+      el("span", { class: "sv-t" }, lien(a.lien, { class: "nt-lien" }, a.titre), el("small", null, [a.source, a.date ? ilYa(a.date) : "", "rapprochement par mots-clés, à confirmer"].filter(Boolean).join(" · "))),
+      el("button", { type: "button", class: "nt-lien", onclick: () => accepter(a) }, "Ajouter"),
+      el("button", { type: "button", class: "nt-lien", onclick: () => changer(sv.id, (x) => { x.ignores = [...(x.ignores || []), a.lien].slice(-300); }) }, "Ignorer"))))
+      : el("div", { class: "nt-vide" }, "Aucun nouvel article du fil ou de la bibliothèque ne contient ces mots-clés."),
+    el("h3", { class: "sous-titre" }, "Chronologie"),
+    frise.length ? el("ol", { class: "sv-frise" }, frise.map((x) => el("li", { class: x.type },
+      el("span", { class: "sv-date num" }, x.date ? x.date.slice(8, 10) + "/" + x.date.slice(5, 7) + "/" + x.date.slice(2, 4) : "sans date"),
+      x.type === "article" ? el("span", { class: "sv-t" }, lien(x.a.lien, { class: "nt-lien" }, x.a.titre), el("small", null, x.a.source + (x.a.mots && x.a.mots.length ? " · mots : " + x.a.mots.join(", ") : " · ajouté à la main")))
+        : el("span", { class: "sv-t" }, el("b", null, x.j.texte), el("small", null, "jalon saisi")),
+      el("button", { type: "button", class: "nt-lien", "aria-label": "Retirer de la chronologie", onclick: () => changer(sv.id, (s2) => { if (x.type === "article") { s2.articles = s2.articles.filter((y) => y.lien !== x.a.lien); s2.ignores = [...(s2.ignores || []), x.a.lien]; } else s2.jalons = s2.jalons.filter((y) => y !== s2.jalons.find((z) => z.date === x.j.date && z.texte === x.j.texte)); }) }, "✕"))))
+      : el("div", { class: "nt-vide" }, "Chronologie vide : ajoute des articles proposés ou un jalon."),
+    el("form", { class: "cr-form", onsubmit: (e) => { e.preventDefault(); if (!texteJ.value.trim() || !dateJ.value) return; changer(sv.id, (x) => { x.jalons = [...(x.jalons || []), { date: dateJ.value, texte: texteJ.value.trim() }]; }); } },
+      dateJ, texteJ, el("button", { class: "nt-btn", type: "submit" }, "Ajouter un jalon")),
+    el("textarea", { class: "px-b-note", rows: 3, placeholder: "Notes personnelles sur cet événement", "aria-label": "Notes du suivi", onchange: (e) => changer(sv.id, (x) => { x.note = e.target.value.slice(0, 4000); }) }, sv.note || ""),
+    el("details", { class: "dp-details" }, el("summary", null, "Suivre un autre événement"), creer),
+    el("p", { class: "hx-note" }, "Seuls le titre, le lien, la source et la date des articles sont gardés, jamais leur contenu. Les propositions viennent du fil et de la bibliothèque actuels ; un article ignoré n'est plus proposé. Sur cet appareil."));
+}
 function vuePheme(d) {
   vuePx = lirePref("nexus-pheme-vue", vuePx);
   const regles = lireJson("nexus-veille", []), vus = lireJson("nexus-veille-vus", {}), arts = articlesDe(d);
   const nouveaux = regles.filter((r) => r.active).reduce((t, r) => t + arts.filter((a) => correspond(r, a) && !(vus[r.id] || []).includes(a.lien)).length, 0);
-  const onglets = el("div", { class: "hx-barre", style: "margin-bottom:14px" }, segment([["fil", "Fil"], ["veille", "Veille", nouveaux || null], ["biblio", "Bibliothèque", lireBiblio().filter((x) => !x.archive).length || null], ["calendrier", "Calendrier éco"], ["macro", "Macro"]], vuePx, (v) => { vuePx = v; garderPref("nexus-pheme-vue", v); rendre(); }, "Vue de PHÉMÈ"));
+  const onglets = el("div", { class: "hx-barre", style: "margin-bottom:14px" }, segment([["fil", "Fil"], ["veille", "Veille", nouveaux || null], ["biblio", "Bibliothèque", lireBiblio().filter((x) => !x.archive).length || null], ["suivis", "Suivis", lireSuivis().length || null], ["calendrier", "Calendrier éco"], ["macro", "Macro"]], vuePx, (v) => { vuePx = v; garderPref("nexus-pheme-vue", v); rendre(); }, "Vue de PHÉMÈ"));
   if (vuePx === "veille") return el("div", { class: "px" }, onglets, vueVeille(d));
   if (vuePx === "biblio") return el("div", { class: "px" }, onglets, vueBibliotheque());
   if (vuePx === "calendrier") return el("div", { class: "px" }, onglets, vueCalendrierEco(d));
   if (vuePx === "macro") return el("div", { class: "px" }, onglets, vueMacro(d));
+  if (vuePx === "suivis") return el("div", { class: "px" }, onglets, vueSuivis(d));
   return el("div", { class: "px" }, onglets, vueFil(d));
 }
 function vueFil(d) {
