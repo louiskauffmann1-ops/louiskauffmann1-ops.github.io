@@ -1,6 +1,6 @@
 // NEXUS : garde la page en cache pour l'ouvrir hors connexion, toujours en version fraîche si le réseau répond.
-const CACHE = "nexus-v54";
-const FICHIERS = ["./", "index.html", "manifest.webmanifest", "icone.svg", "icone-180.png", "icone-192.png", "icone-512.png", "noir-tech.css?v=3", "console-noir.css?v=33",
+const CACHE = "nexus-v55";
+const FICHIERS = ["./", "index.html", "manifest.webmanifest", "icone.svg", "icone-180.png", "icone-192.png", "icone-512.png", "noir-tech.css?v=3", "console-noir.css?v=34",
   "ploutos.css?v=10", "ploutos-moteur.js?v=10", "ploutos-coffre.js?v=5", "ploutos.js?v=12", "ares-moteur.js?v=3"];
 
 self.addEventListener("install", (e) => {

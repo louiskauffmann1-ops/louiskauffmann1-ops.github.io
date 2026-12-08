@@ -649,7 +649,7 @@ kbd {
 }
 </style>
 <link rel="stylesheet" href="noir-tech.css?v=3">
-<link rel="stylesheet" href="console-noir.css?v=33">
+<link rel="stylesheet" href="console-noir.css?v=34">
 </head>
 <body>
 <div class="ambiance" aria-hidden="true"><div class="balayage"></div>
@@ -3563,7 +3563,7 @@ const cfgAres = () => AX().config(lireJson("nexus-ares-config", null));
 const attrAres = (j) => AX().attribution(j, lireJson("nexus-ares-attribution", {}));
 const MODES_MUSCLES = [["classement", "Classement"], ["volume", "Volume"], ["intensite", "Intensité"], ["frequence", "Fréquence"], ["derniere", "Dernière séance"], ["temps", "Temps écoulé"]];
 const PERIODES_MUSCLES = [["semaine", "Cette semaine"], ["precedente", "Semaine dernière"], ["4sem", "4 semaines"], ["mois", "Ce mois"]];
-let musclesChoix = { mode: "classement", periode: "semaine", choisi: null, histo: "niveau", histoSemaines: 12, reglages: false, attribution: false };
+let musclesChoix = { isole: false, mode: "classement", periode: "semaine", choisi: null, histo: "niveau", histoSemaines: 12, reglages: false, attribution: false };
 const COULEUR_NIVEAU = () => Object.fromEntries(AX().NIVEAUX.map(([k, , c]) => [k, c]));
 function bornesMuscles(p, auj) {
   const A = AX(), l = A.lundi(auj);
@@ -3614,7 +3614,49 @@ function carteMusculaire(couleurs, titres, choisi, choisir) {
     s("svg", { viewBox: "0 0 120 212", role: "group", "aria-label": "Carte musculaire, vue de " + titre },
       ...CORPS[cote].flatMap((z) => z[2] === 60 && z[1] === "e" ? [forme(z, false)] : [forme(z, false), forme(z, true)])),
     el("figcaption", null, titre));
-  return el("div", { class: "ax-silhouette" }, vue("face", "face"), vue("dos", "dos"));
+  const realiste = lirePref("nexus-ares-style", "tech") === "realiste";
+  return el("div", { class: "ax-silhouette" + (realiste ? " realiste" : "") }, realiste ? filtreFibres() : null, vue("face", "face"), vue("dos", "dos"));
+}
+/* Style réaliste en 2D : fibres musculaires (bruit orienté) et ombrage, par-dessus la couleur du niveau. */
+function filtreFibres() {
+  return s("svg", { width: 0, height: 0, style: "position:absolute", "aria-hidden": "true" }, s("defs", null,
+    s("filter", { id: "ax-fibres", x: "-5%", y: "-5%", width: "110%", height: "110%" },
+      s("feTurbulence", { type: "fractalNoise", baseFrequency: "0.9 0.07", numOctaves: 2, seed: 3, result: "bruit" }),
+      s("feColorMatrix", { in: "bruit", type: "matrix", values: "0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 -2.2 1.35", result: "fibres" }),
+      s("feComposite", { in: "fibres", in2: "SourceAlpha", operator: "in", result: "fibresClip" }),
+      s("feGaussianBlur", { in: "SourceAlpha", stdDeviation: 2.2, result: "flou" }),
+      s("feComposite", { in: "SourceAlpha", in2: "flou", operator: "out", result: "bord" }),
+      s("feFlood", { "flood-color": "#000", "flood-opacity": 0.45, result: "noir" }),
+      s("feComposite", { in: "noir", in2: "bord", operator: "in", result: "ombre" }),
+      s("feMerge", null, s("feMergeNode", { in: "SourceGraphic" }), s("feMergeNode", { in: "fibresClip" }), s("feMergeNode", { in: "ombre" })))));
+}
+/* Mode 3D chargé à la demande (three.js ~140 ko compressé), seulement si on le choisit. */
+let troisDPromesse = null;
+function chargerTroisD() {
+  return troisDPromesse ||= new Promise((ok, ko) => {
+    const charger = (src) => new Promise((o, k) => { const e = el("script", { src }); e.onload = o; e.onerror = () => k(new Error(src)); document.head.append(e); });
+    charger("vendor/three-ares.min.js?v=1").then(() => charger("ares-3d.js?v=1")).then(ok, (e) => { troisDPromesse = null; ko(e); });
+  });
+}
+function zoneCarteMuscles(out, titres, ch, choisir, redessiner) {
+  const mode = lirePref("nexus-ares-carte", "2d"), style = lirePref("nexus-ares-style", "tech");
+  const barre = el("div", { class: "ax-carte-barre" },
+    segment([["2d", "2D"], ["3d", "3D"]], mode, (v) => { garderPref("nexus-ares-carte", v); redessiner(); }, "Mode de la carte"),
+    segment([["tech", "Technologique"], ["realiste", "Réaliste"]], style, (v) => { garderPref("nexus-ares-style", v); redessiner(); }, "Style anatomique"));
+  if (mode !== "3d") return el("div", null, barre, carteMusculaire(out, titres, ch.choisi, choisir));
+  if (!window.AresTroisD) {
+    chargerTroisD().then(redessiner, () => { avis("Le modèle 3D n'a pas pu se charger ; carte 2D affichée.", true); garderPref("nexus-ares-carte", "2d"); redessiner(); });
+    return el("div", null, barre, el("div", { class: "ax-3d" }, el("div", { class: "ax-3d-attente" }, "Chargement du modèle 3D…")));
+  }
+  if (!AresTroisD.disponible()) return el("div", null, barre, el("p", { class: "ax-mu-note" }, "Cet appareil ne permet pas le rendu 3D (WebGL) : carte 2D affichée."), carteMusculaire(out, titres, ch.choisi, choisir));
+  const zone = el("div", { class: "ax-3d" });
+  AresTroisD.monter(zone, { couleurs: out, titres, choisi: ch.choisi, choisir, style, isole: ch.isole });
+  return el("div", null, barre, zone,
+    el("div", { class: "ax-3d-actions" },
+      el("button", { type: "button", class: "nt-lien", onclick: () => AresTroisD.reinitialiser() }, "Revenir à la vue de face"),
+      el("button", { type: "button", class: "nt-lien", "aria-pressed": String(!!ch.isole), disabled: !ch.choisi, onclick: () => { ch.isole = !ch.isole; redessiner(); } }, ch.isole ? "Afficher tous les muscles" : "Isoler le muscle choisi"),
+      el("span", { class: "ax-src" }, ch.choisi ? "Choisi : " + AX().NOMS[ch.choisi] : "Glisser pour tourner, molette ou pincement pour zoomer, clic sur un muscle pour le choisir.")),
+    el("p", { class: "ax-src" }, "Modèle fait maison (formes simplifiées, pas un atlas médical). Deltoïdes, obliques et rhomboïdes sont dessinés à part mais comptés dans leur groupe Hevy."));
 }
 function vueMuscles(a, d) {
   const j = a.journal;
@@ -3646,7 +3688,7 @@ function vueMuscles(a, d) {
       el("div", { class: "hx-barre ap-barre" }, segment(MODES_MUSCLES, ch.mode, (v) => { ch.mode = v; redessiner(); }, "Mode d'analyse"),
         ["derniere", "temps"].includes(ch.mode) ? null : segment(PERIODES_MUSCLES, ch.periode, (v) => { ch.periode = v; redessiner(); }, "Période")),
       propose ? el("p", { class: "ax-propose" }, "Objectifs par muscle : proposition de départ (séries de travail par semaine). Modifie-les dans « Objectifs et seuils » : le classement dépend de tes objectifs.") : null,
-      el("div", { class: "ax-mu-corps" }, el("div", null, carteMusculaire(out, titres, ch.choisi, choisir), legende), tableau),
+      el("div", { class: "ax-mu-corps" }, el("div", null, zoneCarteMuscles(out, titres, ch, choisir, redessiner), legende), tableau),
       cl.nonClassees || cl.incertaines ? el("p", { class: "ax-mu-note" }, [cl.nonClassees ? cl.nonClassees + " série(s) d'exercices non classifiés, non évaluées" : null, cl.incertaines ? cl.incertaines + " série(s) à classification incertaine (Hevy : « autre »)" : null].filter(Boolean).join(" · ") + ". Corrige-les dans « Muscles des exercices ».") : null,
       el("p", { class: "ax-mu-note" }, "Période : " + b.nom + " (" + fmtJour.format(new Date(b.du + "T12:00:00")) + " – " + fmtJour.format(new Date(b.au + "T12:00:00")) + "). Un niveau élevé ne dit rien de la récupération ni de la santé ; ▲ = plus de " + cfg.depassement + " % de l'objectif."),
       piedInfo("Calculé sur cet appareil", "Hevy " + sync(d), fraicheur().etat === "ok" ? "ok" : "alerte")),
