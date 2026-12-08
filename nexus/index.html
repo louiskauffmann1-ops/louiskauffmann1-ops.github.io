@@ -649,7 +649,7 @@ kbd {
 }
 </style>
 <link rel="stylesheet" href="noir-tech.css?v=3">
-<link rel="stylesheet" href="console-noir.css?v=31">
+<link rel="stylesheet" href="console-noir.css?v=32">
 </head>
 <body>
 <div class="ambiance" aria-hidden="true"><div class="balayage"></div>
@@ -3917,6 +3917,152 @@ function carteCorps(redessiner) {
           el("span", null, el("b", null, nbArr(x.valeur, 1) + " " + t[2]), " ", el("button", { type: "button", class: "nt-lien", "aria-label": "Supprimer la mesure", onclick: () => { const b = lireJson("nexus-ares-corps", base); b.mesures = b.mesures.filter((y) => y.id !== x.id); garderJson("nexus-ares-corps", b); redessiner(); } }, "✕"))); }))) : null,
     el("p", { class: "ax-mu-note" }, "Saisie manuelle, sur cet appareil. Les estimations (balance à impédance, formules) sont marquées comme telles. Les photos de progression ne sont pas proposées : elles ne seraient pas assez protégées ici."));
 }
+/* ---------- ARÈS : accueil personnalisable (spec 9.5) et cycles physiques (9.23) ----------
+   nexus-ares-accueil : { actif, configs: [{ id, nom, widgets: [...] }] } ; par défaut, peu de cartes.
+   nexus-ares-cycles : [{ id, nom, type, du, au, versions: [{ depuis, poids, calories, proteines, seances, performance }], notes }].
+   Les objectifs d'un cycle sont versionnés : une modification s'applique à partir du jour choisi, jamais au passé. */
+const TYPES_CYCLE = [["masse", "Prise de masse"], ["seche", "Perte de masse grasse"], ["recompo", "Recomposition"], ["maintien", "Maintien"], ["force", "Force"], ["performance", "Performance"], ["perso", "Objectif personnalisé"]];
+const accueilAresDefaut = () => ({ actif: "standard", configs: [{ id: "standard", nom: "Standard", widgets: ["semaine", "historique", "records", "seances"] }] });
+let accueilAresEdition = false;
+function cyclesAres() { return lireJson("nexus-ares-cycles", []); }
+function cycleAu(iso) { return cyclesAres().filter((c) => c.du <= iso && (!c.au || c.au >= iso)).sort((x, y) => y.du.localeCompare(x.du))[0] || null; }
+const versionCycle = (c, iso) => AX().objectifDate(c.versions, iso) || c.versions[0] || {};
+/** Bilan d'un cycle : séances (Hevy) vs fréquence visée au prorata des jours, poids début/fin, calories moyennes vs objectif du jour. */
+function bilanCycle(a, c, auj) {
+  const A = AX(), fin = c.au && c.au < auj ? c.au : auj, jours = [];
+  for (let x = c.du; x <= fin; x = decalerJour(x, 1)) jours.push(x);
+  const seancesJour = {};
+  if (a.journal) for (const s2 of a.journal.seances) seancesJour[s2.date] = (seancesJour[s2.date] || 0) + 1;
+  else if (a.calendrier) for (const j of a.calendrier.jours) seancesJour[j.date] = j.seances;
+  const depuisLu = a.journal ? a.journal.depuis : a.calendrier ? a.calendrier.depuis : null;
+  const lus = jours.filter((x) => depuisLu && x >= depuisLu);
+  const seances = lus.reduce((t, x) => t + (seancesJour[x] || 0), 0);
+  const vise = lus.reduce((t, x) => { const v = versionCycle(c, x).seances; return v ? t + v / 7 : t; }, 0);
+  const poids = (lireJson("nexus-ares-corps", { mesures: [] }).mesures || []).filter((m) => m.type === "poids" && m.date >= c.du && m.date <= fin).sort((x, y) => x.date.localeCompare(y.date));
+  const nut = lireJson("nexus-ares-nutrition", null), cal = [], ecarts = [];
+  if (nut) for (const x of jours) { const v = nut.jours[x] && nut.jours[x].cal; if (v == null) continue; cal.push(v); const o = versionCycle(c, x).calories; if (o) ecarts.push(v - o); }
+  const moy = (v) => v.length ? v.reduce((t, x) => t + x, 0) / v.length : null;
+  return { jours: jours.length, lus: lus.length, seances, vise: Math.round(vise * 10) / 10, poidsDebut: poids[0] || null, poidsFin: poids.length > 1 ? poids[poids.length - 1] : null,
+    calories: moy(cal), joursNutrition: cal.length, ecartCalories: moy(ecarts), enCours: !c.au || c.au >= auj };
+}
+function carteCycles(a, d, redessiner) {
+  const auj = jourParis(new Date()), cycles = cyclesAres().sort((x, y) => y.du.localeCompare(x.du)), courant = cycleAu(auj);
+  const garder = (c) => { garderJson("nexus-ares-cycles", c); redessiner(); };
+  const champ = (type, nom, val, extra = {}) => el("input", { type, value: val ?? "", "aria-label": nom, placeholder: extra.placeholder || "—", step: "any", min: type === "number" ? 0 : null, ...extra });
+  const formulaire = (c) => {
+    const v = c ? versionCycle(c, auj) : {};
+    const nom = champ("text", "Nom du cycle", c ? c.nom : "", { placeholder: "ex. Prise de masse hiver", maxlength: 60 });
+    const type = el("select", { "aria-label": "Type de cycle" }, TYPES_CYCLE.map(([k, n]) => el("option", { value: k, selected: c ? c.type === k : k === "masse" }, n)));
+    const du = champ("date", "Début du cycle", c ? c.du : auj), au = champ("date", "Fin du cycle", c ? c.au : "");
+    const poids = champ("number", "Poids visé (kg)", v.poids), calories = champ("number", "Calories visées par jour", v.calories), proteines = champ("number", "Protéines visées (g par jour)", v.proteines);
+    const seances = champ("number", "Séances visées par semaine", v.seances), perf = champ("text", "Objectif de performance", v.performance, { placeholder: "ex. squat 120 kg × 5", maxlength: 80 });
+    const depuis = champ("date", "Nouveaux objectifs à partir du", auj);
+    return el("form", { class: "ax-cycle-form", onsubmit: (e) => { e.preventDefault();
+      if (!du.value) return avis("Indique la date de début.", true);
+      if (au.value && au.value < du.value) return avis("La fin doit suivre le début.", true);
+      const ver = { poids: parseFloat(poids.value) || null, calories: parseFloat(calories.value) || null, proteines: parseFloat(proteines.value) || null, seances: parseFloat(seances.value) || null, performance: perf.value.trim() || null };
+      const liste = cyclesAres();
+      if (c) { const x = liste.find((y) => y.id === c.id); x.nom = nom.value.trim() || x.nom; x.type = type.value; x.au = au.value || null;
+        const d0 = depuis.value && depuis.value > x.du ? depuis.value : null; x.versions = [...x.versions.filter((y) => (y.depuis || null) !== d0), { depuis: d0, ...ver }].sort((p, q) => (p.depuis || "").localeCompare(q.depuis || "")); }
+      else liste.push({ id: "y" + Date.now().toString(36), nom: nom.value.trim() || TYPES_CYCLE.find(([k]) => k === type.value)[1], type: type.value, du: du.value, au: au.value || null, versions: [{ depuis: null, ...ver }] });
+      cycleEdition = null; garder(liste); avis(c ? "Cycle mis à jour ; les jours d'avant gardent leurs objectifs." : "Cycle créé.");
+    } },
+      el("div", { class: "ax-obj-grille" }, el("label", null, "Nom", nom), el("label", null, "Type", type), c ? null : el("label", null, "Début", du), el("label", null, "Fin (facultatif)", au),
+        el("label", null, "Poids visé (kg)", poids), el("label", null, "Calories / jour", calories), el("label", null, "Protéines (g / jour)", proteines), el("label", null, "Séances / semaine", seances), el("label", null, "Performance", perf),
+        c ? el("label", null, "Objectifs valables à partir du", depuis) : null),
+      el("div", { class: "ax-obj-pied" }, el("button", { type: "submit", class: "nt-btn" }, c ? "Enregistrer" : "Créer le cycle"), el("button", { type: "button", class: "nt-lien", onclick: () => { cycleEdition = null; redessiner(); } }, "Annuler")));
+  };
+  const ligne = (c) => { const b = bilanCycle(a, c, auj), v = versionCycle(c, b.enCours ? auj : c.au);
+    return el("li", { class: "ax-cycle" + (b.enCours ? " courant" : "") },
+      el("div", { class: "ax-cycle-t" }, el("b", null, c.nom), el("small", null, TYPES_CYCLE.find(([k]) => k === c.type)[1] + " · du " + jourCourt(c.du) + (c.au ? " au " + jourCourt(c.au) : ", sans date de fin") + (b.enCours ? " · en cours" : " · terminé"))),
+      el("ul", { class: "ax-exo-chiffres" },
+        el("li", null, el("span", null, "Séances (Hevy)"), el("b", { class: "num" }, b.lus ? b.seances + (b.vise ? " / " + nbFr(b.vise) + " visées" : "") : "non disponible")),
+        el("li", null, el("span", null, "Poids"), el("b", { class: "num" }, b.poidsDebut ? nbArr(b.poidsDebut.valeur, 1) + " kg" + (b.poidsFin ? " → " + nbArr(b.poidsFin.valeur, 1) + " kg" : "") + (v.poids ? " (visé " + nbArr(v.poids, 1) + ")" : "") : "aucune pesée")),
+        el("li", null, el("span", null, "Calories moyennes"), el("b", { class: "num" }, b.calories != null ? nbArr(b.calories) + " kcal (" + b.joursNutrition + " j)" + (b.ecartCalories != null ? ", écart " + (b.ecartCalories >= 0 ? "+" : "") + nbArr(b.ecartCalories) : "") : "non disponible")),
+        v.performance ? el("li", null, el("span", null, "Performance visée"), el("b", null, v.performance)) : null),
+      c.versions.length > 1 ? el("p", { class: "ax-mu-note" }, "Objectifs modifiés : " + c.versions.filter((x) => x.depuis).map((x) => "le " + jourCourt(x.depuis)).join(", ") + ". Chaque jour est comparé à l'objectif valable ce jour-là.") : null,
+      el("div", { class: "ax-obj-pied" }, b.enCours ? el("button", { type: "button", class: "nt-lien", onclick: () => { cycleEdition = c.id; redessiner(); } }, "Modifier") : null,
+        b.enCours ? el("button", { type: "button", class: "nt-lien", onclick: () => { const l = cyclesAres(); l.find((y) => y.id === c.id).au = auj; garder(l); avis("Cycle terminé aujourd'hui."); } }, "Terminer aujourd'hui") : null,
+        el("button", { type: "button", class: "nt-lien", onclick: () => { garder(cyclesAres().filter((y) => y.id !== c.id)); avis("Cycle supprimé."); } }, "Supprimer")),
+      cycleEdition === c.id ? formulaire(c) : null); };
+  return carte("ares", "ares", "Cycles physiques",
+    cycles.length ? el("ul", { class: "ax-cycles" }, cycles.map(ligne)) : el("div", { class: "nt-vide" }, "Aucun cycle. Un cycle fixe une période et ses objectifs (poids, calories, fréquence, performance)."),
+    cycleEdition === "nouveau" ? formulaire(null) : el("button", { type: "button", class: "nt-btn", style: "margin-top:12px;align-self:flex-start;width:fit-content", onclick: () => { cycleEdition = "nouveau"; redessiner(); } }, "Nouveau cycle"),
+    el("p", { class: "ax-mu-note" }, "Un cycle terminé n'est plus modifiable : ses bilans restent ceux de l'époque. Les cycles sont gardés sur cet appareil" + (courant ? "." : " ; aucun n'est en cours.")));
+}
+let cycleEdition = null;
+function zoneCycles(a, d) { return carteCycles(a, d, () => { const z = $("ax-cycles"); if (z) z.replaceChildren(zoneCycles(a, d)); }); }
+/* Widgets de l'accueil : chacun dit sa source et n'affiche rien d'inventé. */
+function widgetsAres(a, d, base) {
+  const A = AX(), auj = jourParis(new Date());
+  const indispo = (titre, texte) => carte("ares", "ares", titre, el("div", { class: "nt-indispo" }, el("span", { style: "font-family:var(--nt-mono);color:var(--nt-texte-3)" }, "○"), texte));
+  const nut = lireJson("nexus-ares-nutrition", null), rec = lireJson("nexus-ares-recup", null), corps = lireJson("nexus-ares-corps", { mesures: [] });
+  const moy7 = (b, c) => b ? A.moyennes(b.jours, [c], decalerJour(auj, -6), auj)[c] : null;
+  return [
+    ["semaine", "Objectif hebdomadaire, volume et temps", () => base.semaine],
+    ["historique", "Historique 8 semaines", () => base.tendance],
+    ["records", "Records", () => base.records],
+    ["seances", "Dernières séances", () => base.seances],
+    ["muscles", "Carte musculaire", () => { if (!a.journal) return indispo("Carte musculaire", "Classement non disponible : détail des séries Hevy absent.");
+      const cfg = cfgAres(), attr = attrAres(a.journal), cl = A.classement(a.journal, attr, cfg, A.lundi(auj), auj), c = COULEUR_NIVEAU();
+      const out = {}, titres = {}; for (const x of cl.lignes) { out[x.muscle] = x.niveau ? c[x.niveau] : null; titres[x.muscle] = x.nom; }
+      return carte("ares", "ares", "Carte musculaire", el("div", { class: "ax-mini-carte" }, carteMusculaire(out, titres, null, () => { garderPref("nexus-ares-onglet", "muscles"); rendre(); })),
+        piedCarte("Voir les muscles", () => { garderPref("nexus-ares-onglet", "muscles"); rendre(); }, "Classement, cette semaine", "ok")); }],
+    ["progression", "Progression", () => { if (!a.journal) return indispo("Progression", "Non disponible sans le détail des séances Hevy.");
+      const cfg = cfgAres(), attr = attrAres(a.journal), l = A.lundi(auj), p = (du, au) => Object.values(A.stats(a.journal, attr, cfg, du, au).muscles).reduce((t, x) => t + x.directes, 0);
+      const ton = (du, au) => a.journal.seances.filter((x) => x.date >= du && x.date <= au).reduce((t, x) => t + A.tonnage(x, attr), 0);
+      const r = [A.plusJours(l, -28), A.plusJours(l, -1)], v = [A.plusJours(l, -56), A.plusJours(l, -29)], lu = a.journal.depuis <= v[0];
+      return carte("ares", "ploutos", "Progression", el("ul", { class: "ax-exo-chiffres" },
+        el("li", null, el("span", null, "Séries de travail, 4 sem. / 4 d'avant"), el("b", { class: "num" }, p(...r) + " / " + (lu ? p(...v) : "non lu"))),
+        el("li", null, el("span", null, "Tonnage, 4 sem. / 4 d'avant"), el("b", { class: "num" }, kg(ton(...r)) + " / " + (lu ? kg(ton(...v)) + " kg" : "non lu")))),
+        el("p", { class: "ax-mu-note" }, "Semaines complètes seulement. Plus de volume n'est pas un objectif en soi.")); }],
+    ["nutrition", "Nutrition", () => { const x = moy7(nut, "cal"), o = nut && A.objectifDate(nut.objectifs, auj);
+      return x ? carte("ares", "ares", "Nutrition", el("div", { class: "ax-n-kpi" }, el("div", null, el("span", null, "Calories · moy. 7 j"), el("b", { class: "num" }, nbArr(x.moyenne) + " kcal"), el("small", null, x.n + " j renseignés" + (o && o.cal ? " · objectif " + nbArr(o.cal) : "")))),
+        piedCarte("Nutrition", () => { garderPref("nexus-ares-onglet", "nutrition"); rendre(); }, "MyFitnessPal (import)", "ok")) : indispo("Nutrition", "Aucune donnée MyFitnessPal sur 7 jours."); }],
+    ["sommeil", "Sommeil", () => { const x = moy7(rec, "sommeil");
+      return x ? carte("ares", "ares", "Sommeil", el("div", { class: "ax-n-kpi" }, el("div", null, el("span", null, "Durée · moy. 7 j (ARÈS)"), el("b", { class: "num" }, dureeFr(x.moyenne)), el("small", null, x.n + " nuit(s) renseignée(s)"))),
+        piedCarte("Récupération", () => { garderPref("nexus-ares-onglet", "recup"); rendre(); }, "Garmin (import)", "ok")) : indispo("Sommeil", "Aucune nuit importée de Garmin sur 7 jours."); }],
+    ["recuperation", "Récupération", () => { const f = moy7(rec, "fcRepos"), v = moy7(rec, "vfc"), dj = a.derniere_seance ? -joursEntre(a.derniere_seance) : null;
+      return carte("ares", "ares", "Récupération", el("ul", { class: "ax-exo-chiffres" },
+        el("li", null, el("span", null, "FC au repos · moy. 7 j"), el("b", { class: "num" }, f ? nbArr(f.moyenne) + " bpm" : "non disponible")),
+        el("li", null, el("span", null, "VFC · moy. 7 j"), el("b", { class: "num" }, v ? nbArr(v.moyenne) + " ms" : "non disponible")),
+        el("li", null, el("span", null, "Depuis la dernière séance"), el("b", null, dj == null ? "non disponible" : dj + " j"))),
+        el("p", { class: "ax-mu-note" }, "Pas de score de récupération.")); }],
+    ["poids", "Poids", () => { const mm = A.moyenneMobile(corps.mesures.filter((x) => x.type === "poids"), 7), x = mm[mm.length - 1];
+      return x ? carte("ares", "ares", "Poids", el("div", { class: "ax-n-kpi" }, el("div", null, el("span", null, "Dernière pesée · " + jourCourt(x.date)), el("b", { class: "num" }, nbArr(x.valeur, 1) + " kg"), el("small", null, "moyenne mobile 7 j : " + nbArr(x.moyenne, 1) + " kg (" + x.n + " pesée(s))"))),
+        mm.length > 1 ? courbePoids(mm.slice(-30)) : null) : indispo("Poids", "Aucune pesée enregistrée."); }],
+    ["cycle", "Cycle physique", () => { const c = cycleAu(auj); if (!c) return indispo("Cycle physique", "Aucun cycle en cours.");
+      const b = bilanCycle(a, c, auj);
+      return carte("ares", "ares", "Cycle : " + c.nom, el("ul", { class: "ax-exo-chiffres" },
+        el("li", null, el("span", null, "Période"), el("b", null, "jour " + b.jours + (c.au ? " · fin " + jourCourt(c.au) : ""))),
+        el("li", null, el("span", null, "Séances"), el("b", { class: "num" }, b.seances + (b.vise ? " / " + nbFr(b.vise) : "")))),
+        piedCarte("Cycles", () => { garderPref("nexus-ares-onglet", "entrainement"); rendre(); setTimeout(() => $("ax-cycles")?.scrollIntoView({ block: "start" }), 50); }, "ARÈS", "ok")); }],
+  ];
+}
+function vueAccueilAres(a, d, base) {
+  const conf = lireJson("nexus-ares-accueil", null) || accueilAresDefaut(), W = widgetsAres(a, d, base);
+  const actif = conf.configs.find((c) => c.id === conf.actif) || conf.configs[0];
+  const garder = (c) => { garderJson("nexus-ares-accueil", c); rendre(); };
+  const cartes = actif.widgets.map((id) => W.find(([k]) => k === id)).filter(Boolean).map(([, , f]) => f());
+  const barre = el("div", { class: "hx-barre ap-barre" },
+    conf.configs.length > 1 ? segment(conf.configs.map((c) => [c.id, c.nom]), actif.id, (v) => garder({ ...conf, actif: v }), "Configuration de l'accueil") : null,
+    el("button", { type: "button", class: "nt-lien", "aria-expanded": String(accueilAresEdition), onclick: () => { accueilAresEdition = !accueilAresEdition; rendre(); } }, accueilAresEdition ? "Terminer" : "Personnaliser"));
+  let edition = null;
+  if (accueilAresEdition) {
+    const maj = (f) => { const c = JSON.parse(JSON.stringify(conf)); f(c, c.configs.find((x) => x.id === actif.id)); garder(c); };
+    const nom = el("input", { type: "text", value: actif.nom, maxlength: 30, "aria-label": "Nom de la configuration", onchange: (e) => maj((c, x) => { x.nom = e.target.value.trim() || x.nom; }) });
+    edition = el("div", { class: "nt-carte ax-accueil-ed", style: "--m:var(--nt-ares)" },
+      el("div", { class: "ax-obj-pied" }, el("label", null, "Configuration ", nom),
+        el("button", { type: "button", class: "nt-btn", onclick: () => maj((c, x) => { const id = "c" + Date.now().toString(36); c.configs.push({ id, nom: x.nom + " (copie)", widgets: [...x.widgets] }); c.actif = id; }) }, "Dupliquer"),
+        conf.configs.length > 1 ? el("button", { type: "button", class: "nt-lien", onclick: () => maj((c) => { c.configs = c.configs.filter((y) => y.id !== actif.id); c.actif = c.configs[0].id; }) }, "Supprimer cette configuration") : null),
+      el("ul", { class: "ax-wid-liste" }, [...actif.widgets.map((id) => W.find(([k]) => k === id)).filter(Boolean), ...W.filter(([k]) => !actif.widgets.includes(k))].map(([k, n]) => { const i = actif.widgets.indexOf(k);
+        return el("li", null, el("label", null, el("input", { type: "checkbox", checked: i >= 0, onchange: (e) => maj((c, x) => { x.widgets = e.target.checked ? [...x.widgets, k] : x.widgets.filter((y) => y !== k); }) }), n),
+          i >= 0 ? el("span", null, el("button", { type: "button", class: "nt-lien", disabled: i === 0, "aria-label": "Monter " + n, onclick: () => maj((c, x) => { [x.widgets[i - 1], x.widgets[i]] = [x.widgets[i], x.widgets[i - 1]]; }) }, "↑"),
+            el("button", { type: "button", class: "nt-lien", disabled: i === actif.widgets.length - 1, "aria-label": "Descendre " + n, onclick: () => maj((c, x) => { [x.widgets[i + 1], x.widgets[i]] = [x.widgets[i], x.widgets[i + 1]]; }) }, "↓")) : null); })),
+      el("p", { class: "ax-mu-note" }, "Sur cet appareil. Par défaut, l'accueil montre peu de cartes : ajoute seulement ce qui te sert."));
+  }
+  return el("div", null, barre, edition, cartes.length ? el("div", { class: "ax-widgets" }, cartes) : el("div", { class: "nt-vide" }, "Aucune carte dans cette configuration. « Personnaliser » pour en ajouter."));
+}
 function vueAres(d) {
   const a = d.ares;
   if (!a || a.erreur) return el("div", { class: "ax" }, carte("ares", "ares", "Entraînement",
@@ -3961,12 +4107,11 @@ function vueAres(d) {
     a.exercices ? el("div", { id: "ax-exercices" }, carteExercices(a, d)) : null,
     a.calendrier ? el("div", { style: "margin-top:18px", id: "ax-regularite" }, carteRegularite(a, d)) : null,
     a.calendrier ? el("div", { style: "margin-top:18px", id: "ax-periodes" }, carteAnalyseAres(a, d)) : null,
+    el("div", { style: "margin-top:18px", id: "ax-cycles" }, zoneCycles(a, d)),
     !a.exercices && !a.calendrier ? el("div", { class: "nt-vide" }, "Le détail par exercice arrive au prochain passage du tableau de bord.") : null];
   else if (onglet === "nutrition") corps = [el("div", { id: "ax-nutrition" }, vueNutrition(a, d))];
   else if (onglet === "recup") corps = [el("div", { id: "ax-recup" }, vueRecup(a, d))];
-  else corps = [
-    el("div", { class: "ax-grille" }, semaine, tendance),
-    el("div", { class: "ax-grille", style: "margin-top:18px" }, records, seances)];
+  else corps = [vueAccueilAres(a, d, { semaine, tendance, records, seances })];
   return el("div", { class: "ax" },
     el("div", { class: "ax-onglets" }, segment(ONGLETS_ARES, onglet, changer, "Sections d'ARÈS")),
     ...corps);

@@ -936,3 +936,22 @@ html.prive :is(.ax-n-kpi b, .ax-tab td.num, .ax-poids, .ax-barres, .ax-exo-chiff
 .ax-details > summary h2 { margin: 0; font-size: 16px; font-weight: 600; letter-spacing: -.01em; }
 .ax-details > summary .module { font-size: 11px; letter-spacing: .06em; color: var(--nt-texte-3); }
 .ax-corps-form :is(select, input, button), .ax-obj-grille :is(select, input), .ax-obj-pied input, .ax-attr-l select, .ax-choix select { font-size: 13px; }
+
+/* ARÈS : accueil personnalisable, cycles */
+.ax-widgets { display: grid; grid-template-columns: repeat(auto-fill, minmax(380px, 1fr)); gap: 18px; align-items: start; }
+.ax-accueil-ed { margin-bottom: 18px; }
+.ax-accueil-ed input[type=text] { background: var(--nt-surface-haute); color: var(--nt-texte); border: 1px solid var(--nt-bord); border-radius: 6px; padding: 5px 7px; font: inherit; font-size: 13px; }
+.ax-wid-liste { list-style: none; margin: 8px 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 4px 18px; font-size: 13px; }
+.ax-wid-liste li { display: flex; justify-content: space-between; align-items: center; min-height: 32px; border-bottom: 1px solid var(--nt-bord-doux); }
+.ax-wid-liste label { display: inline-flex; gap: 8px; align-items: center; }
+.ax-mini-carte .ax-silhouette { max-width: 260px; margin: 0 auto; }
+.ax-cycles { list-style: none; margin: 0; padding: 0; display: grid; gap: 14px; }
+.ax-cycle { padding: 12px 14px; border: 1px solid var(--nt-bord-doux); border-radius: 8px; }
+.ax-cycle.courant { border-color: color-mix(in srgb, var(--nt-ares) 45%, var(--nt-bord)); }
+.ax-cycle-t { display: flex; flex-direction: column; gap: 2px; margin-bottom: 10px; }
+.ax-cycle-t small { color: var(--nt-texte-3); font-size: 11.5px; }
+.ax-cycle-form { margin-top: 12px; }
+.ax-cycle-form :is(input, select) { background: var(--nt-surface-haute); color: var(--nt-texte); border: 1px solid var(--nt-bord); border-radius: 6px; padding: 5px 7px; font: inherit; font-size: 13px; min-height: 32px; }
+.ax-cycle-form .ax-obj-grille { grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); }
+.ax-cycle-form .ax-obj-grille input[type=text] { width: 140px; }
+@media (max-width: 700px) { .ax-widgets { grid-template-columns: minmax(0, 1fr); } }

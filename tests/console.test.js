@@ -1454,3 +1454,61 @@ test("ARÈS : import MyFitnessPal et Garmin, jours vides jamais à zéro, mesure
     s.close();
   }
 });
+
+test("ARÈS : accueil personnalisable (plusieurs configurations) et cycles physiques versionnés", { skip: !playwright && "Playwright absent" }, async () => {
+  const s = await serveur();
+  const navigateur = await playwright.chromium.launch();
+  try {
+    const page = await navigateur.newPage({ viewport: { width: 1440, height: 900 } });
+    const erreurs = [];
+    page.on("pageerror", (e) => erreurs.push(e.message));
+    await page.clock.install({ time: new Date(MAINTENANT) });
+    const d = donnees();
+    const S = (id, date) => ({ id, titre: "S" + id, date, debut: date + "T17:00:00Z", minutes: 60, exercices: [{ m: "DC", n: "Développé couché", s: [["t", 80, 5, null, null, null]] }] });
+    d.ares = { objectif: 4, derniere_seance: "2026-12-05", semaine: { seances: 1, volume: 5000, minutes: 60 }, semaines: [], records: [], dernieres: [],
+      journal: { depuis: "2026-10-01", complet: false, modeles: { DC: { p: "chest", s: [], type: "weight_reps" } }, seances: [S("a", "2026-12-02"), S("b", "2026-12-05"), S("c", "2026-11-20")] } };
+    await page.addInitScript((x) => { window.NEXUS_DEMO = x; sessionStorage.setItem("nexus-demarre", "1"); }, d);
+    await page.goto(`http://127.0.0.1:${s.address().port}/index.html`);
+    await page.waitForSelector("#appli:not([hidden])");
+    await page.keyboard.press("6");
+    await page.waitForSelector(".ax-widgets");
+    assert.equal(await page.locator(".ax-widgets > .nt-carte").count(), 4, "peu de cartes par défaut");
+    await page.click('button:has-text("Personnaliser")');
+    await page.click('.ax-wid-liste label:has-text("Nutrition") input');
+    assert.match(await page.innerText(".ax-widgets"), /Aucune donnée MyFitnessPal sur 7 jours/);
+    await page.click('.ax-accueil-ed button:has-text("Dupliquer")');
+    await page.click('.ax-wid-liste label:has-text("Records") input');
+    let conf = await page.evaluate(() => JSON.parse(localStorage.getItem("nexus-ares-accueil")));
+    assert.equal(conf.configs.length, 2);
+    assert.deepEqual(conf.configs[0].widgets, ["semaine", "historique", "records", "seances", "nutrition"]);
+    assert.deepEqual(conf.configs[1].widgets, ["semaine", "historique", "seances", "nutrition"]);
+    await page.click('[aria-label="Configuration de l\'accueil"] [role="tab"]:has-text("Standard")');
+    assert.equal(await page.locator(".ax-widgets > .nt-carte").count(), 5);
+    // Cycles : créés dans l'onglet Entraînement.
+    await page.click('.ax-onglets [role="tab"]:has-text("Entraînement")');
+    await page.click('#ax-cycles button:has-text("Nouveau cycle")');
+    await page.fill('[aria-label="Nom du cycle"]', "Prise de masse test");
+    await page.fill('[aria-label="Début du cycle"]', "2026-11-30");
+    await page.fill('[aria-label="Séances visées par semaine"]', "4");
+    await page.click('#ax-cycles button:has-text("Créer le cycle")');
+    let c = await page.innerText("#ax-cycles");
+    // 30 nov.–7 déc. = 8 jours × 4/7 = 4,6 séances visées ; 2 réalisées (Hevy).
+    assert.match(c, /Prise de masse test[\s\S]*Séances \(Hevy\)\s*2 \/ 4,6 visées/);
+    // Nouvel objectif à partir d'aujourd'hui : 7/sem. Passé inchangé : 7 j × 4/7 + 1 j × 7/7 = 5.
+    await page.click('#ax-cycles button:has-text("Modifier")');
+    await page.fill('[aria-label="Séances visées par semaine"]', "7");
+    await page.click('#ax-cycles button:has-text("Enregistrer")');
+    c = await page.innerText("#ax-cycles");
+    assert.match(c, /2 \/ 5 visées/);
+    assert.match(c, /Objectifs modifiés : le lun\. 7 déc\./);
+    // Widget cycle sur l'accueil.
+    await page.click('.ax-onglets [role="tab"]:has-text("Vue d\'ensemble")');
+    assert.equal(await page.locator(".ax-wid-liste").count(), 1, "le mode personnalisation reste ouvert");
+    await page.click('.ax-wid-liste label:has-text("Cycle physique") input');
+    assert.match(await page.innerText(".ax-widgets"), /Cycle : Prise de masse test[\s\S]*jour 8/);
+    assert.deepEqual(erreurs, []);
+  } finally {
+    await navigateur.close();
+    s.close();
+  }
+});
