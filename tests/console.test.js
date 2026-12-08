@@ -1248,6 +1248,75 @@ test("PHÉMÈ : suivi d'événements (propositions par mots-clés, ajout, ignore
   }
 });
 
+test("NEXUS : registre des intégrations (état, synchro, limites, coût ; inconnu quand on ne sait pas)", { skip: !playwright && "Playwright absent" }, async () => {
+  const s = await serveur();
+  const navigateur = await playwright.chromium.launch();
+  try {
+    const page = await navigateur.newPage({ viewport: { width: 1440, height: 900 } });
+    const erreurs = [];
+    page.on("pageerror", (e) => erreurs.push(e.message));
+    await page.clock.install({ time: new Date(MAINTENANT) });
+    const d = donnees();
+    d.pheme.push({ source: "BBC", rubrique: "World", articles: [], erreur: true });
+    await page.addInitScript((x) => { window.NEXUS_DEMO = x; sessionStorage.setItem("nexus-demarre", "1"); }, d);
+    await page.goto(`http://127.0.0.1:${s.address().port}/index.html`);
+    await page.waitForSelector("#appli:not([hidden])");
+    await page.keyboard.press("h");
+    await page.click('#sante-pied button:has-text("Registre des intégrations")');
+    await page.waitForSelector("#fenetre-integrations:not([hidden]) .ir-table");
+    const ligne = (n) => page.innerText(`#integrations-corps tr:has(b:text-is("${n}"))`);
+    assert.match(await ligne("Google (Gmail et Agenda)"), /OK[\s\S]*2 mails/);
+    assert.match(await ligne("Hevy"), /INCONNU[\s\S]*non connecté/);
+    assert.match(await ligne("Flux RSS (FT, Le Monde, BBC)"), /À SURVEILLER[\s\S]*1 flux en panne/);
+    assert.match(await ligne("Banques (relevés)"), /ouvre PLOUTOS/);
+    assert.match(await ligne("Garmin"), /aucun import sur cet appareil[\s\S]*inconnue/);
+    assert.match(await ligne("Claude (Anthropic)"), /aucune IA hors HERMÈS/);
+    await page.keyboard.press("Escape");
+    await page.waitForSelector("#fenetre-integrations", { state: "hidden" });
+    assert.deepEqual(erreurs, []);
+  } finally {
+    await navigateur.close();
+    s.close();
+  }
+});
+
+test("NEXUS : sauvegarde de l'appareil (export vérifié, fichier modifié refusé, aperçu, copie avant restauration)", { skip: !playwright && "Playwright absent" }, async () => {
+  const s = await serveur();
+  const navigateur = await playwright.chromium.launch();
+  try {
+    const page = await navigateur.newPage({ viewport: { width: 1440, height: 900 }, acceptDownloads: true });
+    const erreurs = [];
+    page.on("pageerror", (e) => erreurs.push(e.message));
+    await page.clock.install({ time: new Date(MAINTENANT) });
+    await page.addInitScript((x) => { window.NEXUS_DEMO = x; sessionStorage.setItem("nexus-demarre", "1");
+      if (!sessionStorage.getItem("init")) { sessionStorage.setItem("init", "1"); localStorage.setItem("nexus-routines", JSON.stringify([{ id: "r1", titre: "Routine fictive", frequence: "quotidienne", debut: "2026-12-01" }])); } }, donnees());
+    await page.goto(`http://127.0.0.1:${s.address().port}/index.html`);
+    await page.waitForSelector("#appli:not([hidden])");
+    await page.evaluate(() => ouvrirIntegrations());
+    const [dl] = await Promise.all([page.waitForEvent("download"), page.click('.sv-sauvegarde button:has-text("Exporter")')]);
+    assert.match(dl.suggestedFilename(), /^nexus-sauvegarde-2026-12-07\.json$/);
+    const paquet = JSON.parse(require("fs").readFileSync(await dl.path(), "utf8"));
+    assert.equal(paquet.format, "nexus-appareil");
+    assert.ok(paquet.cles["nexus-routines"].includes("Routine fictive"));
+    assert.ok(!("nexus-demarre" in paquet.cles), "clés passagères exclues");
+    // Fichier modifié : refusé.
+    const abime = { ...paquet, cles: { ...paquet.cles, "nexus-routines": "[]" } };
+    await page.setInputFiles('.sv-sauvegarde input[type="file"]', { name: "abime.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(abime)) });
+    await page.waitForSelector('.sv-zone:has-text("Empreinte invalide")');
+    // On change l'état, puis on restaure le bon fichier : aperçu, copie de l'état actuel, rechargement.
+    await page.evaluate(() => localStorage.setItem("nexus-routines", "[]"));
+    await page.setInputFiles('.sv-sauvegarde input[type="file"]', { name: "ok.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(paquet)) });
+    await page.waitForSelector('.sv-apercu:has-text("1 remplacé(s)")');
+    const [avant] = await Promise.all([page.waitForEvent("download"), page.click('.sv-apercu button:has-text("Restaurer")')]);
+    assert.match(avant.suggestedFilename(), /^nexus-avant-restauration-/);
+    await page.waitForFunction(() => (localStorage.getItem("nexus-routines") || "").includes("Routine fictive"));
+    assert.deepEqual(erreurs, []);
+  } finally {
+    await navigateur.close();
+    s.close();
+  }
+});
+
 test("CHRONOS : routines (prévue, faite, reportée, annulée, bilan prévu / réalisé)", { skip: !playwright && "Playwright absent" }, async () => {
   const s = await serveur();
   const navigateur = await playwright.chromium.launch();

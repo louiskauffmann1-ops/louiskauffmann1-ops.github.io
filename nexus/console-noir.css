@@ -1118,3 +1118,15 @@ html.prive #contacts .ct-nom, html.prive #contacts .ct-fiche { filter: blur(6px)
 .sv-date { min-width: 74px; color: var(--nt-texte-3); font-size: 12px; }
 .sv-frise li { border-left: 2px solid var(--nt-pheme); padding-left: 10px; }
 .sv-frise li.jalon { border-left-color: var(--nt-argent); }
+
+/* Registre des intégrations (spec 13.4) */
+.ir-table { overflow-x: auto; max-height: 70vh; }
+.ir-table table { border-collapse: collapse; width: 100%; font-size: 12.5px; min-width: 980px; }
+.ir-table th, .ir-table td { text-align: left; vertical-align: top; padding: 8px 10px; border-bottom: 1px solid var(--nt-bord); }
+.ir-table th { font: 500 10.5px var(--nt-mono); letter-spacing: .08em; text-transform: uppercase; color: var(--nt-texte-3); position: sticky; top: 0; background: var(--nt-surface); }
+.ir-table td small { display: block; color: var(--nt-texte-2); margin-top: 2px; }
+.ir-etat { font: 500 10.5px var(--nt-mono); letter-spacing: .06em; }
+.ir-table tr.ok .ir-etat { color: var(--nt-ploutos); } .ir-table tr.alerte .ir-etat { color: var(--nt-alerte); } .ir-table tr.panne .ir-etat { color: var(--nt-ares); } .ir-table tr.inconnu .ir-etat { color: var(--nt-texte-3); }
+.sv-sauvegarde { margin-top: 18px; padding-top: 12px; border-top: 1px solid var(--nt-bord); }
+.sv-apercu { margin-top: 10px; font-size: 13px; }
+.sv-doc { margin: 6px 0; padding-left: 20px; display: grid; gap: 4px; font-size: 13px; color: var(--nt-texte-2); }
