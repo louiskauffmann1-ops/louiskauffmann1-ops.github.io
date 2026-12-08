@@ -1700,3 +1700,41 @@ test("HERMÈS : contacts détectés, fiche, espace manuel, doublon avec aperçu,
     s.close();
   }
 });
+
+test("PHÉMÈ : calendrier économique (principales, toutes, source en panne, non disponible)", { skip: !playwright && "Playwright absent" }, async () => {
+  const s = await serveur();
+  const navigateur = await playwright.chromium.launch();
+  try {
+    const page = await navigateur.newPage({ viewport: { width: 1440, height: 900 } });
+    const erreurs = [];
+    page.on("pageerror", (e) => erreurs.push(e.message));
+    await page.clock.install({ time: new Date(MAINTENANT) });
+    const d = donnees();
+    d.calendrier_eco = { source: "Eurostat", page: "https://ec.europa.eu/eurostat/news/release-calendar", jours: 14, evenements: [
+      { date: "2026-12-07", heure: "11:00", titre: "Euro area GDP (exemple)", principal: true, lien: "https://ec.europa.eu/x" },
+      { date: "2026-12-07", heure: null, titre: "Tourism statistics (exemple)", principal: false, lien: null },
+      { date: "2026-12-10", heure: "11:00", titre: "Euro area inflation flash (exemple)", principal: true, lien: null }] };
+    await page.addInitScript((x) => { window.NEXUS_DEMO = x; sessionStorage.setItem("nexus-demarre", "1"); localStorage.setItem("nexus-pheme-vue", "calendrier"); }, d);
+    await page.goto(`http://127.0.0.1:${s.address().port}/index.html`);
+    await page.waitForSelector("#appli:not([hidden])");
+    await page.keyboard.press("5");
+    await page.waitForSelector(".ce-jours");
+    let t = await page.innerText(".px");
+    assert.match(t, /Aujourd'hui[\s\S]*11:00\s*Euro area GDP/i);
+    assert.doesNotMatch(t, /Tourism/);
+    await page.click('[aria-label="Publications affichées"] [role="tab"]:has-text("Toutes")');
+    t = await page.innerText(".px");
+    assert.match(t, /journée\s*Tourism statistics/);
+    assert.match(t, /Eurostat · calendrier officiel des publications/);
+    assert.equal(await page.evaluate(() => localStorage.getItem("nexus-calendrier-eco")), "toutes");
+    // Source en panne : message, pas de calendrier vide.
+    await page.evaluate(() => { donnees.calendrier_eco = { source: "Eurostat", jours: 14, evenements: [], erreur: true }; rendre(); });
+    assert.match(await page.innerText(".px"), /Eurostat n'a pas répondu lors de la dernière mise à jour/);
+    await page.evaluate(() => { donnees.calendrier_eco = undefined; rendre(); });
+    assert.match(await page.innerText(".px"), /Non disponible pour l'instant/);
+    assert.deepEqual(erreurs, []);
+  } finally {
+    await navigateur.close();
+    s.close();
+  }
+});

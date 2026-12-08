@@ -649,7 +649,7 @@ kbd {
 }
 </style>
 <link rel="stylesheet" href="noir-tech.css?v=3">
-<link rel="stylesheet" href="console-noir.css?v=37">
+<link rel="stylesheet" href="console-noir.css?v=38">
 </head>
 <body>
 <div class="ambiance" aria-hidden="true"><div class="balayage"></div>
@@ -3448,13 +3448,38 @@ function vueBibliotheque() {
         : el("div", { class: "nt-vide" }, "Aucun article ouvert depuis la console."),
       el("p", { class: "ax-mu-note" }, "Seuls le titre, le lien et la source sont gardés, jamais le contenu de l'article. Sur cet appareil.")));
 }
+/* Calendrier économique : publications officielles d'Eurostat (iCalendar public, lu par olympe), sans IA,
+   dates et intitulés seulement ; jamais de prévision ni de valeur inventée. */
+function vueCalendrierEco(d) {
+  const c = d.calendrier_eco, tout = lirePref("nexus-calendrier-eco", "principales") === "toutes";
+  if (!c) return carte("pheme", "pheme", "Calendrier économique", el("div", { class: "nt-vide" }, "Non disponible pour l'instant.", el("span", { class: "sous" }, "Le calendrier arrive avec la prochaine mise à jour des données.")));
+  const pied = piedInfo(c.source + " · calendrier officiel des publications", "mis à jour " + sync(d), c.erreur ? "alerte" : fraicheur().etat === "ok" ? "ok" : "alerte");
+  if (c.erreur) return carte("pheme", "pheme", "Calendrier économique", el("div", { class: "nt-vide" }, c.source + " n'a pas répondu lors de la dernière mise à jour.", el("span", { class: "sous" }, "Rien n'est affiché plutôt qu'un calendrier vide trompeur ; nouvel essai à la prochaine mise à jour.")), pied);
+  const evs = c.evenements.filter((e) => tout || e.principal), parJour = new Map();
+  for (const e of evs) { if (!parJour.has(e.date)) parJour.set(e.date, []); parJour.get(e.date).push(e); }
+  const nPrincipales = c.evenements.filter((e) => e.principal).length;
+  return carte("pheme", "pheme", "Calendrier économique",
+    el("div", { class: "hx-barre" }, segment([["principales", "Principales", nPrincipales], ["toutes", "Toutes", c.evenements.length]], tout ? "toutes" : "principales",
+      (v) => { garderPref("nexus-calendrier-eco", v); rendre(); }, "Publications affichées")),
+    evs.length ? el("div", { class: "ce-jours" }, [...parJour].map(([jour, l]) => el("section", { class: "ce-jour", "aria-label": fmtJour.format(new Date(jour + "T12:00:00")) },
+      el("h4", null, jour === jourParis(new Date()) ? "Aujourd'hui" : fmtJour.format(new Date(jour + "T12:00:00"))),
+      el("ul", { class: "ce-liste" }, l.map((e) => el("li", { class: "ce" + (e.principal ? " principal" : "") },
+        el("span", { class: "ce-heure num" }, e.heure || "journée"),
+        e.lien ? lien(e.lien, { class: "nt-lien" }, e.titre) : el("span", null, e.titre),
+        e.principal ? el("span", { class: "ce-badge" }, "principal") : null))))))
+      : el("div", { class: "nt-vide" }, tout ? "Aucune publication dans les " + c.jours + " prochains jours." : "Aucune publication principale dans les " + c.jours + " prochains jours.", el("span", { class: "sous" }, tout ? "" : "Affiche « Toutes » pour voir les autres.")),
+    el("p", { class: "hx-note" }, "Dates et intitulés seulement, sans prévision ni résultat. Zone euro (Eurostat) ; les réunions des banques centrales ne sont pas incluses faute de source officielle ouverte.",
+      c.page ? [" ", lien(c.page, { class: "nt-lien" }, "Page Eurostat")] : null),
+    pied);
+}
 function vuePheme(d) {
   vuePx = lirePref("nexus-pheme-vue", vuePx);
   const regles = lireJson("nexus-veille", []), vus = lireJson("nexus-veille-vus", {}), arts = articlesDe(d);
   const nouveaux = regles.filter((r) => r.active).reduce((t, r) => t + arts.filter((a) => correspond(r, a) && !(vus[r.id] || []).includes(a.lien)).length, 0);
-  const onglets = el("div", { class: "hx-barre", style: "margin-bottom:14px" }, segment([["fil", "Fil"], ["veille", "Veille", nouveaux || null], ["biblio", "Bibliothèque", lireBiblio().filter((x) => !x.archive).length || null]], vuePx, (v) => { vuePx = v; garderPref("nexus-pheme-vue", v); rendre(); }, "Vue de PHÉMÈ"));
+  const onglets = el("div", { class: "hx-barre", style: "margin-bottom:14px" }, segment([["fil", "Fil"], ["veille", "Veille", nouveaux || null], ["biblio", "Bibliothèque", lireBiblio().filter((x) => !x.archive).length || null], ["calendrier", "Calendrier éco"]], vuePx, (v) => { vuePx = v; garderPref("nexus-pheme-vue", v); rendre(); }, "Vue de PHÉMÈ"));
   if (vuePx === "veille") return el("div", { class: "px" }, onglets, vueVeille(d));
   if (vuePx === "biblio") return el("div", { class: "px" }, onglets, vueBibliotheque());
+  if (vuePx === "calendrier") return el("div", { class: "px" }, onglets, vueCalendrierEco(d));
   return el("div", { class: "px" }, onglets, vueFil(d));
 }
 function vueFil(d) {
