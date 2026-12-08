@@ -1053,3 +1053,23 @@ html.prive #contacts .ct-nom, html.prive #contacts .ct-fiche { filter: blur(6px)
 .esp-badge.perso { color: var(--nt-chronos); border-style: solid; border-color: color-mix(in srgb, var(--nt-chronos) 40%, transparent); }
 .esp-badge.pro { color: var(--nt-hermes); border-style: solid; border-color: color-mix(in srgb, var(--nt-hermes) 40%, transparent); }
 @media (max-width: 700px) { .esp-choix { padding: 4px 6px; margin-right: 4px; } }
+
+/* CHRONOS : disponibilités, conflits, trajets (spec 6.9, 6.10, 6.16) */
+.dp-form select { flex: 0 1 auto; }
+.dp-liste, .dp-conflits, .dp-trajets, .dp-protegees { list-style: none; margin: 0 0 12px; padding: 0; display: grid; gap: 4px; }
+.dp-liste li { display: flex; align-items: center; gap: 14px; padding: 8px 0; border-bottom: 1px solid var(--nt-bord); }
+.dp-h { font-family: var(--nt-mono, monospace); font-variant-numeric: tabular-nums; min-width: 110px; }
+.dp-j { flex: 1; display: grid; } .dp-j small, .dp-conflits small, .dp-trajets small { color: var(--nt-texte-2, #8a8f98); font-size: 12px; }
+.dp-conflits li { display: grid; gap: 2px; padding: 8px 10px; border-left: 2px solid var(--nt-alerte, #e5484d); background: color-mix(in srgb, var(--nt-alerte, #e5484d) 6%, transparent); border-radius: 0 6px 6px 0; font-size: 13.5px; }
+.dp-trajets li { display: flex; align-items: center; gap: 12px; padding: 6px 0; border-bottom: 1px solid var(--nt-bord); }
+.dp-trajets li > span { flex: 1; display: grid; }
+.dp-trajets input { width: 64px; background: var(--nt-surface); color: var(--nt-texte); border: 1px solid var(--nt-bord); border-radius: 8px; padding: 6px 8px; font: inherit; }
+.dp-details { margin: 10px 0; } .dp-details summary { cursor: pointer; font-size: 13.5px; color: var(--nt-texte-2, #8a8f98); padding: 6px 0; }
+.dp-regles { display: grid; gap: 10px; padding: 8px 0; }
+.dp-ligne { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 13.5px; }
+.dp-ligne > b { min-width: 120px; }
+.dp-ligne input[type="time"], .dp-ligne input[type="number"] { background: var(--nt-surface); color: var(--nt-texte); border: 1px solid var(--nt-bord); border-radius: 8px; padding: 6px 8px; font: inherit; min-height: 36px; }
+.dp-ligne input[type="number"] { width: 70px; }
+.dp-jours { display: flex; flex-wrap: wrap; gap: 6px; } .dp-jours label { display: inline-flex; gap: 3px; align-items: center; font-size: 12.5px; }
+.dp-protegees li { display: flex; gap: 8px; align-items: center; }
+.dp-note { color: var(--nt-texte-2, #8a8f98); font-size: 12.5px; margin: 8px 0 0; }
