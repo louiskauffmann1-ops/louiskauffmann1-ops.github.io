@@ -3076,7 +3076,7 @@ function carteScenarios(d) {
     el("div", { class: "sc-chiffres" }, el("span", null, an.nombre + " événements"), el("span", null, fmtH(an.minutes) + " au total"), el("span", null, an.jourMax ? "jour le plus chargé : " + JOURS_DISPO[an.jourMax - 1] + " (" + fmtH(an.minutesMax) + ")" : "semaine vide"),
       el("span", { class: an.conflits.length ? "sc-alerte" : "" }, an.conflits.length + " conflit" + (an.conflits.length > 1 ? "s" : ""))),
     an.conflits.length ? el("ul", { class: "dp-conflits" }, an.conflits.map((c) => el("li", null, el("b", null, JOURS_DISPO[D.jourSemaine(c.date) - 1]), " ", c.texte, el("small", null, c.regle)))) : null,
-    el("details", { class: "dp-details", open: scenarioUi.liste || null, ontoggle: (e) => { scenarioUi.liste = e.target.open; } }, el("summary", null, "Événements du scénario (" + sc.evenements.length + ")"),
+    el("details", { class: "dp-details", open: scenarioUi.liste || null }, el("summary", { onclick: (e) => { scenarioUi.liste = !e.currentTarget.parentNode.open; } }, "Événements du scénario (" + sc.evenements.length + ")"),
       el("ul", { class: "sc-liste" }, sc.evenements.slice().sort((a, b) => a.jour - b.jour || a.debut.localeCompare(b.debut)).map(ligneEv)),
       el("form", { class: "cr-form", onsubmit: ajouter }, titreF, tacheF, jourF, debF, finF, el("button", { class: "nt-btn", type: "submit" }, "Ajouter"))),
     el("h3", { class: "sous-titre" }, "Comparaison"),

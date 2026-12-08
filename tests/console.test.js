@@ -1022,6 +1022,7 @@ test("CHRONOS : scénarios de semaine (copie isolée, déplacement, bloc fictif,
     await page.click('#scenarios summary:has-text("Événements du scénario")');
     await page.selectOption('[aria-label="Jour de Réunion fictive"]', "4");
     await page.waitForFunction(() => document.querySelector('[aria-label="Jour de Réunion fictive"]')?.value === "4");
+    await page.waitForSelector('[aria-label="Début de Réunion fictive"]', { state: "visible" });
     await page.fill('[aria-label="Début de Réunion fictive"]', "20:30");
     await page.press('[aria-label="Début de Réunion fictive"]', "Tab");
     await page.waitForSelector('#scenarios .dp-conflits li:has-text("se chevauchent")');
