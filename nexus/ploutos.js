@@ -38,6 +38,7 @@ const I = {
   prevision: '<path d="M3 17l5-5 4 3 4-6"/><path d="M16 9l5-3" stroke-dasharray="2 2.5"/><path d="M3 21h18"/>',
   budgets: '<path d="M4 7h16v12H4z"/><path d="M4 7l3-4h10l3 4"/><path d="M9 12h6"/>',
   recurrents: '<path d="M17 2l4 4-4 4"/><path d="M3 11V9a3 3 0 0 1 3-3h15"/><path d="M7 22l-4-4 4-4"/><path d="M21 13v2a3 3 0 0 1-3 3H3"/>',
+  simulations: '<path d="M4 20V4"/><path d="M4 20h16"/><path d="M7 15c3-1 4-6 7-7s4 1 6-2"/><path d="M7 17c3 0 5-3 8-3s3 1 5 0" stroke-dasharray="2 2.5"/>',
   alerte: '<path d="M12 3 2 20h20z"/><path d="M12 10v4M12 17h.01"/>', fleche: '<path d="m9 6 6 6-6 6"/>',
 };
 /* Statuts en toutes lettres (contrat C17, C21) : jamais une coche seule. */
@@ -121,8 +122,8 @@ async function faire(action, { redessiner = true } = {}) {
 /* ---------------------------------------------------------------- Structure */
 // Fintech Premium : barre latérale sur ordinateur, pastilles en haut sur téléphone (la barre NEXUS occupe le bas).
 // Importer et Paramètres sont des boutons à part.
-const ONGLETS = [["apercu", "Vue globale", "apercu"], ["budgets", "Budgets", "budgets"], ["operations", "Opérations", "operations"], ["recurrents", "Récurrents", "recurrents"], ["prevision", "Prévision", "prevision"], ["revue", "Revue", "revue"], ["epargne", "Épargne", "epargne"], ["comptes", "Comptes", "comptes"]];
-const TITRES = { apercu: "Vue globale", budgets: "Budgets", operations: "Opérations", recurrents: "Récurrents et abonnements", prevision: "Prévision de trésorerie", revue: "Revue financière", epargne: "Épargne", comptes: "Comptes", importer: "Importer des relevés", reglages: "Paramètres" };
+const ONGLETS = [["apercu", "Vue globale", "apercu"], ["budgets", "Budgets", "budgets"], ["operations", "Opérations", "operations"], ["recurrents", "Récurrents", "recurrents"], ["prevision", "Prévision", "prevision"], ["revue", "Revue", "revue"], ["epargne", "Épargne", "epargne"], ["simulations", "Simulations", "simulations"], ["comptes", "Comptes", "comptes"]];
+const TITRES = { apercu: "Vue globale", budgets: "Budgets", operations: "Opérations", recurrents: "Récurrents et abonnements", prevision: "Prévision de trésorerie", revue: "Revue financière", epargne: "Épargne", simulations: "Simulations", comptes: "Comptes", importer: "Importer des relevés", reglages: "Paramètres" };
 const MOIS_NOMS = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre"];
 function vue() {
   if (!P.racine) {
@@ -162,7 +163,7 @@ function dessiner() {
     case "cle": corps = vueCle(); break;
     case "ancienne-cle": corps = vueAncienneCle(); break;
     case "erreur": corps = carte("Coffre indisponible", null, el("p", null, P.erreur || "Erreur inconnue."), el("button", { class: "pl-btn", type: "button", onclick: () => location.reload() }, "Recharger")); break;
-    default: corps = ({ apercu: vueApercu, budgets: vueBudgets, operations: vueOperations, recurrents: vueRecurrents, prevision: vuePrevision, revue: vueRevue, epargne: vueEpargne, comptes: vueComptes, importer: vueImporter, reglages: vueReglages }[P.onglet] || vueApercu)();
+    default: corps = ({ apercu: vueApercu, budgets: vueBudgets, operations: vueOperations, recurrents: vueRecurrents, prevision: vuePrevision, revue: vueRevue, epargne: vueEpargne, simulations: vueSimulations, comptes: vueComptes, importer: vueImporter, reglages: vueReglages }[P.onglet] || vueApercu)();
   }
   const recherche = pret ? el("label", { class: "pl-cherche-haut" }, ICONE(I.recherche),
     el("input", { type: "search", placeholder: "Rechercher une opération", "aria-label": "Rechercher une opération", value: P.onglet === "operations" ? P.filtres.q : "",
@@ -1375,6 +1376,147 @@ function vuePrevision() {
       el("label", { class: "pl-bascule" }, el("input", { type: "checkbox", checked: !!hyp.epargneObjectifs, onchange: (e) => changerHyp({ epargneObjectifs: e.target.checked }) }),
         "Retirer chaque mois l'effort d'épargne des objectifs (le 1er du mois)")),
     el("p", { class: "pl-doux pl-note" }, "Départ = somme des soldes connus des comptes courants. Les dates des récurrences sont estimées à partir de leur intervalle habituel. Les crédits apparaissent ici dès qu'ils sont détectés comme récurrents. Aucune donnée n'est inventée : sans solde, la prévision est indisponible."));
+}
+
+/* ---------------------------------------------------------------- Simulations (spec 7.17) */
+// Calculs dans ploutos-simulateur.js. Une simulation ne lit ni ne modifie les comptes ; seuls les paramètres
+// d'un scénario enregistré vont dans le coffre (config.simulations).
+const SIM = () => window.PloutosSimulateur;
+const eurosSim = (v, opts) => (v == null ? "non atteint" : euros(Math.round(v * 100), { rond: Math.abs(v) >= 10000, ...opts }));
+const valeurCle = (c) => (c.unite === "€" ? eurosSim(c.v) : c.v == null ? (c.unite === "ans" ? "au-delà de l'horizon" : "non disponible") : String(c.v).replace(".", ",") + " " + c.unite);
+function courbeSim(r) {
+  const c = r.central, pts = c.points || [];
+  if (pts.length < 2) return null;
+  const series = [];
+  if (r.defavorable && !r.defavorable.erreur) series.push({ nom: "Défavorable", v: r.defavorable.points.map((p) => p.nominal), coul: "var(--pl-corail)", tiret: "3 4" });
+  if (r.favorable && !r.favorable.erreur) series.push({ nom: "Favorable", v: r.favorable.points.map((p) => p.nominal), coul: "var(--pl-vert)", tiret: "3 4" });
+  if (r.type === "anticipe") series.push({ nom: "Sans remboursement anticipé", v: pts.map((p) => p.base), coul: "var(--pl-doux)", tiret: "5 4" });
+  if (r.type === "independance") series.push({ nom: "Capital cible", v: pts.map((p) => p.cible), coul: "var(--pl-miel)", tiret: "6 4" });
+  if (r.type === "interets") series.push({ nom: "Intérêts simples", v: pts.map((p) => p.simple), coul: "var(--pl-doux)", tiret: "5 4" });
+  const reelOk = pts.every((p) => p.reel != null) && r.type !== "independance";
+  if (reelOk) series.push({ nom: "En euros d'aujourd'hui", v: pts.map((p) => p.reel), coul: "var(--pl-lilas)", tiret: "" });
+  series.push({ nom: r.type === "independance" ? "Capital (euros d'aujourd'hui)" : r.type === "credit" || r.type === "anticipe" ? "Capital restant dû" : r.type === "budget" ? "Épargne cumulée" : "Valeur nominale",
+    v: pts.map((p) => (r.type === "independance" ? p.reel : p.nominal)), coul: "var(--pl-neige)", tiret: "", fort: true });
+  const tous = series.flatMap((x) => x.v).filter((v) => v != null && Number.isFinite(v));
+  const W = 720, H = 200, G = 10, n = Math.max(...series.map((x) => x.v.length)), min = Math.min(0, ...tous), max = Math.max(0, ...tous), e = max - min || 1;
+  const X = (i) => G + i / (n - 1) * (W - 2 * G), Y = (v) => H - G - (v - min) / e * (H - 2 * G);
+  const fin = pts.at(-1);
+  return el("figure", { class: "pl-sim-fig" },
+    s("svg", { viewBox: `0 0 ${W} ${H}`, class: "pl-sim-courbe", role: "img", "aria-label": `Projection sur ${fin.annee} ans : ${series.at(-1).nom.toLowerCase()} de ${eurosSim(series.at(-1).v[0])} à ${eurosSim(series.at(-1).v.at(-1))}` },
+      s("line", { x1: G, x2: W - G, y1: Y(0), y2: Y(0), stroke: "var(--pl-ligne)", "stroke-width": 1 }),
+      series.map((x) => s("path", { d: x.v.map((v, i) => (v == null ? "" : (i ? "L" : "M") + X(i).toFixed(1) + " " + Y(v).toFixed(1))).join(" "), fill: "none", stroke: x.coul,
+        "stroke-width": x.fort ? 2.2 : 1.4, "stroke-dasharray": x.tiret || null, "stroke-linejoin": "round" }))),
+    el("figcaption", { class: "pl-sim-legende" }, series.slice().reverse().map((x) => el("span", null, el("i", { style: `border-color:${x.coul};border-style:${x.tiret ? "dashed" : "solid"}` }), x.nom)),
+      el("span", { class: "pl-doux" }, "Année 0 à " + fin.annee)));
+}
+function tableauSim(r) {
+  const t = r.type, pts = r.central.points || [];
+  const cols = { credit: [["nominal", "Restant dû"], ["reel", "En euros d'aujourd'hui"]], anticipe: [["nominal", "Restant dû"], ["base", "Sans anticipation"]],
+    budget: [["revenus", "Revenus / mois"], ["depenses", "Dépenses / mois"], ["epargne", "Épargne / mois"], ["nominal", "Cumul"], ["reel", "Cumul, euros d'aujourd'hui"]],
+    interets: [["nominal", "Composés"], ["simple", "Simples"], ["reel", "Euros d'aujourd'hui"]],
+    independance: [["reel", "Capital, euros d'aujourd'hui"], ["nominal", "Capital nominal"], ["cible", "Cible"]] }[t]
+    || [["verse", "Versé"], ["nominal", "Valeur"], ["reel", "Euros d'aujourd'hui"], ["interets", "Intérêts"], ["frais", "Frais"]];
+  return el("details", { class: "pl-sim-detail" }, el("summary", null, "Tableau année par année"),
+    el("div", { class: "pl-sim-table" }, el("table", null,
+      el("thead", null, el("tr", null, el("th", null, "Année"), cols.map(([, n]) => el("th", null, n)))),
+      el("tbody", null, pts.map((p) => el("tr", null, el("td", null, String(p.annee)), cols.map(([k]) => el("td", null, p[k] == null ? "—" : eurosSim(p[k])))))))));
+}
+function resultatSim(r) {
+  if (r.erreur) return el("div", { class: "pl-encart corail", role: "alert" }, el("b", null, "Calcul impossible. "), el("span", null, r.erreur));
+  const c = r.central, cles = SIM().cles(r);
+  const scen = r.favorable ? el("div", { class: "pl-kpis trois pl-sim-scen" }, [["Défavorable", r.defavorable, "corail"], ["Central", c, ""], ["Favorable", r.favorable, "vert"]].map(([nom, x, ton]) => {
+    const k = SIM().cles({ ...r, central: x })[{ independance: 2, achat: 2 }[r.type] || 0];
+    return el("div", { class: "pl-kpi" }, el("span", { class: "pl-kpi-nom" }, puce(nom, ton), " ", k ? k.nom.toLowerCase() : ""), el("b", { class: "pl-montant" }, k ? valeurCle(k) : "—"),
+      el("span", { class: "pl-kpi-sous" }, nom === "Central" ? r.ecart.champ + " saisi" : r.ecart.champ + " " + (nom === "Favorable" ? "+" : "−") + String(r.ecart.points).replace(".", ",") + " point" + (r.ecart.points > 1 ? "s" : "")));
+  })) : null;
+  const notes = [];
+  if (r.type === "anticipe") notes.push("Indemnités calculées sur le pourcentage saisi. Vérifie le montant prévu par ton contrat de prêt.");
+  if (r.type === "independance") notes.push("Projection en euros d'aujourd'hui : versements supposés indexés sur l'inflation, rendement réel net de frais de " + String(c.rendementReel).replace(".", ",") + " % par an. Ce n'est pas une garantie : rendements, inflation et retraits réels varient.");
+  if (r.type === "independance" && c.tauxEpargne != null) notes.push("Taux d'épargne : " + Math.round(c.tauxEpargne * 100) + " % (versements annuels ÷ revenus annuels saisis).");
+  if (r.type === "budget" && c.premierDeficit != null) notes.push("Les dépenses dépassent les revenus à partir de l'année " + c.premierDeficit + ".");
+  if (r.type === "effort" && c.dejaSuffisant) notes.push("Le montant déjà épargné suffit avec ce rendement : aucun versement nécessaire.");
+  return el("div", { class: "pl-pile pl-sim-res" },
+    el("div", { class: "pl-kpis" }, cles.map((k) => el("div", { class: "pl-kpi" }, el("span", { class: "pl-kpi-nom" }, k.nom), el("b", { class: "pl-montant" }, valeurCle(k))))),
+    scen, courbeSim(r),
+    notes.map((n) => el("p", { class: "pl-doux pl-note" }, n)),
+    r.central.points ? tableauSim(r) : null);
+}
+function vueSimulations() {
+  const S = SIM();
+  if (!S) return carte("Simulations", null, el("p", { class: "pl-doux" }, "Non disponible : le module de simulation n'a pas pu être chargé."));
+  const st = P.sim ||= { type: memo.lire("sim-type", "investissement"), brut: {}, id: null, nom: "", compare: new Set() };
+  if (!S.TYPES[st.type]) st.type = "investissement";
+  const def = S.TYPES[st.type], sims = (E().config.simulations || []);
+  const zone = el("div", { class: "pl-sim-zone", "aria-live": "polite" });
+  const recalculer = () => zone.replaceChildren(resultatSim(S.calculer(st.type, st.brut)));
+  const choisir = (type) => { st.type = type; st.brut = {}; st.id = null; st.nom = ""; memo.ecrire("sim-type", type); dessiner(); };
+  const champs = el("div", { class: "pl-sim-champs" }, def.champs.map((c) => {
+    const val = st.brut[c.k] != null ? st.brut[c.k] : c.unite === "choix" ? c.defaut : String(c.defaut).replace(".", ",");
+    const entree = c.unite === "choix"
+      ? el("select", { onchange: (e) => { st.brut[c.k] = e.target.value; recalculer(); } }, c.choix.map(([v, n]) => el("option", { value: v, selected: v === val }, n)))
+      : el("input", { type: "text", inputmode: "decimal", value: val, oninput: (e) => { st.brut[c.k] = e.target.value; recalculer(); } });
+    return el("label", { class: "pl-sim-champ" }, el("span", null, c.nom), el("span", { class: "pl-sim-entree" }, entree, c.unite !== "choix" ? el("em", null, c.unite) : null));
+  }));
+  const nom = el("input", { type: "text", maxlength: 60, value: st.nom, placeholder: "Nom du scénario", "aria-label": "Nom du scénario", oninput: (e) => { st.nom = e.target.value; } });
+  const enregistrer = async (nouveau) => {
+    const l = S.lire(st.type, st.brut);
+    if (l.erreur) return avis(l.erreur, true);
+    if (!st.nom.trim()) { nom.focus(); return avis("Donne un nom au scénario.", true); }
+    const id = !nouveau && st.id ? st.id : "s" + uid();
+    if (nouveau && sims.some((x) => x.nom === st.nom.trim())) st.nom = st.nom.trim() + " (copie)";
+    const brut = {};
+    for (const c of def.champs) brut[c.k] = st.brut[c.k] != null ? st.brut[c.k] : c.unite === "choix" ? c.defaut : String(c.defaut);
+    st.id = id;
+    await faire({ type: "simulation", simulation: { id, nom: st.nom.trim(), type: st.type, params: brut, t: new Date().toISOString() } });
+    avis("Scénario enregistré. Tes comptes ne changent pas.");
+  };
+  const ouvrirSim = (x) => { st.type = x.type; st.brut = { ...x.params }; st.id = x.id; st.nom = x.nom; memo.ecrire("sim-type", x.type); dessiner(); };
+  const comparables = sims.filter((x) => st.compare.has(x.id));
+  const typesCompares = new Set(comparables.map((x) => x.type));
+  let comparaison = null;
+  if (comparables.length >= 2) {
+    if (typesCompares.size > 1) comparaison = el("p", { class: "pl-doux" }, "Compare des scénarios du même simulateur.");
+    else {
+      const res = comparables.map((x) => ({ x, r: S.calculer(x.type, x.params) }));
+      const cles = SIM().cles(res.find((y) => !y.r.erreur)?.r) || [];
+      const champsDef = S.TYPES[comparables[0].type].champs;
+      const differents = champsDef.filter((c) => new Set(comparables.map((x) => String(x.params[c.k]))).size > 1);
+      comparaison = el("div", { class: "pl-sim-table" }, el("table", { class: "pl-sim-compare" },
+        el("thead", null, el("tr", null, el("th", null, ""), res.map(({ x }) => el("th", null, x.nom)))),
+        el("tbody", null,
+          differents.map((c) => el("tr", { class: "pl-sim-hyp" }, el("td", null, c.nom), res.map(({ x }) => el("td", null, c.unite === "choix" ? ((c.choix.find(([v]) => v === x.params[c.k]) || [])[1] || x.params[c.k]) : String(x.params[c.k]).replace(".", ",") + " " + c.unite)))),
+          cles.map((k, i) => differents.some((c) => c.nom === k.nom) ? null : el("tr", null, el("td", null, k.nom), res.map(({ r }) => el("td", null, r.erreur ? "erreur" : valeurCle(SIM().cles(r)[i]))))))));
+    }
+  }
+  const view = el("div", { class: "pl-pile" },
+    carte("Simulateurs", puce("Hypothèses, pas des garanties", "miel"),
+      el("div", { class: "pl-segments pl-sim-types", role: "tablist", "aria-label": "Simulateur" }, S.ORDRE.map((t) =>
+        el("button", { type: "button", role: "tab", class: "pl-segment", "aria-selected": t === st.type ? "true" : "false", onclick: () => choisir(t) }, S.TYPES[t].nom))),
+      st.id ? el("p", { class: "pl-doux" }, "Scénario ouvert : ", el("b", null, st.nom), ". Modifie les hypothèses puis enregistre, ou enregistre une copie.") : null,
+      champs,
+      el("div", { class: "pl-sim-actions" }, nom,
+        el("button", { type: "button", class: "pl-btn principal", onclick: () => enregistrer(false) }, ICONE(I.plus), st.id ? "Enregistrer les modifications" : "Enregistrer le scénario"),
+        st.id ? el("button", { type: "button", class: "pl-btn", onclick: () => enregistrer(true) }, "Enregistrer une copie") : null,
+        st.id || Object.keys(st.brut).length ? el("button", { type: "button", class: "pl-lien", onclick: () => choisir(st.type) }, "Repartir des valeurs par défaut") : null),
+      zone),
+    carte("Scénarios enregistrés", el("span", { class: "pl-doux" }, sims.length ? sims.length + " scénario" + (sims.length > 1 ? "s" : "") : ""),
+      sims.length ? el("ul", { class: "pl-sim-liste" }, sims.slice().sort((a, b) => (b.t || "").localeCompare(a.t || "")).map((x) => {
+        const r = S.calculer(x.type, x.params), k = SIM().cles(r)[0];
+        const confirmer = el("span", { class: "pl-sim-confirme", hidden: true }, "Supprimer ce scénario ? ",
+          el("button", { type: "button", class: "pl-lien danger", onclick: async () => { st.compare.delete(x.id); if (st.id === x.id) st.id = null; await faire({ type: "simulation", simulation: { id: x.id, nom: x.nom }, supprimer: true }); avis("Scénario supprimé."); } }, "Oui, supprimer"),
+          el("button", { type: "button", class: "pl-lien", onclick: (e) => { e.target.parentNode.hidden = true; } }, "Non"));
+        return el("li", null,
+          el("label", { class: "pl-bascule" }, el("input", { type: "checkbox", checked: st.compare.has(x.id), "aria-label": "Comparer " + x.nom, onchange: (e) => { e.target.checked ? st.compare.add(x.id) : st.compare.delete(x.id); dessiner(); } })),
+          el("span", { class: "pl-sim-nom" }, el("b", null, x.nom), el("span", { class: "pl-doux" }, " · " + (S.TYPES[x.type] || { nom: x.type }).nom)),
+          el("span", { class: "pl-doux" }, r.erreur ? "paramètres invalides" : k ? k.nom + " : " + valeurCle(k) : ""),
+          el("span", { class: "pl-sim-btns" }, el("button", { type: "button", class: "pl-lien", onclick: () => ouvrirSim(x) }, "Ouvrir"),
+            el("button", { type: "button", class: "pl-lien danger", onclick: () => { confirmer.hidden = false; } }, "Supprimer"), confirmer));
+      })) : el("p", { class: "pl-doux" }, "Aucun scénario enregistré. Donne un nom à une simulation et enregistre-la pour la retrouver et la comparer."),
+      sims.length > 1 ? el("p", { class: "pl-doux" }, comparables.length < 2 ? "Coche au moins deux scénarios du même simulateur pour les comparer." : "") : null,
+      comparaison),
+    el("p", { class: "pl-doux pl-note" }, "Les simulations ne lisent ni ne modifient tes comptes : seuls le nom et les hypothèses d'un scénario enregistré sont gardés dans le coffre chiffré. Valeur réelle = valeur nominale ramenée en euros d'aujourd'hui avec l'inflation saisie. Les frais réduisent le rendement chaque année : (1 + rendement) × (1 − frais) − 1. Crédit : taux proportionnel (taux annuel ÷ 12), mensualités constantes."));
+  recalculer();
+  return view;
 }
 
 /* ---------------------------------------------------------------- Importer */

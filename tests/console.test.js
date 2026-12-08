@@ -835,6 +835,59 @@ test("PLOUTOS : prévision de trésorerie (paliers, flux programmé, hypothèses
   }
 });
 
+test("PLOUTOS : simulateurs (calcul en direct, scénarios favorable / défavorable, enregistrement, comparaison, comptes intacts)", { skip: !playwright && "Playwright absent" }, async () => {
+  const s = await serveur();
+  const navigateur = await playwright.chromium.launch();
+  try {
+    const page = await navigateur.newPage({ viewport: { width: 1440, height: 900 } });
+    const erreurs = [];
+    page.on("pageerror", (e) => erreurs.push(e.message));
+    await page.clock.install({ time: new Date(MAINTENANT) });
+    await page.addInitScript((x) => { window.NEXUS_DEMO = x; sessionStorage.setItem("nexus-demarre", "1"); }, donnees());
+    await page.goto(`http://127.0.0.1:${s.address().port}/index.html`);
+    await page.waitForSelector("#appli:not([hidden])");
+    await page.keyboard.press("4");
+    await page.waitForSelector(".pl-onglet");
+    const avant = await page.evaluate(() => { const e = window.Ploutos._etat().etat; return JSON.stringify([e.operations, e.config.soldes, e.config.comptes]); });
+    await page.click('.pl-onglet:has-text("Simulations")');
+    await page.waitForSelector(".pl-sim-res");
+    let v = await page.innerText(".pl-corps");
+    assert.match(v, /Valeur finale/);
+    assert.match(v, /Défavorable[\s\S]*Central[\s\S]*Favorable/);
+    assert.ok(await page.locator(".pl-sim-courbe").count() === 1);
+    // Crédit : 200 000 € à 3,5 % sur 240 mois = 1 159,92 € par mois.
+    await page.click('.pl-sim-types button:has-text("Crédit")');
+    await page.waitForSelector(".pl-sim-res");
+    assert.match(await page.innerText(".pl-sim-res"), /1\s159,92/);
+    await page.fill('.pl-sim-champ:has-text("Taux nominal") input', "abc");
+    await page.waitForSelector('.pl-sim-zone [role="alert"]');
+    await page.fill('.pl-sim-champ:has-text("Taux nominal") input', "3,5");
+    await page.fill('[aria-label="Nom du scénario"]', "Prêt fictif A");
+    await page.click('button:has-text("Enregistrer le scénario")');
+    await page.waitForSelector('.pl-sim-liste li:has-text("Prêt fictif A")');
+    await page.fill('.pl-sim-champ:has-text("Durée") input', "300");
+    await page.click('button:has-text("Enregistrer une copie")');
+    await attendre(page, () => (window.Ploutos._etat().etat.config.simulations || []).length === 2);
+    await page.waitForSelector('.pl-sim-liste li:has-text("Prêt fictif A (copie)")');
+    await page.click('.pl-sim-liste li:nth-child(1) input[type="checkbox"]');
+    await page.click('.pl-sim-liste li:nth-child(2) input[type="checkbox"]');
+    await page.waitForSelector(".pl-sim-compare");
+    v = await page.innerText(".pl-sim-compare");
+    assert.match(v, /Durée[\s\S]*240 mois[\s\S]*300 mois/);
+    assert.match(v, /Total des intérêts/);
+    // Suppression avec confirmation dans la ligne.
+    await page.click('.pl-sim-liste li:nth-child(2) button:has-text("Supprimer")');
+    await page.click('.pl-sim-liste li:nth-child(2) button:has-text("Oui, supprimer")');
+    await attendre(page, () => (window.Ploutos._etat().etat.config.simulations || []).length === 1);
+    const apres = await page.evaluate(() => { const e = window.Ploutos._etat().etat; return JSON.stringify([e.operations, e.config.soldes, e.config.comptes]); });
+    assert.equal(apres, avant, "les simulations ne touchent pas aux comptes");
+    assert.deepEqual(erreurs, []);
+  } finally {
+    await navigateur.close();
+    s.close();
+  }
+});
+
 test("CHRONOS : routines (prévue, faite, reportée, annulée, bilan prévu / réalisé)", { skip: !playwright && "Playwright absent" }, async () => {
   const s = await serveur();
   const navigateur = await playwright.chromium.launch();
