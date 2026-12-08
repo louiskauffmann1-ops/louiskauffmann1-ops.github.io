@@ -377,3 +377,21 @@ test("prévision de trésorerie : départ, flux confirmés / attendus / hypothè
   // Sans aucun solde : départ inconnu, pas de zéro inventé.
   assert.equal(M.prevision(M.etatVide(), "2026-12-07", 90).depart, null);
 });
+
+test("revue financière : bornes, comparaison à la période précédente, anomalies, couverture", () => {
+  assert.deepEqual(M.bornesRevue("semaine", "2026-12-09"), { type: "semaine", du: "2026-12-07", au: "2026-12-13" });
+  assert.deepEqual(M.bornesRevue("trimestre", "2026-12-09", -1), { type: "trimestre", du: "2026-07-01", au: "2026-09-30" });
+  assert.deepEqual(M.bornesRevue("mois", "2026-01-15", -1), { type: "mois", du: "2025-12-01", au: "2025-12-31" });
+  const e = M.etatVide();
+  const l = [];
+  for (let m = 1; m <= 11; m++) l.push([`2026-${String(m).padStart(2, "0")}-10`, -5000, "Carte", "CB MONOPRIX FICTIF"]);
+  l.push(["2026-11-20", -60000, "Carte", "CB MONOPRIX FICTIF"]);
+  importer(e, lcl(l));
+  const rv = M.revue(e, "mois", "2026-12-07", -1);
+  assert.equal(rv.periode.du, "2026-11-01");
+  assert.equal(rv.r.depenses.valeur, 65000);
+  assert.equal(rv.rp.depenses.valeur, 5000);
+  assert.equal(rv.couvert, "complet");
+  assert.ok(rv.anomalies.some((a) => a.type === "inhabituel" && a.ids.length === 1), "600 € contre une moyenne de 50 €");
+  assert.equal(M.revue(e, "annee", "2026-12-07", -1).couvert, "aucun");
+});

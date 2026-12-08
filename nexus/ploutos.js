@@ -34,6 +34,7 @@ const I = {
   epargne: '<path d="M12 21c-4.4 0-8-3.1-8-7 0-3.1 2.3-5.7 5.5-6.6"/><path d="M12 21c4.4 0 8-3.1 8-7s-3.6-7-8-7"/><path d="M12 3v4M10 5h4"/>',
   comptes: '<rect x="2.5" y="5" width="19" height="14" rx="3"/><path d="M2.5 10h19M6.5 15h4"/>',
   reglages: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>',
+  revue: '<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/>',
   prevision: '<path d="M3 17l5-5 4 3 4-6"/><path d="M16 9l5-3" stroke-dasharray="2 2.5"/><path d="M3 21h18"/>',
   recurrents: '<path d="M17 2l4 4-4 4"/><path d="M3 11V9a3 3 0 0 1 3-3h15"/><path d="M7 22l-4-4 4-4"/><path d="M21 13v2a3 3 0 0 1-3 3H3"/>',
   alerte: '<path d="M12 3 2 20h20z"/><path d="M12 10v4M12 17h.01"/>', fleche: '<path d="m9 6 6 6-6 6"/>',
@@ -119,8 +120,8 @@ async function faire(action, { redessiner = true } = {}) {
 /* ---------------------------------------------------------------- Structure */
 // Fintech Premium : barre latérale sur ordinateur, pastilles en haut sur téléphone (la barre NEXUS occupe le bas).
 // Budgets arrivera avec P3 ; Importer et Paramètres sont des boutons à part.
-const ONGLETS = [["apercu", "Vue globale", "apercu"], ["operations", "Opérations", "operations"], ["recurrents", "Récurrents", "recurrents"], ["prevision", "Prévision", "prevision"], ["epargne", "Épargne", "epargne"], ["comptes", "Comptes", "comptes"]];
-const TITRES = { apercu: "Vue globale", operations: "Opérations", recurrents: "Récurrents et abonnements", prevision: "Prévision de trésorerie", epargne: "Épargne", comptes: "Comptes", importer: "Importer des relevés", reglages: "Paramètres" };
+const ONGLETS = [["apercu", "Vue globale", "apercu"], ["operations", "Opérations", "operations"], ["recurrents", "Récurrents", "recurrents"], ["prevision", "Prévision", "prevision"], ["revue", "Revue", "revue"], ["epargne", "Épargne", "epargne"], ["comptes", "Comptes", "comptes"]];
+const TITRES = { apercu: "Vue globale", operations: "Opérations", recurrents: "Récurrents et abonnements", prevision: "Prévision de trésorerie", revue: "Revue financière", epargne: "Épargne", comptes: "Comptes", importer: "Importer des relevés", reglages: "Paramètres" };
 const MOIS_NOMS = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre"];
 function vue() {
   if (!P.racine) {
@@ -160,7 +161,7 @@ function dessiner() {
     case "cle": corps = vueCle(); break;
     case "ancienne-cle": corps = vueAncienneCle(); break;
     case "erreur": corps = carte("Coffre indisponible", null, el("p", null, P.erreur || "Erreur inconnue."), el("button", { class: "pl-btn", type: "button", onclick: () => location.reload() }, "Recharger")); break;
-    default: corps = ({ apercu: vueApercu, operations: vueOperations, recurrents: vueRecurrents, prevision: vuePrevision, epargne: vueEpargne, comptes: vueComptes, importer: vueImporter, reglages: vueReglages }[P.onglet] || vueApercu)();
+    default: corps = ({ apercu: vueApercu, operations: vueOperations, recurrents: vueRecurrents, prevision: vuePrevision, revue: vueRevue, epargne: vueEpargne, comptes: vueComptes, importer: vueImporter, reglages: vueReglages }[P.onglet] || vueApercu)();
   }
   const recherche = pret ? el("label", { class: "pl-cherche-haut" }, ICONE(I.recherche),
     el("input", { type: "search", placeholder: "Rechercher une opération", "aria-label": "Rechercher une opération", value: P.onglet === "operations" ? P.filtres.q : "",
@@ -1048,6 +1049,71 @@ function vueRecurrents() {
     carte("Abonnements", el("span", { class: "pl-doux" }, abos.length + " suivis"), abos.length ? el("ul", { class: "pl-recs" }, abos.map(ligne)) : el("p", { class: "pl-doux" }, "Aucun abonnement détecté. Marque une dépense récurrente comme abonnement ci-dessous.")),
     carte("Autres dépenses et revenus récurrents", el("span", { class: "pl-doux" }, autres.length + " détectés"), autres.length ? el("ul", { class: "pl-recs" }, autres.map(ligne)) : el("p", { class: "pl-doux" }, "Rien de régulier sur les 13 derniers mois.")),
     el("p", { class: "pl-doux pl-note" }, "Règle de détection : même tiers, au moins 3 opérations sur 13 mois, intervalle médian proche d'une semaine, d'un mois, d'un trimestre, d'un semestre ou d'un an, et au moins 60 % des intervalles réguliers. Aucun abonnement n'est résilié par PLOUTOS."));
+}
+
+/* ---------------------------------------------------------------- Revue financière (spec 7.20) */
+const TYPES_REVUE = [["semaine", "Semaine"], ["mois", "Mois"], ["trimestre", "Trimestre"], ["annee", "Année"]];
+function nomPeriodeRevue(p) {
+  if (p.type === "semaine") return "Semaine du " + dateCourte(p.du) + " au " + dateCourte(p.au);
+  if (p.type === "mois") return nomMois(p.du.slice(0, 7));
+  if (p.type === "trimestre") return (Math.floor(Number(p.du.slice(5, 7)) / 3) + 1) + "e trimestre " + p.du.slice(0, 4);
+  return "Année " + p.du.slice(0, 4);
+}
+function vueRevue() {
+  const etat = E(), auj = aujourdhui();
+  if (!Object.keys(etat.operations).length) return accueilVide();
+  P.revue ||= { type: "mois", decalage: 0 };
+  const rv = M.revue(etat, P.revue.type, auj, P.revue.decalage), r = rv.r, rp = rv.rp;
+  const changer = (x) => { Object.assign(P.revue, x); dessiner(); };
+  const ecart = (a, b, inverse) => { const e = a - b; if (!b && !a) return null; return el("span", { class: "pl-revue-ecart " + (e === 0 ? "" : (e > 0) !== !!inverse ? "positif" : "negatif") }, (e > 0 ? "+" : e < 0 ? "−" : "") + euros(Math.abs(e)) + " vs précédente"); };
+  const ligne = (titre, cle, valeur, prec, ids, inverse, sous) => el("button", { type: "button", class: "pl-kpi", onclick: () => justifier(titre + " · " + nomPeriodeRevue(rv.periode), ids, FORMULES[cle] || "") },
+    el("span", { class: "pl-kpi-nom" }, titre), el("b", { class: "pl-montant" }, euros(valeur, { signe: cle === "resultat" })), ecart(valeur, prec, inverse), sous ? el("span", { class: "pl-kpi-sous" }, sous) : null,
+    el("span", { class: "pl-justifier" }, "Justifier ", ICONE(I.fleche)));
+  const nomG = (g) => M.groupe(etat, g)?.nom || "Pas encore classées";
+  const pat = rv.patrimoine;
+  return el("div", { class: "pl-pile" },
+    el("div", { class: "pl-revue-barre" },
+      el("div", { class: "pl-segments", role: "tablist", "aria-label": "Type de revue" }, TYPES_REVUE.map(([v, n]) => el("button", { type: "button", role: "tab", class: "pl-segment", "aria-selected": P.revue.type === v ? "true" : "false", onclick: () => changer({ type: v, decalage: 0 }) }, n))),
+      el("div", { class: "pl-revue-nav" },
+        el("button", { type: "button", class: "pl-btn", "aria-label": "Période précédente", onclick: () => changer({ decalage: P.revue.decalage - 1 }) }, "‹"),
+        el("b", null, nomPeriodeRevue(rv.periode)),
+        el("button", { type: "button", class: "pl-btn", "aria-label": "Période suivante", disabled: P.revue.decalage >= 0, onclick: () => changer({ decalage: P.revue.decalage + 1 }) }, "›"))),
+    rv.couvert !== "complet" ? el("div", { class: "pl-encart miel" }, el("b", null, rv.couvert === "aucun" ? "Aucun relevé sur cette période." : "Période couverte en partie."),
+      el("span", null, " Les relevés commencent le " + dateCourte(rv.premiere) + " " + rv.premiere.slice(0, 4) + ". Les chiffres ne portent que sur ce qui a été importé.")) : null,
+    P.revue.type === "mois" && Number(auj.slice(8, 10)) <= 7 && P.revue.decalage === -1 ? el("p", { class: "pl-doux pl-note" }, "Revue du 5 : le mois précédent, une fois le salaire et les prélèvements de début de mois passés.") : null,
+    el("div", { class: "pl-kpis" },
+      ligne("Revenus", "revenus", r.revenus.valeur, rp.revenus.valeur, r.revenus.ids, false, r.salaire.valeur ? "dont salaire " + euros(r.salaire.valeur, { rond: true }) : null),
+      ligne("Dépenses", "depenses", r.depenses.valeur, rp.depenses.valeur, r.depenses.ids, true),
+      ligne("Résultat", "resultat", r.resultat.valeur, rp.resultat.valeur, r.resultat.ids, false, r.tauxEpargne.valeur != null ? Math.round(r.tauxEpargne.valeur * 100) + " % des revenus" : null),
+      rv.epargneSuivie ? ligne("Mis de côté", "misDeCote", r.misDeCote.valeur, rp.misDeCote.valeur, r.misDeCote.ids, false)
+        : el("div", { class: "pl-kpi" }, el("span", { class: "pl-kpi-nom" }, "Mis de côté"), el("b", { class: "pl-montant pl-doux" }, "non disponible"), el("span", { class: "pl-kpi-sous" }, "aucun relevé de compte d'épargne"))),
+    carte("Dépenses par groupe", el("span", { class: "pl-doux" }, "comparées à " + nomPeriodeRevue(rv.precedente).toLowerCase()),
+      rv.groupes.length ? el("div", { class: "pl-revue-table", role: "table" },
+        el("div", { class: "pl-revue-l pl-revue-t", role: "row" }, ["Groupe", "Période", "Précédente", "Écart"].map((x) => el("span", { role: "columnheader" }, x))),
+        rv.groupes.filter((g) => g.valeur || g.precedent).map((g) => el("button", { type: "button", class: "pl-revue-l", role: "row", onclick: () => justifier(nomG(g.groupe) + " · " + nomPeriodeRevue(rv.periode), g.ids, "Dépenses du groupe sur la période.") },
+          el("span", { role: "cell" }, nomG(g.groupe)), el("span", { role: "cell" }, euros(g.valeur)), el("span", { role: "cell", class: "pl-doux" }, euros(g.precedent)),
+          el("span", { role: "cell", class: g.ecart > 0 ? "negatif" : g.ecart < 0 ? "positif" : "" }, (g.ecart > 0 ? "+" : g.ecart < 0 ? "−" : "") + euros(Math.abs(g.ecart))))))
+        : el("p", { class: "pl-doux" }, "Aucune dépense sur ces deux périodes.")),
+    el("div", { class: "pl-grille deux" },
+      carte("Patrimoine", null,
+        pat.debut && pat.fin ? el("dl", { class: "pl-calcul" }, el("dt", null, "Au début (" + dateCourte(rv.periode.du) + " au matin)"), el("dd", null, euros(pat.debut.montant) + (pat.debut.complet ? "" : " *")),
+          el("dt", null, "À la fin" + (rv.periode.au >= auj ? " (aujourd'hui)" : "")), el("dd", null, euros(pat.fin.montant) + (pat.fin.complet ? "" : " *")),
+          el("dt", null, el("b", null, "Variation")), el("dd", null, el("b", null, euros(pat.fin.montant - pat.debut.montant, { signe: true }))))
+          : el("p", { class: "pl-doux" }, "Non disponible : il faut un solde de référence avant le début de la période."),
+        pat.debut && pat.fin && (!pat.debut.complet || !pat.fin.complet) ? el("p", { class: "pl-doux" }, "* Un compte n'a pas de solde de référence à cette date : il n'est pas compté.") : null),
+      carte("Charges récurrentes", el("button", { type: "button", class: "pl-lien", onclick: () => aller("recurrents") }, "Détail"),
+        el("dl", { class: "pl-calcul" }, el("dt", null, "Prélèvements récurrents de la période"), el("dd", null, euros(rv.charges.total)),
+          el("dt", null, "dont abonnements"), el("dd", null, euros(rv.charges.abonnements))),
+        el("p", { class: "pl-doux" }, "Crédits : aucun suivi spécifique ; un remboursement de prêt apparaît ici s'il est détecté comme récurrent. Investissements : non suivis."))),
+    carte("Objectifs d'épargne", el("button", { type: "button", class: "pl-lien", onclick: () => aller("epargne") }, "Gérer"),
+      rv.objectifs.liste.length ? el("ul", { class: "pl-revue-obj" }, rv.objectifs.liste.map((o) => el("li", null, el("b", null, o.nom), " · " + euros(o.affecte) + " / " + euros(o.cible) + (o.atteint ? " · atteint" : o.effortMensuel ? " · effort " + euros(o.effortMensuel) + " / mois" : ""))))
+        : el("p", { class: "pl-doux" }, "Aucun objectif."),
+      el("p", { class: "pl-doux" }, "Budget par catégorie : non défini pour l'instant, les écarts au budget apparaîtront quand les budgets seront créés.")),
+    carte("Anomalies à vérifier", el("span", { class: "pl-doux" }, rv.anomalies.length + " point" + (rv.anomalies.length > 1 ? "s" : "")),
+      rv.anomalies.length ? el("ul", { class: "pl-revue-anom" }, rv.anomalies.map((a) => el("li", null,
+        a.ids.length ? el("button", { type: "button", class: "pl-lien", onclick: () => justifier(a.texte, a.ids, "") }, a.texte) : el("span", null, a.texte))))
+        : el("p", { class: "pl-doux" }, "Rien à signaler sur cette période."),
+      el("p", { class: "pl-doux pl-note" }, "Dépense inhabituelle : une opération d'au moins 100 € qui dépasse 3 fois la moyenne de sa catégorie sur les 12 mois précédents (au moins 3 opérations connues).")));
 }
 
 /* ---------------------------------------------------------------- Prévision de trésorerie (spec 7.11) */

@@ -1458,6 +1458,57 @@ M.prevision = function (etat, auj, horizon = 90) {
     statut: soldes.reduce((pire, x) => (x.solde && RANG_STATUT[x.solde.statut] > RANG_STATUT[pire] ? x.solde.statut : pire), "atteste") };
 };
 
+/** Revue financière (spec 7.20) : une période (semaine, mois, trimestre, année) comparée à la précédente de même durée.
+ *  Tous les chiffres viennent de M.indicateurs (mêmes formules partout) ; les anomalies sont des faits vérifiables. */
+M.bornesRevue = function (type, auj, decalage = 0) {
+  const [a, m] = auj.split("-").map(Number), fin = (an, mo) => new Date(Date.UTC(an, mo, 0)).toISOString().slice(0, 10);
+  if (type === "semaine") {
+    const j = (new Date(auj + "T12:00:00Z").getUTCDay() + 6) % 7, lundi = plusJours(auj, -j + 7 * decalage);
+    return { type, du: lundi, au: plusJours(lundi, 6) };
+  }
+  const pas = type === "mois" ? 1 : type === "trimestre" ? 3 : 12;
+  const debutMois = type === "mois" ? m : type === "trimestre" ? Math.floor((m - 1) / 3) * 3 + 1 : 1;
+  const d = new Date(Date.UTC(a, debutMois - 1 + pas * decalage, 1));
+  return { type, du: d.toISOString().slice(0, 10), au: fin(d.getUTCFullYear(), d.getUTCMonth() + pas) };
+};
+M.revue = function (etat, type, auj, decalage = 0) {
+  const ops = Object.values(etat.operations);
+  const p = M.bornesRevue(type, auj, decalage), prec = M.bornesRevue(type, auj, decalage - 1);
+  const r = M.indicateurs(etat, M.opsPeriode(etat, ops, p.du, p.au)), rp = M.indicateurs(etat, M.opsPeriode(etat, ops, prec.du, prec.au));
+  const premiere = ops.reduce((x, o) => (o.dateValeur < x ? o.dateValeur : x), "9999-12-31");
+  const groupes = [...new Set([...Object.keys(r.parGroupe), ...Object.keys(rp.parGroupe)])].map((g) => ({ groupe: g,
+    valeur: (r.parGroupe[g] || { valeur: 0 }).valeur, precedent: (rp.parGroupe[g] || { valeur: 0 }).valeur, ids: (r.parGroupe[g] || { ids: [] }).ids }))
+    .map((x) => ({ ...x, ecart: x.valeur - x.precedent })).sort((a, b) => b.valeur - a.valeur);
+  // Charges récurrentes de la période : opérations des récurrences détectées (non ignorées).
+  const recs = M.recurrentes(etat, p.au < auj ? p.au : auj).filter((x) => x.statut !== "ignoree" && x.sens === "debit");
+  const cles = new Set(recs.map((x) => x.cle)), abos = new Set(recs.filter((x) => x.abonnement).map((x) => x.cle));
+  const dansP = M.opsPeriode(etat, ops, p.du, p.au).filter((o) => o.montant < 0 && cles.has(M.cleRecurrence(o)));
+  const charges = { total: -dansP.reduce((t2, o) => t2 + o.montant, 0), abonnements: -dansP.filter((o) => abos.has(M.cleRecurrence(o))).reduce((t2, o) => t2 + o.montant, 0), ids: dansP.map((o) => o.id),
+    hausses: recs.filter((x) => x.hausse).map((x) => ({ tiers: x.tiers, variation: x.variation })) };
+  // Anomalies à vérifier : faits, pas des jugements.
+  const anomalies = [];
+  if (r.aVerifier.nombre) anomalies.push({ type: "verifier", texte: r.aVerifier.nombre + " opération(s) à valider ou doublon(s) possible(s)", ids: r.aVerifier.ids });
+  if (r.nonClassees.nombre) anomalies.push({ type: "classer", texte: r.nonClassees.nombre + " opération(s) non classée(s)", ids: r.nonClassees.ids });
+  if (r.aRapprocher.nombre) anomalies.push({ type: "rapprocher", texte: r.aRapprocher.nombre + " virement(s) à rapprocher", ids: r.aRapprocher.ids });
+  for (const c of M.controles(etat)) if (c.ecart && c.au >= p.du && c.au <= p.au) anomalies.push({ type: "ecart", texte: "Écart de solde de " + (c.ecart / 100).toFixed(2).replace(".", ",") + " € sur " + (M.compte(etat, c.compte) || { nom: c.compte }).nom + " au " + c.au, ids: c.ids });
+  for (const h of charges.hausses) anomalies.push({ type: "hausse", texte: "Hausse de prix : " + h.tiers + " (+" + (h.variation / 100).toFixed(2).replace(".", ",") + " €)", ids: [] });
+  // Dépenses inhabituelles : une opération plus de 3 fois la moyenne de sa catégorie sur les 12 mois précédents, au moins 100 €.
+  const avant = M.opsPeriode(etat, ops, plusJours(p.du, -365), plusJours(p.du, -1)).filter((o) => M.natureOp(etat, o) === "depense");
+  const moy = {};
+  for (const o of avant) { const k = o.categorie || "_"; (moy[k] ||= { t: 0, n: 0 }); moy[k].t -= o.montant; moy[k].n++; }
+  for (const o of M.opsPeriode(etat, ops, p.du, p.au)) {
+    if (M.natureOp(etat, o) !== "depense" || -o.montant < 10000) continue;
+    const m2 = moy[o.categorie || "_"];
+    if (m2 && m2.n >= 3 && -o.montant > 3 * m2.t / m2.n) anomalies.push({ type: "inhabituel", texte: "Dépense inhabituelle : " + (o.commercant || o.libelle) + " " + (-o.montant / 100).toFixed(2).replace(".", ",") + " € (moyenne de la catégorie " + (m2.t / m2.n / 100).toFixed(2).replace(".", ",") + " €)", ids: [o.id] });
+  }
+  // Solde au matin d'une date (opérations de ce jour exclues), à partir de la dernière référence antérieure.
+  const pat = (date) => { const x = etat.config.comptes.filter((c) => !c.archive).map((c) => M.soldeAu(etat, c.id, date, null, false)), k = x.filter((v) => v != null);
+    return k.length ? { montant: k.reduce((t2, v) => t2 + v, 0), complet: k.length === x.length } : null; };
+  return { periode: p, precedente: prec, couvert: premiere <= p.du ? "complet" : premiere <= p.au ? "partiel" : "aucun", premiere,
+    r, rp, groupes, charges, anomalies, objectifs: M.objectifs(etat, auj), patrimoine: { debut: pat(p.du), fin: pat(plusJours(p.au < auj ? p.au : auj, 1)) },
+    epargneSuivie: (() => { const ep = new Set(etat.config.comptes.filter((c) => c.type === "epargne").map((c) => c.id)); return ops.some((o) => ep.has(o.compte)) || etat.config.soldes.some((x) => ep.has(x.compte)); })() };
+};
+
 if (typeof module !== "undefined" && module.exports) module.exports = M;
 else racine.PloutosMoteur = M;
 })(typeof globalThis !== "undefined" ? globalThis : this);
