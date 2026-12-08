@@ -649,7 +649,7 @@ kbd {
 }
 </style>
 <link rel="stylesheet" href="noir-tech.css?v=3">
-<link rel="stylesheet" href="console-noir.css?v=40">
+<link rel="stylesheet" href="console-noir.css?v=41">
 </head>
 <body>
 <div class="ambiance" aria-hidden="true"><div class="balayage"></div>
@@ -822,7 +822,7 @@ kbd {
 
 <script src="ares-carte.js?v=1"></script>
 <script src="contacts-moteur.js?v=1"></script>
-<script src="chronos-dispo.js?v=1"></script>
+<script src="chronos-dispo.js?v=2"></script>
 <script src="ares-moteur.js?v=3"></script>
 <script>
 "use strict";
@@ -2994,6 +2994,106 @@ function reglagesDispo(R) {
       el("form", { class: "cr-form", onsubmit: (e) => { e.preventDefault(); if (!deP.value || !aP.value || aP.value <= deP.value) return avis("Plage invalide : la fin doit suivre le début.", true);
         garder((r) => { r.protegees = [...(r.protegees || []), { nom: nomP.value.trim(), de: deP.value, a: aP.value, jours: [] }]; }); } }, nomP, deP, aP, el("button", { class: "nt-btn", type: "submit" }, "Protéger"))));
 }
+/* Scénarios de semaine (spec 6.15) : copies isolées de la semaine, sur cet appareil (nexus-scenarios-agenda).
+   On y déplace des événements, on ajoute des blocs fictifs ou des tâches, on applique une semaine idéale, on compare.
+   « Appliquer » ne fait qu'afficher, après validation, la liste des changements à reporter soi-même dans l'agenda. */
+const ORIGINES_SC = { agenda: ["Agenda", "var(--nt-texte-2)"], fictif: ["Fictif", "var(--nt-chronos)"], modele: ["Semaine idéale", "var(--nt-argent)"], tache: ["Tâche", "var(--nt-hermes)"] };
+let scenarioUi = { apercu: false, confirmer: null };
+const lireScenarios = () => { const x = lireJson("nexus-scenarios-agenda", null); return x && Array.isArray(x.liste) ? x : { actif: null, liste: [] }; };
+function rafraichirScenarios() { const z = $("scenarios"); if (z) z.replaceChildren(carteScenarios(donneesEspace(donnees))); }
+function carteScenarios(d) {
+  const D = window.ChronosDispo;
+  if (!D) return carte("chronos", "chronos", "Scénarios de semaine", el("div", { class: "nt-vide" }, "Non disponible : le moteur n'a pas pu être chargé."));
+  const etat = lireScenarios(), sem = d.chronos.semaine && !d.chronos.semaine.erreur ? d.chronos.semaine : null;
+  const lundi = sem ? sem.lundi : (() => { const a = jourParis(new Date()); return D.plusJours(a, 1 - D.jourSemaine(a)); })();
+  const reels = sem ? D.depuisSemaine(sem) : [];
+  const sc = etat.liste.find((x) => x.id === etat.actif) || etat.liste[0] || null;
+  const garder = (f) => { const e = lireScenarios(); f(e); garderJson("nexus-scenarios-agenda", e); rafraichirScenarios(); };
+  const modif = (f) => garder((e) => { const x = e.liste.find((y) => y.id === sc.id); if (x) { f(x); x.modifie = new Date().toISOString(); delete x.applique; } });
+  const R = reglesDispo();
+  // Création
+  const nom = el("input", { type: "text", maxlength: 50, placeholder: "Nom du scénario (ex. Sport le matin)", "aria-label": "Nom du scénario" });
+  const base = el("select", { "aria-label": "Point de départ" }, el("option", { value: "agenda", disabled: !sem }, sem ? "Copie de l'agenda de la semaine" : "Agenda de la semaine non disponible"), el("option", { value: "vide", selected: !sem }, "Semaine vide"));
+  const modeles = lireSemaines();
+  const modele = el("select", { "aria-label": "Semaine idéale à appliquer" }, el("option", { value: "" }, "Sans semaine idéale"), modeles.map((m) => el("option", { value: m.id }, "+ " + m.nom)));
+  const creer = (e) => {
+    e.preventDefault();
+    if (!nom.value.trim()) return avis("Donne un nom au scénario.", true);
+    const evenements = base.value === "agenda" ? reels.map((x) => ({ ...x })) : [];
+    const m = modeles.find((x) => x.id === modele.value);
+    if (m) m.blocs.forEach((b, i) => evenements.push({ id: "m" + i, titre: b.titre || "Bloc", jour: b.jour, debut: b.debut, fin: b.fin, origine: "modele" }));
+    const id = "sc" + Date.now().toString(36);
+    garder((x) => { x.liste.push({ id, nom: nom.value.trim(), cree: new Date().toISOString(), lundi, evenements }); x.actif = id; });
+    scenarioUi.apercu = false;
+  };
+  const formCreer = el("form", { class: "cr-form", onsubmit: creer }, nom, base, modele, el("button", { class: "nt-btn", type: "submit" }, "Créer"));
+  if (!sc) return carte("chronos", "chronos", "Scénarios de semaine", formCreer,
+    el("div", { class: "nt-vide" }, "Aucun scénario.", el("span", { class: "sous" }, "Un scénario est une copie isolée de ta semaine : tu peux tout y déplacer sans toucher à l'agenda.")));
+  const an = D.analyser(sc, lundi, R);
+  // Grille de la semaine (6 h – 24 h)
+  const H0 = 6, H1 = 24, W = 700, G = 34, LJ = (W - G) / 7, PH = 14, H = (H1 - H0) * PH + 20;
+  const Y = (min) => 20 + Math.max(0, min / 60 - H0) * PH;
+  const grille = s("svg", { viewBox: `0 0 ${W} ${H}`, class: "sc-grille", role: "img", "aria-label": "Scénario « " + sc.nom + " » : " + an.nombre + " événements, " + Math.round(an.minutes / 6) / 10 + " h" },
+    JOURS_DISPO.map((j, i) => s("text", { x: G + i * LJ + LJ / 2, y: 13, "text-anchor": "middle", class: "sc-j" }, j)),
+    [8, 12, 16, 20].map((h) => [s("line", { x1: G, x2: W, y1: Y(h * 60), y2: Y(h * 60), class: "sc-h" }), s("text", { x: G - 6, y: Y(h * 60) + 4, "text-anchor": "end", class: "sc-j" }, h + "h")]),
+    sc.evenements.filter((e) => D.hm(e.fin) > D.hm(e.debut)).map((e) => {
+      const [n, c] = ORIGINES_SC[e.origine] || ORIGINES_SC.fictif, plein = e.origine !== "agenda";
+      return s("rect", { x: G + (e.jour - 1) * LJ + 2, y: Y(D.hm(e.debut)), width: LJ - 4, height: Math.max(3, Y(D.hm(e.fin)) - Y(D.hm(e.debut))), rx: 3,
+        fill: plein ? c : "none", "fill-opacity": plein ? 0.35 : null, stroke: c, "stroke-width": 1.2 }, s("title", null, e.titre + " · " + n + " · " + e.debut + "–" + e.fin));
+    }));
+  const ligneEv = (e) => el("li", null,
+    el("i", { class: "sc-pt", style: "background:" + (ORIGINES_SC[e.origine] || ORIGINES_SC.fictif)[1] }),
+    el("span", { class: "sc-t" }, e.titre, el("small", null, (ORIGINES_SC[e.origine] || ORIGINES_SC.fictif)[0])),
+    el("select", { "aria-label": "Jour de " + e.titre, onchange: (ev) => modif((x) => { x.evenements.find((y) => y.id === e.id).jour = +ev.target.value; }) }, JOURS_DISPO.map((j, i) => el("option", { value: String(i + 1), selected: e.jour === i + 1 }, j))),
+    el("input", { type: "time", value: e.debut, step: 900, "aria-label": "Début de " + e.titre, onchange: (ev) => ev.target.value && modif((x) => { const y = x.evenements.find((z) => z.id === e.id), duree = D.hm(y.fin) - D.hm(y.debut), deb = D.hm(ev.target.value); y.debut = ev.target.value; y.fin = D.texteHeure(Math.min(1439, deb + Math.max(15, duree))); }) }),
+    el("input", { type: "time", value: e.fin, step: 900, "aria-label": "Fin de " + e.titre, onchange: (ev) => ev.target.value && modif((x) => { x.evenements.find((y) => y.id === e.id).fin = ev.target.value; }) }),
+    el("button", { type: "button", class: "nt-lien", "aria-label": "Retirer " + e.titre + " du scénario", onclick: () => modif((x) => { x.evenements = x.evenements.filter((y) => y.id !== e.id); }) }, "✕"));
+  const titreF = el("input", { type: "text", maxlength: 60, placeholder: "Bloc fictif", "aria-label": "Titre du bloc" });
+  const jourF = el("select", { "aria-label": "Jour du bloc" }, JOURS_DISPO.map((j, i) => el("option", { value: String(i + 1) }, j)));
+  const debF = el("input", { type: "time", value: "18:00", step: 900, "aria-label": "Début du bloc" }), finF = el("input", { type: "time", value: "19:00", step: 900, "aria-label": "Fin du bloc" });
+  const tacheF = el("select", { "aria-label": "Tâche à poser" }, el("option", { value: "" }, "— ou une tâche ouverte —"), (d.hermes.taches || []).slice(0, 20).map((t) => el("option", { value: t.id }, t.titre.slice(0, 50))));
+  const ajouter = (e) => {
+    e.preventDefault();
+    const t = (d.hermes.taches || []).find((x) => x.id === tacheF.value);
+    const titre = t ? t.titre : titreF.value.trim();
+    if (!titre || !debF.value || !finF.value || finF.value <= debF.value) return avis("Titre ou horaires invalides.", true);
+    modif((x) => x.evenements.push({ id: "f" + Date.now().toString(36), titre, jour: +jourF.value, debut: debF.value, fin: finF.value, origine: t ? "tache" : "fictif" }));
+  };
+  // Comparaison : l'agenda réel et chaque scénario, mêmes règles.
+  const lignesComp = [...(sem ? [{ nom: "Agenda réel", evenements: reels, reel: true }] : []), ...etat.liste].map((x) => ({ x, a: D.analyser(x, lundi, R) }));
+  const fmtH = (m) => (Math.round(m / 6) / 10 + " h").replace(".", ",");
+  const ecarts = sem ? D.ecarts(sc, reels) : null;
+  const conf = scenarioUi.confirmer === sc.id ? el("span", null, "Supprimer « " + sc.nom + " » ? ",
+    el("button", { type: "button", class: "nt-lien", onclick: () => { scenarioUi.confirmer = null; garder((e) => { e.liste = e.liste.filter((y) => y.id !== sc.id); e.actif = e.liste[0] ? e.liste[0].id : null; }); } }, "Oui"),
+    el("button", { type: "button", class: "nt-lien", onclick: () => { scenarioUi.confirmer = null; rafraichirScenarios(); } }, "Non")) : null;
+  return carte("chronos", "chronos", "Scénarios de semaine",
+    el("div", { class: "sc-tete" },
+      el("select", { "aria-label": "Scénario affiché", onchange: (e) => { scenarioUi.apercu = false; garder((x) => { x.actif = e.target.value; }); } }, etat.liste.map((x) => el("option", { value: x.id, selected: x.id === sc.id }, x.nom))),
+      el("span", { class: "sc-meta" }, "semaine du " + lundi.slice(8, 10) + "/" + lundi.slice(5, 7) + (sc.lundi && sc.lundi !== lundi ? " · créé pour la semaine du " + sc.lundi.slice(8, 10) + "/" + sc.lundi.slice(5, 7) : "") + (sc.applique ? " · reporté à la main le " + fmtJour.format(new Date(sc.applique)) : "")),
+      conf || el("button", { type: "button", class: "nt-lien", onclick: () => { scenarioUi.confirmer = sc.id; rafraichirScenarios(); } }, "Supprimer")),
+    grille,
+    el("div", { class: "sc-legende" }, Object.values(ORIGINES_SC).map(([n, c]) => el("span", null, el("i", { class: "sc-pt", style: "background:" + c }), n))),
+    el("div", { class: "sc-chiffres" }, el("span", null, an.nombre + " événements"), el("span", null, fmtH(an.minutes) + " au total"), el("span", null, an.jourMax ? "jour le plus chargé : " + JOURS_DISPO[an.jourMax - 1] + " (" + fmtH(an.minutesMax) + ")" : "semaine vide"),
+      el("span", { class: an.conflits.length ? "sc-alerte" : "" }, an.conflits.length + " conflit" + (an.conflits.length > 1 ? "s" : ""))),
+    an.conflits.length ? el("ul", { class: "dp-conflits" }, an.conflits.map((c) => el("li", null, el("b", null, JOURS_DISPO[D.jourSemaine(c.date) - 1]), " ", c.texte, el("small", null, c.regle)))) : null,
+    el("details", { class: "dp-details", open: scenarioUi.liste || null, ontoggle: (e) => { scenarioUi.liste = e.target.open; } }, el("summary", null, "Événements du scénario (" + sc.evenements.length + ")"),
+      el("ul", { class: "sc-liste" }, sc.evenements.slice().sort((a, b) => a.jour - b.jour || a.debut.localeCompare(b.debut)).map(ligneEv)),
+      el("form", { class: "cr-form", onsubmit: ajouter }, titreF, tacheF, jourF, debF, finF, el("button", { class: "nt-btn", type: "submit" }, "Ajouter"))),
+    el("h3", { class: "sous-titre" }, "Comparaison"),
+    el("div", { class: "sc-table" }, el("table", null, el("thead", null, el("tr", null, ["", "Événements", "Heures", "Jour le plus chargé", "Conflits"].map((h) => el("th", null, h)))),
+      el("tbody", null, lignesComp.map(({ x, a }) => el("tr", { class: x.id === sc.id ? "actif" : x.reel ? "reel" : "" }, el("td", null, x.nom), el("td", null, String(a.nombre)), el("td", null, fmtH(a.minutes)),
+        el("td", null, a.jourMax ? JOURS_DISPO[a.jourMax - 1] + " " + fmtH(a.minutesMax) : "—"), el("td", null, String(a.conflits.length))))))),
+    el("h3", { class: "sous-titre" }, "Appliquer"),
+    !sem ? el("div", { class: "nt-vide" }, "Non disponible : l'agenda de la semaine n'est pas dans les données, impossible de calculer les écarts.")
+      : !scenarioUi.apercu ? el("button", { type: "button", class: "nt-btn", onclick: () => { scenarioUi.apercu = true; rafraichirScenarios(); } }, "Préparer l'application…")
+      : el("div", { class: "sc-apercu" },
+          ecarts.length ? el("ol", null, ecarts.map((x) => el("li", null, x.texte))) : el("p", null, "Aucun écart avec l'agenda réel."),
+          el("p", { class: "dp-note" }, "NEXUS n'écrit rien dans Google Agenda. Reporte ces changements toi-même, puis confirme pour garder la trace."),
+          el("div", { class: "sc-btns" }, ecarts.length ? el("button", { type: "button", class: "nt-btn", onclick: () => { scenarioUi.apercu = false; garder((e) => { e.liste.find((y) => y.id === sc.id).applique = new Date().toISOString(); }); avis("Noté : changements reportés à la main."); } }, "J'ai reporté ces changements") : null,
+            el("button", { type: "button", class: "nt-lien", onclick: () => { scenarioUi.apercu = false; rafraichirScenarios(); } }, "Annuler"))),
+    el("details", { class: "dp-details" }, el("summary", null, "Nouveau scénario"), formCreer),
+    el("p", { class: "dp-note" }, "Simulation isolée : modifier un scénario ne change ni l'agenda, ni les tâches, ni la semaine idéale. Conflits calculés avec les règles de Disponibilités (sans trajets). Gardé sur cet appareil."));
+}
 function vueChronos(d) {
   const c = d.chronos, prochain = prochainEvenement(d);
   const libres = creneauxLibres(d).reduce((t, [a, b]) => t + (b - a) / 36e5, 0);
@@ -3018,6 +3118,7 @@ function vueChronos(d) {
       el("div", { class: "s12", id: "routines" }, carteRoutines()),
       el("div", { class: "s12", id: "budget-temps" }, carteBudgetTemps(d)),
       el("div", { class: "s12", id: "semaine-ideale" }, carteSemaineIdeale(d)),
+      el("div", { class: "s12", id: "scenarios" }, carteScenarios(d)),
       el("div", { class: "s12", id: "frise" }, carteFrise(d))));
 }
 /* Budget temps (spec 6.12) : les 168 heures de la semaine réparties en catégories personnalisables.

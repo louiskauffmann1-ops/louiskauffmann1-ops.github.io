@@ -118,6 +118,51 @@ D.conflits = function ({ evenements, regles, trajets }) {
   return res;
 };
 
+/* ---------------------------------------------------------------- Scénarios de semaine (spec 6.15)
+   Un scénario est une copie isolée : événements { id, titre, jour (1 = lundi), debut, fin (HH:MM), origine
+   agenda | fictif | modele | tache, ref (clé de l'événement réel d'origine) }. Rien n'est jamais écrit dans l'agenda. */
+/** Instant ISO d'une heure de Paris (gère l'heure d'été). */
+D.isoParis = function (date, min) {
+  const [a, m, j] = date.split("-").map(Number);
+  for (const decalage of [60, 120]) {
+    const t = Date.UTC(a, m - 1, j, 0, min) - decalage * 6e4, p = D.paris(t);
+    if (p.date === date && p.min === min) return new Date(t).toISOString();
+  }
+  return new Date(Date.UTC(a, m - 1, j, 0, min) - 36e5).toISOString();
+};
+/** Copie des événements réels d'une semaine ({ lundi, evenements: [{ titre, debut, minutes }] }) dans un scénario. */
+D.depuisSemaine = function (semaine) {
+  if (!semaine || !semaine.lundi || !Array.isArray(semaine.evenements)) return [];
+  return semaine.evenements.filter((e) => e.debut && e.minutes > 0).map((e, i) => {
+    const p = D.paris(e.debut), jour = Math.round((new Date(p.date + "T12:00:00Z") - new Date(semaine.lundi + "T12:00:00Z")) / 864e5) + 1;
+    const fin = Math.min(1440, p.min + e.minutes);
+    return { id: "g" + i, titre: e.titre || "Sans titre", jour, debut: D.texteHeure(p.min), fin: D.texteHeure(fin === 1440 ? 1439 : fin), origine: "agenda", ref: (e.titre || "") + "|" + e.debut };
+  }).filter((e) => e.jour >= 1 && e.jour <= 7);
+};
+/** Événements datés d'un scénario pour la semaine commençant `lundi`, au format du moteur de conflits. */
+D.evenementsScenario = (sc, lundi) => (sc.evenements || []).filter((e) => hm(e.debut) != null && hm(e.fin) != null && hm(e.fin) > hm(e.debut)).map((e) => {
+  const date = D.plusJours(lundi, e.jour - 1);
+  return { titre: e.titre, debut: D.isoParis(date, hm(e.debut)), fin: D.isoParis(date, hm(e.fin)), journee_entiere: false };
+});
+/** Chiffres d'un scénario : heures totales et par jour, jour le plus chargé, conflits (avec leurs règles). */
+D.analyser = function (sc, lundi, regles) {
+  const evs = D.evenementsScenario(sc, lundi), parJour = [0, 0, 0, 0, 0, 0, 0];
+  for (const e of sc.evenements || []) { const d = hm(e.fin) - hm(e.debut); if (d > 0 && e.jour >= 1 && e.jour <= 7) parJour[e.jour - 1] += d; }
+  const total = parJour.reduce((a, b) => a + b, 0), max = Math.max(...parJour);
+  return { minutes: total, parJour, jourMax: max ? parJour.indexOf(max) + 1 : null, minutesMax: max, conflits: D.conflits({ evenements: evs, regles, trajets: {} }), nombre: evs.length };
+};
+/** Écarts entre un scénario et l'agenda réel : ce qu'il faudrait faire à la main pour l'appliquer. */
+D.ecarts = function (sc, reels) {
+  const res = [], parRef = new Map((sc.evenements || []).filter((e) => e.ref).map((e) => [e.ref, e]));
+  for (const r of reels) {
+    const e = parRef.get(r.ref);
+    if (!e) res.push({ type: "retirer", texte: `Retirer ou annuler « ${r.titre} » (jour ${r.jour}, ${r.debut})`, origine: r });
+    else if (e.jour !== r.jour || e.debut !== r.debut || e.fin !== r.fin) res.push({ type: "deplacer", texte: `Déplacer « ${r.titre} » : ${r.debut}–${r.fin} jour ${r.jour} → ${e.debut}–${e.fin} jour ${e.jour}`, origine: r, cible: e });
+  }
+  for (const e of sc.evenements || []) if (!e.ref) res.push({ type: "ajouter", texte: `Ajouter « ${e.titre} » jour ${e.jour}, ${e.debut}–${e.fin}`, cible: e });
+  return res;
+};
+
 if (typeof module !== "undefined" && module.exports) module.exports = D;
 else racine.ChronosDispo = D;
 })(typeof globalThis !== "undefined" ? globalThis : this);

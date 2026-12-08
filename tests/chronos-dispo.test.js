@@ -47,3 +47,22 @@ test("conflits : chevauchement, trajet insuffisant, plage protégée, limite", (
   assert.ok(res.every((x) => x.regle));
   assert.deepEqual(D.conflits({ evenements: [{ titre: "Férié", journee_entiere: true, debut: LUNDI, fin: "2026-12-08" }], regles: {} }), []);
 });
+
+test("scénarios de semaine : copie de l'agenda, conflits, écarts à appliquer à la main, heure d'été", () => {
+  assert.equal(D.isoParis("2026-12-08", 600), "2026-12-08T09:00:00.000Z");
+  assert.equal(D.isoParis("2026-07-08", 600), "2026-07-08T08:00:00.000Z");
+  const semaine = { lundi: LUNDI, evenements: [{ titre: "Réunion fictive", debut: "2026-12-08T10:00:00+01:00", minutes: 60 }, { titre: "Sport fictif", debut: "2026-12-10T18:30:00+01:00", minutes: 90 }] };
+  const base = D.depuisSemaine(semaine);
+  assert.deepEqual(base.map((e) => [e.jour, e.debut, e.fin]), [[2, "10:00", "11:00"], [4, "18:30", "20:00"]]);
+  const sc = { evenements: base.map((e) => ({ ...e })) };
+  sc.evenements[0].debut = "14:00"; sc.evenements[0].fin = "15:00";             // déplacé
+  sc.evenements.splice(1, 1);                                                    // retiré
+  sc.evenements.push({ id: "f1", titre: "Bloc fictif", jour: 2, debut: "14:30", fin: "16:00", origine: "fictif" });
+  const a = D.analyser(sc, LUNDI, {});
+  assert.equal(a.minutes, 150);
+  assert.equal(a.jourMax, 2);
+  assert.equal(a.conflits.filter((c) => c.type === "chevauchement").length, 1);
+  const ecarts = D.ecarts(sc, base).map((x) => x.type).sort();
+  assert.deepEqual(ecarts, ["ajouter", "deplacer", "retirer"]);
+  assert.deepEqual(D.ecarts({ evenements: base }, base), []);
+});
