@@ -1584,7 +1584,14 @@ test("ARÈS : carte 3D interactive (choix au clic, isolation, retour), styles r�
     await page.waitForSelector("#ax-muscles .ax-carte-barre");
     // Style réaliste en 2D : filtre de fibres.
     await page.click('[aria-label="Style anatomique"] [role="tab"]:has-text("Réaliste")');
-    assert.equal(await page.locator(".ax-silhouette.realiste #ax-fibres").count(), 1);
+    assert.equal(await page.locator(".ax-anat.realiste").count(), 1);
+    assert.ok(await page.locator(".ax-anat pattern").count() > 3, "fibres orientées par muscle");
+    // Anatomie dessinée : chefs séparés mais même groupe (quadriceps = 3 chefs × 2 côtés), un seul arrêt clavier par groupe et par vue.
+    assert.equal(await page.locator('.ax-anat .ax-zone[data-muscle="quadriceps"]').count(), 6);
+    assert.equal(await page.locator('.ax-anat .ax-zone[data-muscle="quadriceps"][tabindex="0"]').count(), 1);
+    await page.locator('.ax-anat .ax-zone[data-muscle="glutes"]').first().click();
+    await page.waitForSelector("#ax-detail");
+    assert.match(await page.innerText("#ax-detail"), /Fessiers/);
     assert.equal(await page.evaluate(() => localStorage.getItem("nexus-ares-style")), "realiste");
     await page.click('[aria-label="Mode de la carte"] [role="tab"]:has-text("3D")');
     await page.waitForSelector(".ax-3d canvas.ax-3d-canvas", { timeout: 15000 });
@@ -1600,6 +1607,7 @@ test("ARÈS : carte 3D interactive (choix au clic, isolation, retour), styles r�
     assert.equal(await page.getAttribute('.ax-3d-actions button[aria-pressed]', "aria-pressed"), "true");
     // Une seule toile WebGL réutilisée.
     assert.equal(await page.locator("canvas.ax-3d-canvas").count(), 1);
+    await page.click('[aria-label="Orientation du modèle"] [role="tab"]:has-text("Dos")');
     await page.click('button:has-text("Revenir à la vue de face")');
     assert.deepEqual(erreurs, []);
   } finally {
