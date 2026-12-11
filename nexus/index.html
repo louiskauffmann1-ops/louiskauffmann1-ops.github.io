@@ -3672,8 +3672,8 @@ function chargerPloutos() {
       const e = /\.css(\?|$)/.test(src) ? el("link", { rel: "stylesheet", href: src }) : el("script", { src });
       e.onload = ok; e.onerror = () => ko(new Error("Fichier introuvable : " + src)); document.head.append(e);
     });
-    await Promise.all([charger("ploutos.css?v=15"), charger("ploutos-moteur.js?v=14"), charger("ploutos-coffre.js?v=6"), charger("ploutos-simulateur.js?v=2")]);
-    await charger("ploutos.js?v=18");
+    await Promise.all([charger("ploutos.css?v=16"), charger("ploutos-moteur.js?v=14"), charger("ploutos-coffre.js?v=6"), charger("ploutos-simulateur.js?v=2")]);
+    await charger("ploutos.js?v=19");
     if (!window.Ploutos || !window.PloutosMoteur || !window.PloutosCoffre) throw new Error("PLOUTOS n'a pas pu démarrer");
   })().catch((e) => { ploutosPromesse = null; throw e; });
 }

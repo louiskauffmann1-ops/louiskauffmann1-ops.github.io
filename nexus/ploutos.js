@@ -912,6 +912,7 @@ function vueComptes() {
   const imports = [...etat.imports].sort((a, x) => x.t.localeCompare(a.t));
   const seules = (i) => Object.values(etat.operations).filter((o) => { const p = M.provenances(o); return p.length === 1 && p[0] === i.id; }).length;
   return el("div", { class: "pl-pile" },
+    cartePatrimoineNet(etat),
     el("div", { class: "pl-grille trois" }, cartes),
     carteCreditsActifs(etat),
     carte("Imports", el("span", { class: "pl-doux" }, imports.length + " fichier(s)"),
@@ -926,6 +927,78 @@ function vueComptes() {
           "Supprimer l'import", async () => { await faire({ type: "supprimer-import", importId: i.id }); avis("Import supprimé."); }) }, "Supprimer"))))
         : el("p", { class: "pl-doux" }, "Aucun import pour l'instant."),
       el("button", { type: "button", class: "pl-btn", onclick: () => aller("importer") }, ICONE(I.plus), "Importer un relevé")));
+}
+
+/* ---------------------------------------------------------------- Patrimoine net (spec 7.9)
+   Patrimoine net = comptes + actifs valorisés − capital restant dû des crédits, à une date.
+   Une somme à laquelle il manque un compte, un actif ou un crédit n'est jamais appelée « patrimoine net » :
+   elle est dite partielle, avec la liste de ce qui manque. */
+const MOIS_COURTS_PN = ["janv.", "févr.", "mars", "avr.", "mai", "juin", "juil.", "août", "sept.", "oct.", "nov.", "déc."];
+const finDeMois = (ym) => new Date(Date.UTC(+ym.slice(0, 4), +ym.slice(5, 7), 0)).toISOString().slice(0, 10);
+const moisAvant = (ym, n) => { const d = new Date(Date.UTC(+ym.slice(0, 4), +ym.slice(5, 7) - 1 - n, 1)); return d.toISOString().slice(0, 7); };
+function patrimoineNet(etat, date, histo = new Map()) {
+  const auj = aujourdhui(), courant = date >= auj, manques = [], dates = [];
+  const r = { liquidites: 0, epargne: 0, investissements: 0, autres: 0, dettes: 0 }, n = {}, manque = {};
+  const ajouter = (k, m) => { r[k] += m; n[k] = (n[k] || 0) + 1; }, rater = (k, texte) => { manques.push(texte); manque[k] = true; };
+  for (const c of etat.config.comptes.filter((x) => !x.archive)) {
+    let m = null, dv = null;
+    if (courant) { const so = M.solde(etat, c.id, auj); if (so && so.montant != null) { m = so.montant; dv = so.date; } }
+    else {
+      if (!histo.has(c.id)) histo.set(c.id, M.historiqueSolde(etat, c.id));
+      const h = histo.get(c.id), p = h.length && h[0].date <= date ? h.filter((x) => x.date <= date).at(-1) : null;
+      if (p) { m = p.montant; dv = p.date; }
+    }
+    const k = c.type === "epargne" ? "epargne" : "liquidites";
+    if (m == null) { rater(k, "solde de " + c.nom); continue; }
+    ajouter(k, m); dates.push(dv);
+  }
+  for (const a of etat.config.actifs || []) {
+    const v = (a.valeurs || []).filter((x) => x.date <= date).sort((x, y) => x.date.localeCompare(y.date)).at(-1);
+    const k = a.type === "actions" || a.type === "etf" ? "investissements" : a.type === "livret" ? "epargne" : "autres";
+    if (!v) { rater(k, "valeur de " + a.nom); continue; }
+    ajouter(k, v.montant); dates.push(v.date);
+  }
+  const ym = date.slice(0, 7);
+  for (const c of etat.config.credits || []) {
+    const su = suiviCredit(c);
+    if (su.erreur) { rater("dettes", "capital restant de " + c.nom); continue; }
+    if (ym < moisAvant(c.debut, 1)) continue;  // pas encore emprunté à cette date
+    const l = su.lignes.filter((x) => x.mois <= ym).at(-1);
+    ajouter("dettes", Math.round((l ? l.restant : c.capital / 100) * 100));
+  }
+  const actifs = r.liquidites + r.epargne + r.investissements + r.autres;
+  return { ...r, nombre: n, manque, actifs, net: actifs - r.dettes, complet: !manques.length, manques, plusAncienne: dates.sort()[0] || null, date };
+}
+function cartePatrimoineNet(etat) {
+  const auj = aujourdhui(), now = patrimoineNet(etat, auj), histo = new Map();
+  const points = [];
+  for (let i = 11; i >= 1; i--) { const ym = moisAvant(auj.slice(0, 7), i); points.push(patrimoineNet(etat, finDeMois(ym), histo)); }
+  points.push(now);
+  const vus = points.filter((p) => p.actifs || p.dettes);
+  const W = 560, H = 140, vals = vus.map((p) => p.net), min = Math.min(0, ...vals), max = Math.max(0, ...vals), e = max - min || 1;
+  const x = (i) => 24 + i / Math.max(1, points.length - 1) * (W - 48), y = (v) => H - 22 - (v - min) / e * (H - 40);
+  const graphe = vus.length >= 2 ? s("svg", { viewBox: `0 0 ${W} ${H}`, class: "pl-pn-graphe", role: "img", "aria-label": "Patrimoine net en fin de mois sur 12 mois. " + points.map((p) => moisLong(p.date.slice(0, 7)) + " : " + (p.actifs || p.dettes ? euros(p.net) + (p.complet ? "" : " (partiel)") : "non disponible")).join(", ") },
+    s("line", { x1: 24, x2: W - 24, y1: y(0), y2: y(0), class: "pl-pn-zero" }),
+    s("path", { d: points.map((p, i) => [p, i]).filter(([p]) => p.actifs || p.dettes).map(([p, i], k) => (k ? "L" : "M") + x(i).toFixed(1) + " " + y(p.net).toFixed(1)).join(" "), class: "pl-pn-ligne" }),
+    ...points.map((p, i) => p.actifs || p.dettes ? s("circle", { cx: x(i), cy: y(p.net), r: 4, class: "pl-pn-point" + (p.complet ? "" : " partiel") }, s("title", null, moisLong(p.date.slice(0, 7)) + " : " + euros(p.net) + (p.complet ? "" : " (partiel : il manque " + p.manques.join(", ") + ")"))) : null),
+    ...points.map((p, i) => i % 2 === (points.length - 1) % 2 ? s("text", { x: x(i), y: H - 4, "text-anchor": "middle", class: "pl-pn-mois" }, MOIS_COURTS_PN[+p.date.slice(5, 7) - 1]) : null)) : null;
+  // Une catégorie sans aucune valeur connue n'affiche jamais 0 : « non disponible » s'il manque une valeur, « aucun » si rien n'est suivi.
+  const ligne = (nom, k, aide, signe = 1) => [el("dt", null, nom), el("dd", { title: aide || "" },
+    !now.nombre[k] ? el("span", { class: "pl-doux" }, now.manque[k] ? "non disponible" : "aucun suivi") : euros(signe * now[k]) + (now.manque[k] ? " (partiel)" : ""))];
+  return carte(now.complet ? "Patrimoine net" : "Patrimoine (partiel)",
+    puce(now.complet ? "Complet" : "Partiel", now.complet ? "vert" : "miel", now.complet ? "Tous les comptes, actifs et crédits suivis ont une valeur." : "Il manque : " + now.manques.join(", ") + ". Ce n'est donc pas un patrimoine net."),
+    el("div", { class: "pl-pn" },
+      el("div", { class: "pl-pn-total" }, el("b", { class: "pl-montant" }, euros(now.net)),
+        el("span", { class: "pl-doux" }, now.plusAncienne ? "valeur la plus ancienne : " + dateCourte(now.plusAncienne) : "aucune valeur connue"),
+        now.complet ? null : el("span", { class: "pl-encart miel" }, "Partiel : il manque " + now.manques.join(", ") + ".")),
+      el("dl", { class: "pl-calcul" },
+        ...ligne("Comptes courants", "liquidites", "Soldes des comptes courants suivis"),
+        ...ligne("Épargne", "epargne", "Comptes d'épargne et livrets"),
+        ...ligne("Investissements", "investissements", "Actions et ETF, dernière valeur saisie"),
+        ...ligne("Autres actifs", "autres", "Assurance vie, immobilier, autres"),
+        ...ligne("− Capital restant dû", "dettes", "Calculé d'après les contrats de crédit saisis", -1),
+        el("dt", null, el("b", null, now.complet ? "= Patrimoine net" : "= Total partiel")), el("dd", null, el("b", null, euros(now.net))))),
+    graphe ? el("div", null, graphe, el("p", { class: "pl-doux" }, "Fin de chaque mois, 12 mois. Point creux = valeur partielle (survole-le pour savoir ce qui manque). Les comptes sont repris de leur historique recalé sur les relevés, les actifs à leur dernière valeur connue à cette date.")) : el("p", { class: "pl-doux" }, "Historique non disponible : il faut au moins deux fins de mois avec des valeurs."));
 }
 
 /* ---------------------------------------------------------------- Crédits et actifs suivis (spec 7.5, 7.14) */
@@ -2125,5 +2198,5 @@ function suivreActif(id) {
   if (!a) return avis("Cet actif n'existe plus.", true);
   aller("comptes"); proposerVeille(a);
 }
-window.Ploutos = { vue, ouvrir, resume, echeances, calendrier, bilan, voirPeriode, positions, suivreActif, _etat: () => P };
+window.Ploutos = { patrimoineNet: (d) => (P.phase === "pret" && P.etat ? patrimoineNet(P.etat, d || aujourdhui()) : null), vue, ouvrir, resume, echeances, calendrier, bilan, voirPeriode, positions, suivreActif, _etat: () => P };
 })();
