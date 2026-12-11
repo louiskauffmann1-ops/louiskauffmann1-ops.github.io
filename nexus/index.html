@@ -649,7 +649,7 @@ kbd {
 }
 </style>
 <link rel="stylesheet" href="noir-tech.css?v=3">
-<link rel="stylesheet" href="console-noir.css?v=51">
+<link rel="stylesheet" href="console-noir.css?v=52">
 </head>
 <body>
 <div class="ambiance" aria-hidden="true"><div class="balayage"></div>
@@ -4358,11 +4358,52 @@ function vueBriefingPheme(d) {
         carte("pheme", "pheme", "Suivis", jalons.length ? el("ul", { class: "nt-liste" }, jalons.map((j) => el("li", null, el("div", { class: "principal" }, el("span", { class: "titre" }, j.texte), el("span", { class: "sous" }, fmtJour.format(new Date(j.date + "T12:00:00")) + " · suivi « " + j.suivi + " »")))))
           : el("div", { class: "nt-vide" }, "Aucun jalon dans les 7 jours.")))));
 }
+/* PHÉMÈ : carte du monde (spec 10.x). Pays repérés dans les titres par mots (pheme-monde.js, sans IA), géométrie
+   Natural Earth chargée à l'ouverture de l'onglet. Couleur = nombre de titres ; clic = les titres du pays. */
+let mondePromesse = null, mondeGeo = null, paysChoisi = null;
+function chargerMonde() {
+  if (!mondePromesse) mondePromesse = Promise.all([
+    window.PhemeMonde ? Promise.resolve() : new Promise((ok, ko) => { const sc = document.createElement("script"); sc.src = "pheme-monde.js?v=1"; sc.onload = ok; sc.onerror = () => ko(new Error("script")); document.head.append(sc); }),
+    fetch("pheme-monde.json?v=1").then((r) => { if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); }),
+  ]).then(([, g]) => { mondeGeo = g; return g; }).catch((e) => { mondePromesse = null; throw e; });
+  return mondePromesse;
+}
+function vueCartePheme(d) {
+  if (!mondeGeo || !window.PhemeMonde) {
+    chargerMonde().then(() => { if (vuePx === "carte") rendre(); }, () => { const z = document.querySelector(".px-carte-chargement"); if (z) z.textContent = "Carte non disponible (fichier non chargé). Réessaie plus tard."; });
+    return carte("pheme", "pheme", "Carte du monde", el("div", { class: "nt-vide px-carte-chargement" }, "Chargement de la carte…"));
+  }
+  const arts = articlesDe(d), { parPays, sans } = PhemeMonde.reperer(arts);
+  const max = Math.max(1, ...Object.values(parPays).map((x) => x.articles.length));
+  if (paysChoisi && !parPays[paysChoisi]) paysChoisi = null;
+  const g = s("svg", { viewBox: `0 0 ${mondeGeo.largeur} ${mondeGeo.hauteur}`, class: "px-monde", role: "group", "aria-label": "Carte du monde des titres" });
+  for (const p of mondeGeo.pays) {
+    const x = parPays[p.id], n = x ? x.articles.length : 0;
+    const attrs = { d: p.d, class: "px-pays" + (n ? " actif" : "") + (paysChoisi === p.id ? " choisi" : ""), "data-pays": p.id };
+    if (n) Object.assign(attrs, { style: `--i:${(25 + 75 * n / max).toFixed(0)}%`, tabindex: "0", role: "button", "aria-label": x.nom + " : " + n + " titre" + (n > 1 ? "s" : ""),
+      onclick: () => { paysChoisi = paysChoisi === p.id ? null : p.id; rendre(); }, onkeydown: (ev) => { if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); paysChoisi = paysChoisi === p.id ? null : p.id; rendre(); } } });
+    g.append(s("path", attrs, s("title", null, x ? x.nom + " · " + n : p.nom)));
+  }
+  const classement = Object.entries(parPays).sort((a, b) => b[1].articles.length - a[1].articles.length);
+  const choisi = paysChoisi ? parPays[paysChoisi] : null;
+  const ligneArt = (a) => el("li", { class: "px-art" }, lien(a.lien, { class: "rangee", onclick: () => noterLecture(a) }, el("span", { class: "principal" }, a.titre,
+    el("span", { class: "secondaire" }, a.source + (a.date ? " · " + ilYa(a.date) : "") + " · repéré par « " + a.mot + " »"))), boutonGarder(a));
+  return el("div", { class: "grille" },
+    el("div", { class: "s8" }, carte("pheme", "pheme", "Carte du monde", el("div", { class: "px-monde-cadre" }, g),
+      el("p", { class: "hx-note" }, arts.length + " titres du dernier passage · " + (arts.length - sans.length) + " rattachés à un pays · " + sans.length + " sans pays repéré. Règle : nom du pays, capitale ou habitants dans le titre ou le résumé (français ou anglais, mots entiers). Elle peut se tromper (homonymes, pays cité en passant)."),
+      el("p", { class: "hx-note" }, "Fond de carte : " + mondeGeo.source + "."))),
+    el("div", { class: "s4" }, carte("pheme", "pheme", choisi ? choisi.nom : "Pays cités",
+      choisi ? el("div", null, el("ul", { class: "liste" }, choisi.articles.map(ligneArt)), el("button", { type: "button", class: "nt-lien", onclick: () => { paysChoisi = null; rendre(); } }, "Tous les pays"))
+        : classement.length ? el("ul", { class: "nt-liste px-classement" }, classement.slice(0, 15).map(([id, x]) => el("li", null,
+          el("button", { type: "button", class: "nt-lien", onclick: () => { paysChoisi = id; rendre(); } }, x.nom), el("span", { class: "num" }, String(x.articles.length)))))
+        : el("div", { class: "nt-vide" }, "Aucun pays repéré dans les titres."))));
+}
 function vuePheme(d) {
   vuePx = lirePref("nexus-pheme-vue", vuePx);
   const regles = lireJson("nexus-veille", []), vus = lireJson("nexus-veille-vus", {}), arts = articlesDe(d);
   const nouveaux = regles.filter((r) => r.active).reduce((t, r) => t + arts.filter((a) => correspond(r, a) && !(vus[r.id] || []).includes(a.lien)).length, 0);
-  const onglets = el("div", { class: "hx-barre", style: "margin-bottom:14px" }, segment([["fil", "Fil"], ["briefing", "Briefing"], ["veille", "Veille", nouveaux || null], ["biblio", "Bibliothèque", lireBiblio().filter((x) => !x.archive).length || null], ["suivis", "Suivis", lireSuivis().length || null], ["calendrier", "Calendrier éco"], ["macro", "Macro"]], vuePx, (v) => { vuePx = v; garderPref("nexus-pheme-vue", v); rendre(); }, "Vue de PHÉMÈ"));
+  const onglets = el("div", { class: "hx-barre", style: "margin-bottom:14px" }, segment([["fil", "Fil"], ["briefing", "Briefing"], ["veille", "Veille", nouveaux || null], ["biblio", "Bibliothèque", lireBiblio().filter((x) => !x.archive).length || null], ["suivis", "Suivis", lireSuivis().length || null], ["calendrier", "Calendrier éco"], ["macro", "Macro"], ["carte", "Carte"]], vuePx, (v) => { vuePx = v; garderPref("nexus-pheme-vue", v); rendre(); }, "Vue de PHÉMÈ"));
+  if (vuePx === "carte") return el("div", { class: "px" }, onglets, vueCartePheme(d));
   if (vuePx === "briefing") return el("div", { class: "px" }, onglets, vueBriefingPheme(d));
   if (vuePx === "veille") return el("div", { class: "px" }, onglets, vueVeille(d));
   if (vuePx === "biblio") return el("div", { class: "px" }, onglets, vueBibliotheque());
