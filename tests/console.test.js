@@ -799,6 +799,51 @@ test("PHÉMÈ : thèmes, recherche, mes flux et briefing sans IA", { skip: !play
   } finally { await navigateur.close(); s.close(); }
 });
 
+test("Transverse : menu repliable, Paramètres, récents dans Ctrl K, carte musculaire chargée à la demande", { skip: !playwright && "Playwright absent" }, async () => {
+  const s = await serveur();
+  const navigateur = await playwright.chromium.launch();
+  try {
+    const page = await navigateur.newPage({ viewport: { width: 1440, height: 900 } });
+    const erreurs = [], scripts = [];
+    page.on("pageerror", (e) => erreurs.push(e.message));
+    page.on("request", (r) => { if (/\.js(\?|$)/.test(r.url())) scripts.push(r.url()); });
+    await page.clock.install({ time: new Date(MAINTENANT) });
+    await page.addInitScript((x) => { window.NEXUS_DEMO = x; sessionStorage.setItem("nexus-demarre", "1"); }, donnees());
+    await page.goto(`http://127.0.0.1:${s.address().port}/index.html`);
+    await page.waitForSelector("#appli:not([hidden])");
+    assert.ok(!scripts.some((u) => /ares-carte\.js/.test(u)), "ares-carte.js n'est pas chargé à l'ouverture");
+    // Menu replié : touche [ , gardé sur l'appareil, libellés masqués.
+    const largeur = () => page.evaluate(() => document.getElementById("rail").getBoundingClientRect().width);
+    const avant = await largeur();
+    await page.keyboard.press("[");
+    assert.ok(await largeur() < avant / 2);
+    assert.equal(await page.evaluate(() => localStorage.getItem("nexus-rail")), "replie");
+    assert.equal(await page.locator(".onglet .libelle").first().isVisible(), false);
+    await page.click("#bouton-rail");
+    assert.ok(await largeur() >= avant - 1);
+    // Paramètres : interrupteurs reflètent l'état et le changent.
+    await page.click("#bouton-parametres");
+    await page.waitForSelector("#fenetre-parametres");
+    const inter = page.locator('#fenetre-parametres [role="switch"][aria-label="Texte plus grand"]');
+    assert.equal(await inter.getAttribute("aria-checked"), "false");
+    await inter.click();
+    assert.equal(await page.locator('#fenetre-parametres [role="switch"][aria-label="Texte plus grand"]').getAttribute("aria-checked"), "true");
+    assert.equal(await page.evaluate(() => document.documentElement.classList.contains("texte-grand")), true);
+    assert.match(await page.innerText("#fenetre-parametres"), /Gardé sur cet appareil[\s\S]*Ko/);
+    await page.keyboard.press("Escape");
+    assert.equal(await page.locator("#fenetre-parametres").count(), 0);
+    // Ctrl K : l'élément choisi revient en tête dans « Récents ».
+    await page.keyboard.press("Control+k");
+    await page.fill("#palette-saisie", "frise de vie");
+    await page.keyboard.press("Enter");
+    await attendre(page, () => location.hash === "#chronos");
+    await page.keyboard.press("Control+k");
+    assert.match(await page.innerText("#palette-liste"), /^\s*RÉCENTS\s*Frise de vie/i);
+    await page.keyboard.press("Escape");
+    assert.deepEqual(erreurs, []);
+  } finally { await navigateur.close(); s.close(); }
+});
+
 test("HERMÈS : détails d'une tâche, Kanban, Calendrier et En attente", { skip: !playwright && "Playwright absent" }, async () => {
   const s = await serveur();
   const navigateur = await playwright.chromium.launch();
