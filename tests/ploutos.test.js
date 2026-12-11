@@ -419,3 +419,43 @@ test("coffre : documents chiffrés à part, relus sur un autre appareil, retiré
   assert.ok(!gh.fichiers.has("documents/d1.json"));
   await assert.rejects(pc.deposerDocument("../x", octets));
 });
+
+test("Placements : prix de revient moyen, vente, dividendes, frais, latente seulement avec une valeur à jour", () => {
+  const a = { nom: "ETF Monde", type: "etf", valeurs: [{ date: "2026-06-30", montant: 130000, methode: "cours" }], mouvements: [
+    { id: "1", date: "2026-01-10", type: "achat", quantite: 10, montant: 100000, frais: 200 },
+    { id: "2", date: "2026-02-10", type: "achat", quantite: 10, montant: 120000, frais: 200 },
+    { id: "3", date: "2026-03-10", type: "vente", quantite: 5, montant: 60000, frais: 100 },
+    { id: "4", date: "2026-04-10", type: "dividende", montant: 1500 },
+    { id: "5", date: "2026-05-10", type: "frais", montant: 300 },
+  ] };
+  const p = M.performanceActif(a);
+  assert.equal(p.quantite, 15);
+  // Coût 220 400 pour 20 parts, 5 vendues = 55 100 ; reste 165 300.
+  assert.equal(p.cout, 165300);
+  assert.equal(p.pru, 11020);
+  assert.equal(p.realise, 60000 - 100 - 55100);
+  assert.equal(p.dividendes, 1500);
+  assert.equal(p.frais, 800);
+  assert.equal(p.latent, 130000 - 165300);
+  assert.equal(p.total, p.latent + p.realise + 1500 - 300);
+  // Valeur plus ancienne que le dernier mouvement : latente non disponible, jamais 0.
+  const vieux = M.performanceActif({ ...a, valeurs: [{ date: "2026-01-31", montant: 99000, methode: "releve" }] });
+  assert.equal(vieux.latent, null);
+  assert.equal(vieux.total, null);
+  assert.match(vieux.alertes[0], /antérieure au dernier mouvement/);
+  assert.equal(M.performanceActif({ nom: "x", valeurs: [] }), null);
+  // Vente impossible signalée.
+  assert.match(M.performanceActif({ mouvements: [{ date: "2026-01-01", type: "vente", quantite: 1, montant: 100 }] }).alertes[0], /plus de parts vendues/);
+});
+
+test("Placements : répartition par type à une date, partielle si une valeur manque", () => {
+  const r = M.allocation([
+    { nom: "PEA", type: "actions", valeurs: [{ date: "2026-01-01", montant: 30000 }] },
+    { nom: "ETF", type: "etf", valeurs: [{ date: "2026-01-01", montant: 10000 }, { date: "2026-12-01", montant: 90000 }] },
+    { nom: "AV", type: "assurance-vie", valeurs: [] },
+  ], "2026-06-30");
+  assert.equal(r.total, 40000);
+  assert.deepEqual(r.parts.map((x) => [x.type, x.pct]), [["actions", 75], ["etf", 25]]);
+  assert.equal(r.complet, false);
+  assert.deepEqual(r.manques, ["AV"]);
+});

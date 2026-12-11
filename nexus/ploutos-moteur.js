@@ -832,6 +832,19 @@ M.appliquer = function (etat, action) {
       ent.resume = `${out.ids.length} opération(s) supprimée(s) (doublon)`; ent.details = { ids: out.ids };
       break;
     }
+    case "tags": {  // étiquettes libres d'opérations (ex. #vacances-2026) : ne changent ni la catégorie ni les totaux
+      const tags = M.nettoyerTags(action.tags);
+      for (const id of action.ids || []) { const o = ops[id]; if (!o) continue; o.tags = tags; out.ids.push(id); }
+      ent.details = { ids: out.ids, apres: tags };
+      ent.resume = tags.length ? "Tags « " + tags.join(", ") + " » sur " + out.ids.length + " opération(s)" : "Tags retirés de " + out.ids.length + " opération(s)";
+      break;
+    }
+    case "fiscal": {  // échéance fiscale saisie (date et montant repris de l'avis ou d'impots.gouv.fr, jamais devinés)
+      cfg.fiscal = (cfg.fiscal || []).filter((x) => x.id !== action.echeance.id);
+      if (!action.supprimer) cfg.fiscal.push(action.echeance);
+      ent.resume = (action.supprimer ? "Échéance fiscale retirée : " : "Échéance fiscale : ") + action.echeance.libelle;
+      break;
+    }
     case "note": {
       const o = ops[action.idOp]; if (!o) break;
       ent.details = { ids: [o.id], avant: o.note, apres: action.note };
@@ -1171,7 +1184,8 @@ M.compilerRecherche = function (etat, requete) {
   for (let i = 0; i < mots.length; i++) {
     const brut = mots[i], m = normaliser(brut);
     let r;
-    if ((r = brut.match(/^([<>]=?)(\d+(?:\.\d+)?)$/))) {
+    if (brut.startsWith("#") && M.nettoyerTags([brut]).length) { const t = M.nettoyerTags([brut])[0]; tests.push((o) => (o.tags || []).includes(t)); }
+    else if ((r = brut.match(/^([<>]=?)(\d+(?:\.\d+)?)$/))) {
       const v = Math.round(Number(r[2]) * 100), op = r[1];
       tests.push((o) => { const a = Math.abs(o.montant); return op === ">" ? a > v : op === ">=" ? a >= v : op === "<" ? a < v : a <= v; });
     } else if ((r = brut.match(/^-?(\d+)(?:\.(\d{1,2}))?€?$/)) && (r[2] || Number(r[1]) < 10000) && !/^\d{4}$/.test(brut)) {
@@ -1193,6 +1207,7 @@ M.compilerRecherche = function (etat, requete) {
     else if (m === "rapprocher") tests.push((o) => M.natureOp(etat, o) === "rapprocher");
     else if (m) {
       const idsCats = new Set(cats.filter((c) => normaliser(c.nom).includes(m)).map((c) => c.id));
+      for (const c of cats) if (c.parent && idsCats.has(c.parent)) idsCats.add(c.id);
       const idsGrps = new Set(grps.filter((g) => normaliser(g.nom).includes(m)).map((g) => g.id));
       const idsComptes = new Set(comptes.filter((c) => normaliser(c.nom).includes(m) || banques.some((b) => b.id === c.banque && normaliser(b.nom).includes(m))).map((c) => c.id));
       tests.push((o) => normaliser(o.libelle).includes(m) || normaliser(o.commercant).includes(m) || normaliser(o.note).includes(m)
@@ -1554,11 +1569,18 @@ M.budgetMois = function (etat, mois) {
   const propres = (m) => new Set(actifs(m).filter((b) => b.niveau !== "groupe").map((b) => b.cible));
   const consomme = (b, m) => {
     const r = ind(m);
-    if (b.niveau !== "groupe") { const x = r.parCategorie[b.cible]; return x ? { valeur: x.valeur, ids: [...x.ids] } : { valeur: 0, ids: [] }; }
     const p = propres(m), out = { valeur: 0, ids: [] };
+    if (b.niveau !== "groupe") {
+      // Une catégorie compte aussi ses sous-catégories, sauf celles qui ont leur propre budget.
+      for (const [k, x] of Object.entries(r.parCategorie)) {
+        const c = M.categorie(etat, k);
+        if (k === b.cible || (c && c.parent === b.cible && !p.has(k))) { out.valeur += x.valeur; out.ids.push(...x.ids); }
+      }
+      return out;
+    }
     for (const [k, x] of Object.entries(r.parCategorie)) {
       const c = M.categorie(etat, k);
-      if (c && c.groupe === b.cible && !p.has(k)) { out.valeur += x.valeur; out.ids.push(...x.ids); }
+      if (c && c.groupe === b.cible && !p.has(k) && !(c.parent && p.has(c.parent))) { out.valeur += x.valeur; out.ids.push(...x.ids); }
     }
     return out;
   };
@@ -1666,6 +1688,95 @@ M.revue = function (etat, type, auj, decalage = 0) {
   return { periode: p, precedente: prec, couvert: premiere <= p.du ? "complet" : premiere <= p.au ? "partiel" : "aucun", premiere,
     r, rp, groupes, charges, anomalies, objectifs: M.objectifs(etat, auj), patrimoine: { debut: pat(p.du), fin: pat(plusJours(p.au < auj ? p.au : auj, 1)) },
     epargneSuivie: (() => { const ep = new Set(etat.config.comptes.filter((c) => c.type === "epargne").map((c) => c.id)); return ops.some((o) => ep.has(o.compte)) || etat.config.soldes.some((x) => ep.has(x.compte)); })() };
+};
+
+
+/* ---------------------------------------------------------------- Placements saisis à la main (spec 7.14)
+   Mouvements d'un actif, en centimes : achat / vente (quantité, montant hors frais, frais), dividende, frais,
+   versement / retrait (contrats sans quantité, ex. assurance vie). Prix de revient unitaire = coût moyen pondéré,
+   frais d'achat compris. Plus-value latente = dernière valeur saisie − coût des parts détenues, seulement si cette
+   valeur est postérieure au dernier mouvement (sinon non disponible). Aucune valeur n'est inventée. */
+/** Tags : minuscules, sans accents ni espaces (tirets), 24 caractères, 8 au plus, sans doublon. */
+M.nettoyerTags = function (tags) {
+  const out = [];
+  for (const t of tags || []) {
+    const n = String(t || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/^#+/, "").trim().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 24);
+    if (n && !out.includes(n)) out.push(n);
+  }
+  return out.slice(0, 8);
+};
+/** Nom affiché d'une catégorie : « Parent › Sous-catégorie » pour une sous-catégorie. */
+M.nomCategorie = function (etat, id) {
+  const c = M.categorie(etat, id);
+  if (!c) return "";
+  const p = c.parent && M.categorie(etat, c.parent);
+  return p ? p.nom + " › " + c.nom : c.nom;
+};
+/* Salaire attendu (frise CHRONOS) : la paie arrive entre le seuil (25 par défaut) d'un mois et le 5 du suivant.
+   Fenêtre attendue seulement si un salaire a été reçu dans au moins 2 des 3 fenêtres précédentes, et aucun encore
+   dans celle-ci. Le montant affiché est le dernier reçu, pas une prévision. */
+M.salaireAttendu = function (etat, auj, horizon = 45) {
+  const seuil = reglages(etat).seuilSalaire, sal = Object.values(etat.operations).filter((o) => o.categorie === ID_CATEGORIE.salaire && o.montant > 0);
+  if (!sal.length) return [];
+  const ym = (a, m) => { const d = new Date(Date.UTC(a, m - 1, 1)); return [d.getUTCFullYear(), d.getUTCMonth() + 1]; };
+  const fen = (a, m) => { const [a2, m2] = ym(a, m + 1); return { du: `${a}-${String(m).padStart(2, "0")}-${String(seuil).padStart(2, "0")}`, au: `${a2}-${String(m2).padStart(2, "0")}-05` }; };
+  const recu = (f) => sal.filter((o) => o.dateValeur >= f.du && o.dateValeur <= f.au);
+  const fin = new Date(Date.parse(auj + "T12:00:00Z") + horizon * 864e5).toISOString().slice(0, 10);
+  const [a0, m0] = [Number(auj.slice(0, 4)), Number(auj.slice(5, 7))];
+  const out = [];
+  for (let k = -1; k <= 2; k++) {
+    const [a, m] = ym(a0, m0 + k), f = fen(a, m);
+    if (f.au < auj || f.du > fin || recu(f).length) continue;
+    const avant = [1, 2, 3].map((j) => { const [aa, mm] = ym(a, m - j); return recu(fen(aa, mm)); });
+    if (avant.filter((x) => x.length).length < 2) continue;
+    const dernier = avant.find((x) => x.length).sort((x, y) => y.dateValeur.localeCompare(x.dateValeur))[0];
+    out.push({ du: f.du, au: f.au, dernier: { montant: dernier.montant, date: dernier.dateValeur } });
+  }
+  return out;
+};
+M.TYPES_MOUVEMENT = ["achat", "vente", "dividende", "frais", "versement", "retrait"];
+M.performanceActif = function (a) {
+  const mvts = (a.mouvements || []).slice().sort((x, y) => x.date.localeCompare(y.date) || (x.id || "").localeCompare(y.id || ""));
+  if (!mvts.length) return null;
+  let qte = 0, cout = 0, realise = 0, dividendes = 0, frais = 0, apports = 0, retraits = 0;
+  const alertes = [];
+  for (const m of mvts) {
+    const f = m.frais || 0;
+    if (m.type === "achat") { qte += m.quantite || 0; cout += m.montant + f; frais += f; apports += m.montant + f; }
+    else if (m.type === "vente") {
+      const q = m.quantite || 0;
+      if (q > qte + 1e-9) { alertes.push("Vente du " + m.date + " : plus de parts vendues que détenues."); continue; }
+      const coutVendu = qte ? Math.round(cout * q / qte) : 0;
+      realise += m.montant - f - coutVendu; cout -= coutVendu; qte -= q; frais += f; retraits += m.montant - f;
+    }
+    else if (m.type === "dividende") dividendes += m.montant;
+    else if (m.type === "frais") frais += m.montant;
+    else if (m.type === "versement") { cout += m.montant; apports += m.montant; }
+    else if (m.type === "retrait") { cout = Math.max(0, cout - m.montant); retraits += m.montant; }
+  }
+  const valeurs = (a.valeurs || []).slice().sort((x, y) => x.date.localeCompare(y.date));
+  const v = valeurs.at(-1) || null, dernier = mvts.at(-1).date;
+  const valeurUtilisable = v && v.date >= dernier;
+  if (v && !valeurUtilisable) alertes.push("Dernière valeur (" + v.date + ") antérieure au dernier mouvement (" + dernier + ") : plus-value latente non disponible.");
+  const latent = valeurUtilisable ? v.montant - cout : null;
+  const fraisHorsCout = mvts.filter((m) => m.type === "frais").reduce((t, m) => t + m.montant, 0);
+  return {
+    quantite: Math.round(qte * 1e6) / 1e6, cout, pru: qte > 0 ? Math.round(cout / qte) : null, realise, dividendes, frais, apports, retraits,
+    valeur: valeurUtilisable ? v.montant : null, valeurDate: v ? v.date : null, latent, latentPct: latent != null && cout > 0 ? latent / cout * 100 : null,
+    total: latent != null ? latent + realise + dividendes - fraisHorsCout : null, dernierMouvement: dernier, alertes,
+  };
+};
+/** Répartition des actifs suivis par type, à leur dernière valeur connue à cette date. Partielle si un actif n'a pas de valeur. */
+M.allocation = function (actifs, date) {
+  const parType = {}, manques = [];
+  let total = 0;
+  for (const a of actifs || []) {
+    const v = (a.valeurs || []).filter((x) => x.date <= date).sort((x, y) => x.date.localeCompare(y.date)).at(-1);
+    if (!v) { manques.push(a.nom); continue; }
+    parType[a.type] = (parType[a.type] || 0) + v.montant; total += v.montant;
+  }
+  const parts = Object.entries(parType).map(([type, montant]) => ({ type, montant, pct: total ? montant / total * 100 : 0 })).sort((x, y) => y.montant - x.montant);
+  return { total, parts, manques, complet: !manques.length };
 };
 
 if (typeof module !== "undefined" && module.exports) module.exports = M;

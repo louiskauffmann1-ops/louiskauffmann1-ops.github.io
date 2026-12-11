@@ -2728,3 +2728,77 @@ test("HERMÈS : Studio de réponse (ton et longueur, en préparation, modifier, 
     assert.deepEqual(erreurs, []);
   } finally { await navigateur.close(); s.close(); }
 });
+
+test("PLOUTOS : placements (mouvements, prix de revient, latente), répartition, tags, sous-catégories, échéances fiscales et salaire attendu dans la frise", { skip: !playwright && "Playwright absent" }, async () => {
+  const s = await serveur();
+  const navigateur = await playwright.chromium.launch();
+  try {
+    const page = await navigateur.newPage({ viewport: { width: 1440, height: 900 } });
+    const erreurs = [];
+    page.on("pageerror", (e) => erreurs.push(e.message));
+    await page.clock.install({ time: new Date(MAINTENANT) });
+    await page.addInitScript((x) => { window.NEXUS_DEMO = x; sessionStorage.setItem("nexus-demarre", "1"); }, donnees());
+    await page.goto(`http://127.0.0.1:${s.address().port}/index.html`);
+    await page.waitForSelector("#appli:not([hidden])");
+    await page.keyboard.press("4");
+    await page.waitForSelector(".pl-onglet");
+    await page.evaluate(async () => { const P = window.Ploutos._etat();
+      await P.coffre.faire({ type: "actif", actif: { id: "a1", nom: "ETF fictif", type: "etf", valeurs: [{ date: "2026-12-01", montant: 120000, methode: "cours" }], mouvements: [] } });
+      await P.coffre.faire({ type: "actif", actif: { id: "a2", nom: "Assurance vie fictive", type: "assurance-vie", valeurs: [] } }); });
+    await page.click('.pl-onglet:has-text("Comptes")');
+    await page.waitForSelector('.pl-suivis li:has-text("ETF fictif")');
+    // Achat de 10 parts à 100 € + 2 € de frais.
+    await page.click('.pl-suivis li:has-text("ETF fictif") button:has-text("Ajouter un mouvement")');
+    await page.fill('.pl-form label:has-text("Date") input', "2026-11-02");
+    await page.fill('.pl-form label:has-text("Quantité") input', "10");
+    await page.fill('.pl-form label:has-text("Montant payé") input', "1000");
+    await page.fill('.pl-form label:has-text("Frais de l") input', "2");
+    await page.click('button:has-text("Enregistrer")');
+    await page.waitForSelector('.pl-suivis li:has-text("ETF fictif") .pl-perf');
+    const perf = await page.innerText('.pl-suivis li:has-text("ETF fictif") .pl-perf summary');
+    assert.match(perf, /latente \+198,00/);
+    await page.click('.pl-suivis li:has-text("ETF fictif") .pl-perf summary');
+    assert.match(await page.innerText('.pl-suivis li:has-text("ETF fictif") .pl-perf'), /Prix de revient unitaire\s+100,20/);
+    // Vente impossible refusée.
+    await page.click('.pl-suivis li:has-text("ETF fictif") button:has-text("Ajouter un mouvement")');
+    await page.selectOption('.pl-form label:has-text("Type") select', "vente");
+    await page.fill('.pl-form label:has-text("Date") input', "2026-11-20");
+    await page.fill('.pl-form label:has-text("Quantité") input', "50");
+    await page.fill('.pl-form label:has-text("Montant reçu") input', "5000");
+    await page.click('button:has-text("Enregistrer")');
+    await page.waitForSelector('text=Cette vente dépasse les parts détenues');
+    await page.click('button:has-text("Annuler")');
+    // Répartition partielle : l'assurance vie n'a pas de valeur.
+    const rep = await page.innerText('.pl-carte:has-text("Répartition des placements")');
+    assert.match(rep, /Partielle/);
+    assert.match(rep, /ETF\s+100,0 %/);
+    assert.match(rep, /Sans valeur, donc absents de la répartition : Assurance vie fictive/);
+    // Tags et sous-catégories (moteur) ; nom affiché « Parent › Sous ».
+    const r = await page.evaluate(async () => { const P = window.Ploutos._etat(), e = P.etat;
+      const cat = e.config.categories.find((c) => c.nom === "Restaurants");
+      await P.coffre.faire({ type: "categorie", categorie: { id: "resto-midi", groupe: cat.groupe, parent: cat.id, nom: "Midi" } });
+      e.operations.opx = { id: "opx", compte: e.config.comptes[0].id, date: "2026-12-03", dateValeur: "2026-12-03", montant: -1850, libelle: "CB BRASSERIE FICTIVE", commercant: "brasserie fictive", categorie: null, source: null, imports: [] };
+      const op = e.operations.opx;
+      await P.coffre.faire({ type: "categoriser", ids: [op.id], categorie: "resto-midi" });
+      await P.coffre.faire({ type: "tags", ids: [op.id], tags: ["#Été 2026"] });
+      return { tags: P.etat.operations[op.id].tags, id: op.id };
+    });
+    assert.deepEqual(r.tags, ["ete-2026"]);
+    await page.click('.pl-onglet:has-text("Opérations")');
+    await page.fill('.pl-recherche input, input[type=search]', "#ete-2026");
+    await page.waitForFunction(() => document.querySelectorAll('.pl-op, .pl-ligne-op, tr[data-id]').length >= 1 || /Midi/.test(document.querySelector(".pl-corps")?.innerText || ""));
+    assert.match(await page.innerText(".pl-corps"), /Restaurants › Midi/);
+    // Échéance fiscale saisie → frise CHRONOS.
+    await page.click('.pl-onglet:has-text("Prévision")');
+    await page.click('.pl-carte:has-text("Échéances fiscales") button:has-text("Ajouter")');
+    await page.selectOption('.pl-form label:has-text("Nature") select', "taxe-fonciere");
+    await page.fill('.pl-form label:has-text("Date limite") input', "2026-12-15");
+    await page.fill('.pl-form label:has-text("Montant") input', "650");
+    await page.click('button:has-text("Enregistrer")');
+    await page.waitForSelector('.pl-carte:has-text("Échéances fiscales") li:has-text("Taxe foncière")');
+    assert.match(await page.innerText('.pl-carte:has-text("Échéances fiscales")'), /Taxe foncière[\s\S]*Avis[\s\S]*dans 8 j[\s\S]*650,00/);
+    const cal = await page.evaluate(() => window.Ploutos.calendrier(45));
+    assert.ok(cal.some((x) => x.titre === "Impôts · Taxe foncière" && x.date === "2026-12-15" && x.nature === "confirme"));
+    assert.deepEqual(erreurs, []);
+  } finally { await navigateur.close(); s.close(); }
+});
