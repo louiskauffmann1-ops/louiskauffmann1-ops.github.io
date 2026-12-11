@@ -757,7 +757,7 @@ test("PHÉMÈ : thèmes, recherche, mes flux et briefing sans IA", { skip: !play
     const d = donnees();
     d.pheme[0].theme = "Économie";
     d.pheme.push({ source: "Blog fictif", rubrique: "", theme: "Tech", perso: true, url: "https://exemple.fr/rss.xml", erreur: false,
-      articles: [{ titre: "Puces et semi-conducteurs", lien: "https://exemple.fr/1", date: "2026-12-07T10:00+00:00", resume: "" }, { titre: "Vieux billet", lien: "https://exemple.fr/2", date: "2026-12-01T10:00+00:00", resume: "" }] });
+      articles: [{ titre: "Puces et semi-conducteurs", lien: "https://exemple.fr/1", date: "2026-12-07T10:00+00:00", resume: "" }, { titre: "Accord fictif à Berlin", lien: "https://exemple.fr/3", date: "2026-12-06T10:00+00:00", resume: "" }, { titre: "Vieux billet", lien: "https://exemple.fr/2", date: "2026-12-01T10:00+00:00", resume: "" }] });
     await page.addInitScript((x) => { window.NEXUS_DEMO = x; sessionStorage.setItem("nexus-demarre", "1"); }, d);
     await page.goto(`http://127.0.0.1:${s.address().port}/index.html`);
     await page.waitForSelector("#appli:not([hidden])");
@@ -786,6 +786,14 @@ test("PHÉMÈ : thèmes, recherche, mes flux et briefing sans IA", { skip: !play
     assert.match(b, /Tech[\s\S]*Puces et semi-conducteurs/);
     assert.doesNotMatch(b, /Vieux billet/);
     assert.match(b, /Aucune règle de veille active/);
+    // Carte : chargée à l'ouverture ; « Berlin » rattache le titre à l'Allemagne.
+    await page.getByRole("tab", { name: "Carte" }).click();
+    await page.waitForSelector(".px-monde");
+    await page.screenshot({ path: process.env.CAPTURE_CARTE || "/dev/null" }).catch(() => {});
+    assert.ok(await page.locator(".px-pays").count() > 150);
+    assert.equal(await page.locator(".px-pays.actif").count(), 1);
+    await page.click('.px-pays[data-pays="276"]');
+    assert.match(await page.innerText("#vue"), /Allemagne[\s\S]*Accord fictif à Berlin[\s\S]*repéré par « berlin »/);
     await page.getByRole("tab", { name: "Fil" }).click();
     assert.deepEqual(erreurs, []);
   } finally { await navigateur.close(); s.close(); }

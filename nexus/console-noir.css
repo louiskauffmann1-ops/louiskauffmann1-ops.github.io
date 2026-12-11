@@ -1239,3 +1239,11 @@ html.prive #contacts .ct-nom, html.prive #contacts .ct-fiche { filter: blur(6px)
 .px-flux-form input[type="url"] { flex-basis: 280px; }
 .px-mes-flux .sous { word-break: break-all; }
 .px-bf + .px-bf { margin-top: 12px; }
+/* PHÉMÈ : carte du monde */
+.px-monde-cadre { border: 1px solid var(--nt-bord-doux); border-radius: 8px; background: var(--nt-noir); padding: 6px; }
+.px-monde { width: 100%; height: auto; display: block; }
+.px-pays { fill: color-mix(in srgb, var(--nt-titane) 22%, var(--nt-noir)); stroke: var(--nt-noir); stroke-width: .5; }
+.px-pays.actif { fill: color-mix(in srgb, var(--nt-pheme) var(--i), color-mix(in srgb, var(--nt-titane) 22%, var(--nt-noir))); cursor: pointer; outline: none; }
+.px-pays.actif:hover, .px-pays.actif:focus-visible { stroke: var(--nt-argent); stroke-width: 1; }
+.px-pays.choisi { stroke: var(--nt-argent); stroke-width: 1.4; }
+.px-classement li { display: flex; justify-content: space-between; align-items: center; }
