@@ -1173,3 +1173,13 @@ html.prive #contacts .ct-nom, html.prive #contacts .ct-fiche { filter: blur(6px)
 .hx-cal-t { all: unset; cursor: pointer; font-size: 11px; line-height: 1.3; border-left: 2px solid var(--nt-hermes); padding-left: 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .hx-cal-t:focus-visible { outline: 2px solid var(--nt-focus, var(--nt-hermes)); }
 @media (max-width: 720px) { .hx-kanban { grid-template-columns: 1fr; } .hx-cal-case { min-height: 48px; } .td-ligne { grid-template-columns: 1fr; } }
+/* HERMÈS : « À traiter » et filtres des tâches */
+.at { display: grid; gap: 14px; }
+.at-tete { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; margin-bottom: 4px; }
+.at-tete .n { font-family: var(--nt-mono, monospace); font-size: 12px; color: var(--nt-texte-2); }
+.at-tete small { color: var(--nt-texte-3); font-size: 12px; }
+.at-tete .nt-lien { margin-left: auto; }
+.at-ligne { padding: 6px 0; font-size: 13px; }
+.at-ligne small { color: var(--nt-texte-3); }
+.hx-filtres { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin: 8px 0; }
+.hx-filtre { background: var(--nt-surface); color: inherit; border: 1px solid var(--nt-bord); border-radius: 6px; padding: 4px 8px; font: inherit; font-size: 12px; min-height: 32px; }

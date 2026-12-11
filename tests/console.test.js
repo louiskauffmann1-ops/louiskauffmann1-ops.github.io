@@ -149,6 +149,11 @@ test("console : ouverture, raccourcis et fraîcheur", { skip: !playwright && "Pl
     await page.keyboard.press("v");
     assert.match(await vue(), /^Kanban/);
     for (let i = 0; i < 3; i++) await page.keyboard.press("v");
+    assert.match(await vue(), /^À traiter/);
+    // À traiter : la tâche en retard et le mail non lu, chaque groupe avec sa règle.
+    assert.equal(await page.locator('.at-groupe[data-groupe="taches"] .rangee.tache').count(), 1);
+    assert.match(await page.innerText('.at-groupe[data-groupe="taches"]'), /en retard ou pour aujourd'hui/);
+    await page.keyboard.press("v");
     assert.match(await vue(), /^Toutes/);
     await page.getByRole("tab", { name: /Non lus/ }).click();
     assert.equal(await page.locator(".hx .rangee.mail").count(), 1);
@@ -732,6 +737,15 @@ test("HERMÈS : détails d'une tâche, Kanban, Calendrier et En attente", { skip
     assert.equal(await page.locator(".hx-cal-t").count(), avecEcheance);
     await page.click('.hx-cal-nav button[aria-label="Mois suivant"]');
     assert.match(await page.innerText(".hx-cal-nav"), /Janvier 2027/);
+    // Filtres : statut en attente → seule la tâche modifiée ; effacer rend tout.
+    await page.evaluate(() => [...document.querySelectorAll(".hx-segment button")].find((b) => /^Toutes/.test(b.textContent)).click());
+    await page.selectOption('select[aria-label="Filtrer par Statut"]', "en_attente");
+    assert.equal(await page.locator(".hx .hx-grille .rangee.tache").count(), 1);
+    assert.match(await page.innerText("#vue"), /1 tâche masquée par les filtres/);
+    await page.selectOption('select[aria-label="Filtrer par Catégorie"]', "Admin");
+    assert.equal(await page.locator(".hx .hx-grille .rangee.tache").count(), 1);
+    await page.click('button:has-text("Effacer les filtres")');
+    assert.equal(await page.locator(".hx .hx-grille .rangee.tache").count(), n);
     assert.equal(t0.id.length > 0, true);
     assert.deepEqual(erreurs, []);
   } finally { await navigateur.close(); s.close(); }

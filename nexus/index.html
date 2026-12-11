@@ -649,7 +649,7 @@ kbd {
 }
 </style>
 <link rel="stylesheet" href="noir-tech.css?v=3">
-<link rel="stylesheet" href="console-noir.css?v=48">
+<link rel="stylesheet" href="console-noir.css?v=49">
 </head>
 <body>
 <div class="ambiance" aria-hidden="true"><div class="balayage"></div>
@@ -2122,7 +2122,7 @@ async function cocher(t, bouton) {
 /* HERMÈS en NOIR TECH : tes tâches à gauche (trois vues sur la même liste : Toutes, Aujourd'hui, Échéances),
    la boîte de réception à droite avec des filtres par libellé, puis le résumé du briefing et le bilan.
    Touche V : vue suivante. Pas d'IA ici en dehors de ce qui existait (brouillon B, tri du briefing). */
-const VUES_TACHES = [["toutes", "Toutes"], ["aujourdhui", "Aujourd'hui"], ["echeances", "Échéances"], ["priorites", "Priorités"], ["kanban", "Kanban"], ["calendrier", "Calendrier"], ["attente", "En attente"]];
+const VUES_TACHES = [["traiter", "À traiter"], ["toutes", "Toutes"], ["aujourdhui", "Aujourd'hui"], ["echeances", "Échéances"], ["priorites", "Priorités"], ["kanban", "Kanban"], ["calendrier", "Calendrier"], ["attente", "En attente"]];
 /* Détails d'une tâche (spec 5.8) : description, durée estimée, catégorie, récurrence, statut, et l'historique
    tenu par olympe. Envoyé au workflow « Tâche faite » (action details) ; en attendant les nouvelles données,
    le changement est gardé sur l'appareil (nexus-details-taches) et appliqué. */
@@ -2235,6 +2235,44 @@ function attenteTaches(d, taches) {
       el("button", { type: "button", class: "nt-lien", onclick: () => $("en-attente")?.scrollIntoView({ block: "start" }) }, "Voir")));
 }
 
+/* « À traiter » : une seule liste de ce qui demande une action maintenant, sans IA ni score.
+   Règles affichées : tâche en retard ou pour aujourd'hui, relance de mail due, mail non lu, engagement dépassé. */
+function aTraiter(d, duJour) {
+  const h = d.hermes, relances = relancesDues(d), nonLus = h.mails.filter((m) => m.non_lu);
+  const engs = lireEngagements().filter((e) => dansEspace(e.espace || "") && etatEngagement(e) === "depasse");
+  const groupe = (id, nom, regle, items, rendu, vers) => items.length ? el("section", { class: "at-groupe", "data-groupe": id },
+    el("div", { class: "at-tete" }, el("b", null, nom), el("span", { class: "n" }, String(items.length)), el("small", null, regle),
+      vers ? el("button", { type: "button", class: "nt-lien", onclick: () => $(vers)?.scrollIntoView({ block: "start" }) }, "Ouvrir") : null),
+    el("ul", { class: "liste" }, items.map((x) => el("li", null, rendu(x))))) : null;
+  const g = [
+    groupe("taches", "Tâches", "en retard ou pour aujourd'hui", duJour, ligneTache),
+    groupe("relances", "Relances", "délai passé sans réponse (rien n'est envoyé)", relances, (x) => el("div", { class: "at-ligne" }, el("b", null, x.f.a), " · ", x.f.objet, el("small", null, " due depuis le " + fmtJour.format(new Date(x.relance + "T12:00:00")))), "en-attente"),
+    groupe("mails", "Mails non lus", "boîte de réception, 3 derniers jours", nonLus, (m) => ligneMail(m, true)),
+    groupe("engagements", "Engagements dépassés", "échéance passée, pas encore réalisés", engs, (e) => el("div", { class: "at-ligne" }, el("b", null, e.texte || "Engagement"), e.personne ? " · " + e.personne : null, e.echeance ? el("small", null, " échéance " + fmtJour.format(new Date(e.echeance + "T12:00:00"))) : null), "engagements"),
+  ].filter(Boolean);
+  return g.length ? el("div", { class: "at" }, g) : el("div", { class: "nt-vide" }, "Rien à traiter maintenant.", el("span", { class: "sous" }, "Ni tâche du jour, ni relance due, ni mail non lu."));
+}
+/* Filtres des vues de tâches : statut, catégorie, projet (gardés sur l'appareil). L'espace perso/pro reste
+   le sélecteur général en haut de la console. */
+const lireFiltresTaches = () => ({ statut: "", categorie: "", projet: "", ...lireJson("nexus-filtres-taches", {}) });
+function filtrerTaches(taches) {
+  const f = lireFiltresTaches(), projet = f.projet ? lireProjets().find((p) => p.id === f.projet) : null;
+  return taches.filter((t) => (!f.statut || (t.statut || "a_faire") === f.statut) && (!f.categorie || t.categorie === f.categorie)
+    && (!f.projet || (projet && (projet.taches || []).includes(t.id))));
+}
+function barreFiltresTaches(taches) {
+  const f = lireFiltresTaches(), cats = [...new Set(taches.map((t) => t.categorie).filter(Boolean))].sort(), projets = lireProjets().filter((p) => dansEspace(p.espace || "") && p.statut !== "termine" && p.statut !== "abandonne");
+  if (f.categorie && !cats.includes(f.categorie)) f.categorie = "";
+  if (f.projet && !projets.some((p) => p.id === f.projet)) f.projet = "";
+  const changer = (k) => (e) => { garderJson("nexus-filtres-taches", { ...lireFiltresTaches(), [k]: e.target.value }); selection.index = -1; rendre(); };
+  const sel = (k, nom, opts) => el("select", { class: "hx-filtre", "aria-label": "Filtrer par " + nom, onchange: changer(k) },
+    el("option", { value: "" }, nom + " : tous"), opts.map(([v, n]) => el("option", { value: v, selected: f[k] === v }, n)));
+  const actifs = ["statut", "categorie", "projet"].filter((k) => f[k]).length;
+  return el("div", { class: "hx-filtres" }, sel("statut", "Statut", STATUTS_TACHE), cats.length ? sel("categorie", "Catégorie", cats.map((c) => [c, c])) : null,
+    projets.length ? sel("projet", "Projet", projets.map((p) => [p.id, p.nom])) : null,
+    actifs ? el("button", { type: "button", class: "nt-lien", onclick: () => { garderJson("nexus-filtres-taches", {}); rendre(); } }, "Effacer les filtres") : null);
+}
+
 /* Matrice d'Eisenhower : « importante » est choisi par Louis (étoile, touche I), « urgente » vient de l'échéance
    (en retard, aujourd'hui ou demain). Le choix part dans etat/taches.json ; en attendant, il est gardé sur l'appareil. */
 function lireImportantes() { try { return JSON.parse(localStorage.getItem("nexus-importantes") || "{}"); } catch { return {}; } }
@@ -2291,14 +2329,18 @@ function segment(options, actif, choisir, libelle) {
     el("button", { type: "button", role: "tab", "aria-selected": String(v === actif), onclick: () => choisir(v) }, nom, n != null ? el("span", { class: "n" }, String(n)) : null)));
 }
 function vueHermes(d) {
-  const h = d.hermes;
+  const h0 = d.hermes;
   vueTaches = lirePref("nexus-vue-taches", vueTaches);
+  const filtrees = vueTaches === "traiter" ? h0.taches : filtrerTaches(h0.taches), masquees = h0.taches.length - filtrees.length;
+  const h = { ...h0, taches: filtrees };
   const par = { retard: [], aujourdhui: [], semaine: [], "plus-tard": [], sans: [] };
   for (const t of h.taches) par[colonneTache(t)].push(t);
   const duJour = [...par.retard, ...par.aujourdhui];
 
   let corpsTaches;
-  if (vueTaches === "echeances") {
+  if (vueTaches === "traiter") {
+    corpsTaches = aTraiter(d, duJour);
+  } else if (vueTaches === "echeances") {
     const cols = [["retard", "En retard", "var(--nt-erreur)"], ["aujourdhui", "Aujourd'hui", "var(--nt-chronos)"], ["semaine", "7 prochains jours", "var(--nt-hermes)"], ["plus-tard", "Plus tard ou sans date", "var(--nt-titane)"]];
     par["plus-tard"].push(...par.sans);
     corpsTaches = el("div", { class: "hx-colonnes" }, cols.map(([k, nom, teinte]) => el("div", { class: "hx-colonne", style: `--t:${teinte}` },
@@ -2320,9 +2362,10 @@ function vueHermes(d) {
     corpsTaches = liste(h.taches, "Rien à traiter. Ajoute une tâche ci-dessus, ou elles arriveront avec le briefing du matin.", ligneTache);
   }
   const taches = carte("hermes", "taches", "Tâches",
-    el("div", { class: "hx-barre" }, segment(VUES_TACHES.map(([v, nom]) => [v, nom, v === "toutes" ? h.taches.length : v === "aujourdhui" ? duJour.length : v === "attente" ? h.taches.filter((t) => t.statut === "en_attente").length || null : null]), vueTaches, changerVueTaches, "Vue des tâches"),
+    el("div", { class: "hx-barre" }, segment(VUES_TACHES.map(([v, nom]) => [v, nom, v === "traiter" ? duJour.length + relancesDues(d).length + h.mails.filter((m) => m.non_lu).length || null : v === "toutes" ? h.taches.length : v === "aujourdhui" ? duJour.length : v === "attente" ? h.taches.filter((t) => t.statut === "en_attente").length || null : null]), vueTaches, changerVueTaches, "Vue des tâches"),
       el("span", { class: "hx-astuce" }, el("kbd", null, "V"), " change de vue")),
-    formNouvelleTache(), corpsTaches,
+    formNouvelleTache(), vueTaches === "traiter" ? null : barreFiltresTaches(h0.taches),
+    masquees ? el("p", { class: "hx-note" }, masquees + " tâche" + (masquees > 1 ? "s" : "") + " masquée" + (masquees > 1 ? "s" : "") + " par les filtres.") : null, corpsTaches,
     el("p", { class: "hx-note" }, "Coche une tâche quand elle est faite : celles qui viennent d'un mail se ferment aussi dans Gmail. J/K pour choisir, X cocher, P repousser, M modifier."),
     el("p", { class: "aide-gestes" }, "Sur iPhone : balaie une tâche vers la droite pour la cocher, vers la gauche pour la repousser d'un jour. Sur un mail : droite archive, gauche en fait une tâche. Le bouton ⋯ montre toutes les actions."));
 
