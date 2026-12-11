@@ -3287,9 +3287,9 @@ function carteCalendrierChronos(d) {
     for (let j = 1; j <= nbJours(ym); j++) {
       const iso = ym + "-" + String(j).padStart(2, "0"), l = parJour[iso] || [], hors = horsAgenda(iso);
       cases.push(el("button", { type: "button", class: "cm-case" + (iso === auj ? " aujourdhui" : "") + (iso < auj ? " passe" : "") + (hors ? " hors" : "") + (calChronos.jour === iso ? " choisi" : ""), "data-jour": iso,
-        "aria-label": fmtJourLong.format(new Date(iso + "T12:00:00")) + " : " + (l.length ? l.length + " élément" + (l.length > 1 ? "s" : "") : "rien de connu") + (hors ? ", agenda non disponible" : ""),
         onclick: () => maj({ jour: calChronos.jour === iso ? null : iso }) },
         el("span", { class: "cm-n" }, String(j)),
+        el("span", { class: "nt-saut" }, " " + fmtJourLong.format(new Date(iso + "T12:00:00")) + " : " + (l.length ? l.length + " élément" + (l.length > 1 ? "s" : "") : "rien de connu") + (hors ? ", agenda non disponible" : "") + ". "),
         l.slice(0, 3).map((x) => el("span", { class: "cm-item", style: `--m:var(--nt-${x.module})` }, x.titre)),
         l.length > 3 ? el("span", { class: "cm-plus" }, "+" + (l.length - 3)) : null));
     }
@@ -3363,8 +3363,8 @@ function chargerPloutos() {
       const e = /\.css(\?|$)/.test(src) ? el("link", { rel: "stylesheet", href: src }) : el("script", { src });
       e.onload = ok; e.onerror = () => ko(new Error("Fichier introuvable : " + src)); document.head.append(e);
     });
-    await Promise.all([charger("ploutos.css?v=17"), charger("ploutos-moteur.js?v=15"), charger("ploutos-coffre.js?v=6"), charger("ploutos-simulateur.js?v=2")]);
-    await charger("ploutos.js?v=20");
+    await Promise.all([charger("ploutos.css?v=18"), charger("ploutos-moteur.js?v=15"), charger("ploutos-coffre.js?v=6"), charger("ploutos-simulateur.js?v=2")]);
+    await charger("ploutos.js?v=22");
     if (!window.Ploutos || !window.PloutosMoteur || !window.PloutosCoffre) throw new Error("PLOUTOS n'a pas pu démarrer");
   })().catch((e) => { ploutosPromesse = null; throw e; });
 }

@@ -595,3 +595,6 @@ html.prive .pl-rec-tete .pl-montant, html.prive .pl-ech b, html.prive .pl-rec-in
 .pl-perf { flex-basis: 100%; }
 .pl-perf .pl-encart { margin: 6px 0; }
 @media (max-width: 600px) { .pl-rep-ligne { grid-template-columns: 1fr; gap: 4px; } }
+
+/* iPhone (390 px) : une barre de segments défile dans sa carte au lieu d'élargir la page. */
+.pl-pile > *, .pl-grille > *, .pl-revue-barre > * { min-width: 0; max-width: 100%; }

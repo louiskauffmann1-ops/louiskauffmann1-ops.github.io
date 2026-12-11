@@ -1309,3 +1309,16 @@ html.prive #contacts .ct-nom, html.prive #contacts .ct-fiche { filter: blur(6px)
 .studio-version { border-left: 2px solid var(--nt-bord); padding-left: 8px; margin: 6px 0; }
 .studio-attente { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; font-size: 13px; padding: 6px 0; }
 .studio-rangee .form-brouillon { row-gap: 6px; }
+
+/* Qualité iPhone (390 px) : les pieds de carte passent à la ligne au lieu de déborder. */
+@media (max-width: 700px) {
+  .nt-carte-pied { flex-wrap: wrap; row-gap: 6px; }
+  .nt-carte-pied .nt-etat, .nt-carte-pied .nx-pied-info { white-space: normal; min-width: 0; }
+}
+@media (max-width: 700px) {
+  #calendrier-chronos, #calendrier-chronos * { min-width: 0; }
+  .cm-grille { gap: 2px; }
+  .cm-case { min-height: 46px; padding: 3px; }
+  .cm-item { font-size: 0; border-left-width: 0; padding: 0; height: 4px; border-radius: 2px; background: var(--m); }
+  .cm-plus { font-size: 9px; }
+}
