@@ -130,8 +130,8 @@ test("console : ouverture, raccourcis et fraîcheur", { skip: !playwright && "Pl
     // HERMÈS : V change la vue des tâches (Toutes → Aujourd'hui → Échéances → Priorités), filtres de la boîte.
     await page.keyboard.press("2");
     await attendre(page, () => location.hash === "#hermes");
-    const vue = () => page.evaluate(() => document.querySelector('.hx-segment [aria-selected="true"]')?.textContent);
-    if (!/^Toutes/.test(await vue())) { await page.evaluate(() => document.querySelector(".hx-segment button").click()); }
+    const vue = () => page.evaluate(() => document.querySelector('[aria-label="Vue des tâches"] [aria-selected="true"]')?.textContent);
+    if (!/^Toutes/.test(await vue())) { await page.evaluate(() => [...document.querySelectorAll('[aria-label="Vue des tâches"] button')].find((b) => /^Toutes/.test(b.textContent)).click()); }
     assert.match(await vue(), /^Toutes/);
     await page.keyboard.press("v");
     assert.match(await vue(), /^Aujourd'hui/);
@@ -840,6 +840,25 @@ test("Transverse : menu repliable, Paramètres, récents dans Ctrl K, carte musc
     await page.keyboard.press("Control+k");
     assert.match(await page.innerText("#palette-liste"), /^\s*RÉCENTS\s*Frise de vie/i);
     await page.keyboard.press("Escape");
+    // Onglets HERMÈS : « Suivi » n'affiche que le suivi ; une action vers une section cachée revient à la vue d'ensemble.
+    await page.keyboard.press("2");
+    await page.click('.mo-onglets button:has-text("Suivi")');
+    assert.equal(await page.locator("#en-attente").count(), 1);
+    assert.equal(await page.locator('[aria-label="Vue des tâches"]').count(), 0, "pas de liste de tâches dans Suivi");
+    await page.click('.mo-onglets button:has-text("Tâches")');
+    assert.equal(await page.locator("#en-attente").count(), 0);
+    assert.equal(await page.locator('[aria-label="Vue des tâches"]').count(), 1);
+    assert.equal(await page.evaluate(() => localStorage.getItem("nexus-hermes-onglet")), "tache".concat("s"));
+    // Onglets CHRONOS : « Temps » ; la frise via Ctrl K revient à la vue d'ensemble.
+    await page.keyboard.press("3");
+    await page.click('.mo-onglets button:has-text("Temps")');
+    assert.equal(await page.locator("#budget-temps").count(), 1);
+    assert.equal(await page.locator("#cadran-24").count(), 0);
+    await page.keyboard.press("Control+k");
+    await page.fill("#palette-saisie", "frise de vie");
+    await page.keyboard.press("Enter");
+    await page.waitForSelector("#frise");
+    assert.equal(await page.evaluate(() => localStorage.getItem("nexus-chronos-onglet")), "tout");
     assert.deepEqual(erreurs, []);
   } finally { await navigateur.close(); s.close(); }
 });
