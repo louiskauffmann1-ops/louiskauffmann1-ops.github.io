@@ -2682,3 +2682,49 @@ test("HERMÈS : boîte complète (dossiers, recherche, fils, extrait, pièces jo
     assert.deepEqual(erreurs, []);
   } finally { await navigateur.close(); s.close(); }
 });
+
+test("HERMÈS : Studio de réponse (ton et longueur, en préparation, modifier, régénérer, versions)", { skip: !playwright && "Playwright absent" }, async () => {
+  const s = await serveur();
+  const navigateur = await playwright.chromium.launch();
+  try {
+    const page = await navigateur.newPage({ viewport: { width: 1440, height: 900 } });
+    const erreurs = [];
+    page.on("pageerror", (e) => erreurs.push(e.message));
+    await page.clock.install({ time: new Date(MAINTENANT) });
+    const d = donnees();
+    d.hermes.brouillons = [{ email_id: "m2", fil: "f2", objet: "Deuxième objet", a: "Autre expéditeur", draft_id: "d1", texte: "Bonjour,\nC'est noté.\nLouis",
+      ton: "formel", longueur: "courte", consigne: "accepte", cree: "2026-12-07T12:00:00+00:00", modifie: "2026-12-07T12:00:00+00:00",
+      versions: [{ texte: "Salut, ok pour moi. Louis", ton: "direct", longueur: "courte", consigne: "", cree: "2026-12-07T11:00:00+00:00" }] }];
+    await page.addInitScript((x) => { window.NEXUS_DEMO = x; sessionStorage.setItem("nexus-demarre", "1"); localStorage.setItem("nexus-hermes-onglet", "mails"); }, d);
+    await page.goto(`http://127.0.0.1:${s.address().port}/index.html`);
+    await page.waitForSelector("#appli:not([hidden])");
+    await page.keyboard.press("2");
+    await page.waitForSelector("#studio-reponse .studio-fiche");
+    assert.match(await page.innerText("#studio-reponse"), /Formel · Courte/);
+    // Ouvrir le Studio sur m1 : ton Chaleureux, longueur Détaillée, consigne.
+    await page.locator('[data-mail="m1"] [data-action="brouillon"]').dispatchEvent("click");
+    await page.click('[aria-label="Ton du brouillon"] [role="tab"]:has-text("Chaleureux")');
+    await page.click('[aria-label="Longueur du brouillon"] [role="tab"]:has-text("Détaillée")');
+    await page.fill(".form-brouillon input[name=consigne]", "oui pour jeudi");
+    await page.click(".form-brouillon button[type=submit]");
+    await page.waitForSelector("#studio-reponse .studio-attente");
+    assert.match(await page.innerText("#studio-reponse .studio-attente"), /En préparation : réponse à Expéditeur fictif/);
+    assert.deepEqual(await page.evaluate(() => JSON.parse(localStorage.getItem("nexus-studio"))), { ton: "chaleureux", longueur: "detaillee" });
+    // Modifier le texte : le bouton s'active, puis enregistre.
+    assert.equal(await page.isDisabled("#studio-reponse .studio-garder"), true);
+    await page.fill("#studio-reponse .studio-texte", "Bonjour,\nParfait pour jeudi.\nLouis");
+    assert.equal(await page.isDisabled("#studio-reponse .studio-garder"), false);
+    await page.click("#studio-reponse .studio-garder");
+    assert.match(await page.innerText("#studio-reponse"), /modifié à la main/);
+    // Versions : reprendre l'ancien texte.
+    await page.click("#studio-reponse .studio-versions summary");
+    await page.click('#studio-reponse .studio-version button:has-text("Reprendre ce texte")');
+    assert.equal(await page.inputValue("#studio-reponse .studio-texte"), "Salut, ok pour moi. Louis");
+    // Régénérer avec un autre ton.
+    await page.click('#studio-reponse button:has-text("Régénérer")');
+    await page.click('#studio-reponse .studio-regen [aria-label="Ton du brouillon"] [role="tab"]:has-text("Direct")');
+    await page.click('#studio-reponse button:has-text("Rédiger la nouvelle version")');
+    assert.equal(await page.locator("#studio-reponse .studio-attente").count(), 2);
+    assert.deepEqual(erreurs, []);
+  } finally { await navigateur.close(); s.close(); }
+});
