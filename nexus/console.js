@@ -454,7 +454,7 @@ function vueNexus(d) {
     h.taches.length ? liste(h.taches.slice(0, modeFocus ? 8 : 4), "", ligneTache) : el("div", { class: "nt-vide" }, "Aucune tâche ouverte.", el("span", { class: "sous" }, "N pour en ajouter une.")),
     piedCarte(h.taches.length > 4 ? "Les " + h.taches.length + " tâches" : "Toutes les tâches", "hermes", "Gmail " + sync(d)));
   const mails = carte("hermes", "hermes", "Derniers mails",
-    h.mails.length ? liste(h.mails.slice(0, 3), "", (m) => ligneMail(m, false)) : el("div", { class: "nt-vide" }, "Boîte de réception vide sur 3 jours."),
+    h.mails.length ? liste(h.mails.slice(0, 3), "", (m) => ligneMail(m, false)) : el("div", { class: "nt-vide" }, "Boîte de réception vide sur 7 jours."),
     piedCarte(h.non_lus ? "Ouvrir la boîte · " + h.non_lus + " non lus" : "Ouvrir la boîte", "hermes", "Gmail " + sync(d)));
 
   if (modeFocus) {
@@ -956,6 +956,84 @@ function formBrouillon(m) {
     consigne, el("span"), el("button", { class: "cmd", type: "submit" }, "RÉDIGER"), el("button", { class: "cmd", type: "button", onclick: fermer }, "ANNULER"));
   return el("div", { class: "rangee mail", "data-mail": m.id }, el("span", { class: "losange plein" }), f, el("span"));
 }
+/* Favoris (étoile Gmail) : l'état choisi ici s'affiche tout de suite, en attendant le prochain relevé. */
+const lireFavoris = () => lireJson("nexus-mails-favoris", {});
+function estFavori(m) { const f = lireFavoris()[m.id]; return f && Date.now() - f.t < 864e5 ? f.v : !!m.favori; }
+async function basculerFavori(m, bouton) {
+  if (bouton) bouton.disabled = true;
+  const v = !estFavori(m);
+  try { await lancerTache({ email_id: m.id, action: v ? "favori" : "non_favori", titre: "" }, "mail.yml"); }
+  catch (e) { if (bouton) bouton.disabled = false; return avis(e instanceof TypeError ? "Pas de connexion. Réessaie." : e.message, true); }
+  const f = lireFavoris(); f[m.id] = { v, t: Date.now() };
+  for (const [id, x] of Object.entries(f)) if (Date.now() - x.t > 864e5) delete f[id];
+  garderJson("nexus-mails-favoris", f);
+  avis(v ? "Ajouté aux favoris : " + m.objet : "Retiré des favoris : " + m.objet); rendre();
+}
+function taillePiece(o) { return o >= 1048576 ? (o / 1048576).toFixed(1).replace(".", ",") + " Mo" : o >= 1024 ? Math.round(o / 1024) + " Ko" : o > 0 ? o + " o" : "taille inconnue"; }
+/* Boîte de réception (§5) : dossiers Réception / Archivés / Favoris, recherche dans les mails relevés,
+   regroupement par fil, extrait et pièces jointes listées (nom et taille, jamais le contenu). */
+function carteBoite(d) {
+  const h = d.hermes, archives = h.archives;
+  const tous = [...h.mails, ...(archives || []).filter((m) => !h.mails.some((x) => x.id === m.id))];
+  const favoris = tous.filter(estFavori);
+  const dossiers = [["boite", "Réception", h.mails.length], ["archive", "Archivés", archives ? archives.length : null], ["favoris", "Favoris", favoris.length || null]];
+  if (!dossiers.some(([v]) => v === dossierMails)) dossierMails = "boite";
+  const base = dossierMails === "boite" ? h.mails : dossierMails === "archive" ? (archives || []) : favoris;
+  const libelles = {};
+  for (const m of base) for (const l of m.libelles) libelles[l] = (libelles[l] || 0) + 1;
+  const filtres = [["tous", "Tous", base.length], ["non-lus", "Non lus", base.filter((m) => m.non_lu).length],
+    ...Object.entries(libelles).sort((a, b) => b[1] - a[1]).map(([l, n]) => ["l:" + l, l, n])];
+  if (!filtres.some(([v]) => v === filtreMails)) filtreMails = "tous";
+  const q = sansAccent(rechercheMails.trim().toLowerCase());
+  const visibles = base.filter((m) => (filtreMails === "tous" || (filtreMails === "non-lus" ? m.non_lu : m.libelles.includes(filtreMails.slice(2))))
+    && (!q || sansAccent([m.de, m.adresse, m.objet, m.extrait, ...(m.libelles || []), ...(m.pieces || []).map((p) => p.nom)].join(" ").toLowerCase()).includes(q)));
+  // Regroupement par fil : le message le plus récent représente le fil, les autres s'ouvrent à la demande.
+  const parFil = new Map();
+  for (const m of [...visibles].sort((a, b) => b.date.localeCompare(a.date))) {
+    const k = m.fil || m.id; if (!parFil.has(k)) parFil.set(k, []); parFil.get(k).push(m);
+  }
+  const rangs = [];
+  for (const [fil, ms] of parFil) {
+    rangs.push({ m: ms[0], fil, n: ms.length });
+    if (ms.length > 1 && filsOuverts.has(fil)) for (const x of ms.slice(1)) rangs.push({ m: x, fil, n: 0, suite: true });
+  }
+  const champ = el("input", { type: "search", class: "hx-recherche-mails", value: rechercheMails, placeholder: "Chercher (expéditeur, objet, extrait, libellé, pièce jointe)", "aria-label": "Chercher dans les mails",
+    oninput: (ev) => { rechercheMails = ev.target.value; const pos = ev.target.selectionStart; rendre(); const c = document.querySelector(".hx-recherche-mails"); if (c) { c.focus(); c.setSelectionRange(pos, pos); } } });
+  const indispo = dossierMails === "archive" && !archives;
+  const vide = indispo ? "Archivés non disponibles : " + (archives === null ? "le dernier relevé Gmail a échoué pour ce dossier." : "données d'avant la mise à jour, touche ACTUALISER.")
+    : q ? "Aucun mail ne correspond à « " + rechercheMails.trim() + " »." : filtreMails !== "tous" ? "Aucun mail dans ce filtre."
+    : dossierMails === "favoris" ? "Aucun favori parmi les mails relevés (7 jours)." : dossierMails === "archive" ? "Aucun mail archivé sur 7 jours." : "Boîte vide sur 7 jours.";
+  return carte("hermes", "hermes", "Boîte de réception",
+    el("div", { class: "hx-barre" }, segment(dossiers, dossierMails, (v) => { dossierMails = v; filtreMails = "tous"; selection.index = -1; rendre(); }, "Dossier de mails")),
+    el("div", { class: "hx-barre" }, segment(filtres, filtreMails, (v) => { filtreMails = v; selection.index = -1; rendre(); }, "Filtrer les mails")),
+    champ,
+    liste(rangs, vide, (r) => ligneMailBoite(r)),
+    el("p", { class: "hx-note" }, "Sur un mail choisi : B brouillon de réponse dans Gmail, C ajouter à l'agenda, A en faire une tâche, U marquer lu, E archiver, ☆ favori. La recherche porte sur les mails relevés (7 jours), pas sur tout Gmail."),
+    el("div", { class: "nt-carte-pied" }, el("span", { class: "nx-pied-info" }, "Source : Gmail · " + h.mails.length + " reçus" + (archives ? " · " + archives.length + " archivés" : "")),
+      el("span", { class: "nt-etat " + (fraicheur().etat === "ok" ? "ok" : "alerte") }, el("span", { class: "signe" }, fraicheur().etat === "ok" ? "●" : "◐"), "Gmail " + sync(d))));
+}
+function ligneMailBoite(r) {
+  const m = r.m, ligne = ligneMail(m, true);
+  if (!m.id || ligne.querySelector("form, .edition-mail")) return ligne;
+  if (r.suite) ligne.classList.add("suite-fil");
+  const principal = ligne.querySelector(".principal");
+  if (principal) {
+    if (m.extrait) principal.append(el("span", { class: "extrait-mail" }, m.extrait));
+    if ((m.pieces || []).length) principal.append(el("span", { class: "pieces-mail" }, m.pieces.map((p) =>
+      el("span", { class: "piece", title: p.type || "" }, "📎 " + p.nom + " · " + taillePiece(p.taille)))));
+  }
+  const fin = ligne.querySelector(".fin-mail");
+  if (fin) {
+    const fav = estFavori(m);
+    fin.prepend(el("button", { class: "favori-mail" + (fav ? " actif" : ""), type: "button", "aria-pressed": fav ? "true" : "false",
+      "aria-label": (fav ? "Retirer des favoris : " : "Ajouter aux favoris : ") + m.objet, title: fav ? "Retirer des favoris" : "Ajouter aux favoris",
+      onclick: (ev) => { ev.preventDefault(); basculerFavori(m, ev.currentTarget); } }, fav ? "★" : "☆"));
+    if (r.n > 1) fin.prepend(el("button", { class: "fil-mail", type: "button", "aria-expanded": filsOuverts.has(r.fil) ? "true" : "false",
+      "aria-label": r.n + " messages dans ce fil", onclick: () => { filsOuverts.has(r.fil) ? filsOuverts.delete(r.fil) : filsOuverts.add(r.fil); rendre(); } }, r.n + " msg"));
+    if (m.dossier === "archive") ligne.querySelector('[data-action="archiver"]')?.remove();
+  }
+  return ligne;
+}
 function ligneMail(m, libelles) {
   if (brouillonPour && brouillonPour === m.id) return formBrouillon(m);
   if (agendaPour && agendaPour === m.id) return el("div", { class: "rangee mail", "data-mail": m.id }, el("span", { class: "losange plein" }),
@@ -1405,7 +1483,7 @@ function aTraiter(d, duJour) {
   const g = [
     groupe("taches", "Tâches", "en retard ou pour aujourd'hui", duJour, ligneTache),
     groupe("relances", "Relances", "délai passé sans réponse (rien n'est envoyé)", relances, (x) => el("div", { class: "at-ligne" }, el("b", null, x.f.a), " · ", x.f.objet, el("small", null, " due depuis le " + fmtJour.format(new Date(x.relance + "T12:00:00")))), "en-attente"),
-    groupe("mails", "Mails non lus", "boîte de réception, 3 derniers jours", nonLus, (m) => ligneMail(m, true)),
+    groupe("mails", "Mails non lus", "boîte de réception, 7 derniers jours", nonLus, (m) => ligneMail(m, true)),
     groupe("engagements", "Engagements dépassés", "échéance passée, pas encore réalisés", engs, (e) => el("div", { class: "at-ligne" }, el("b", null, e.texte || "Engagement"), e.personne ? " · " + e.personne : null, e.echeance ? el("small", null, " échéance " + fmtJour.format(new Date(e.echeance + "T12:00:00"))) : null), "engagements"),
   ].filter(Boolean);
   return g.length ? el("div", { class: "at" }, g) : el("div", { class: "nt-vide" }, "Rien à traiter maintenant.", el("span", { class: "sous" }, "Ni tâche du jour, ni relance due, ni mail non lu."));
@@ -1470,7 +1548,7 @@ function matriceTaches(taches) {
     })),
     el("p", { class: "hx-note" }, "Urgente : en retard, pour aujourd'hui ou pour demain. Importante : c'est toi qui choisis, avec l'étoile ou la touche I sur la tâche choisie."));
 }
-let vueTaches = "toutes", filtreMails = "tous";
+let vueTaches = "toutes", filtreMails = "tous", dossierMails = "boite", rechercheMails = "", filsOuverts = new Set();
 function colonneTache(t) {
   if (t.retard) return "retard";
   if (!t.echeance) return "sans";
@@ -1545,19 +1623,7 @@ function vueHermes(d) {
     el("p", { class: "hx-note" }, "Coche une tâche quand elle est faite : celles qui viennent d'un mail se ferment aussi dans Gmail. J/K pour choisir, X cocher, P repousser, M modifier."),
     el("p", { class: "aide-gestes" }, "Sur iPhone : balaie une tâche vers la droite pour la cocher, vers la gauche pour la repousser d'un jour. Sur un mail : droite archive, gauche en fait une tâche. Le bouton ⋯ montre toutes les actions."));
 
-  // Boîte de réception : filtres par libellé, comptés sur les 3 derniers jours.
-  const libelles = {};
-  for (const m of h.mails) for (const l of m.libelles) libelles[l] = (libelles[l] || 0) + 1;
-  const nonLus = h.mails.filter((m) => m.non_lu).length;
-  const filtres = [["tous", "Tous", h.mails.length], ["non-lus", "Non lus", nonLus],
-    ...Object.entries(libelles).sort((a, b) => b[1] - a[1]).map(([l, n]) => ["l:" + l, l, n])];
-  if (!filtres.some(([v]) => v === filtreMails)) filtreMails = "tous";
-  const visibles = h.mails.filter((m) => filtreMails === "tous" || (filtreMails === "non-lus" ? m.non_lu : m.libelles.includes(filtreMails.slice(2))));
-  const boite = carte("hermes", "hermes", "Boîte de réception",
-    el("div", { class: "hx-barre" }, segment(filtres, filtreMails, (v) => { filtreMails = v; selection.index = -1; rendre(); }, "Filtrer les mails")),
-    liste(visibles, filtreMails === "tous" ? "Boîte vide sur 3 jours." : "Aucun mail dans ce filtre.", (m) => ligneMail(m, true)),
-    el("p", { class: "hx-note" }, "Sur un mail choisi : B brouillon de réponse dans Gmail, C ajouter à l'agenda, A en faire une tâche, U marquer lu, E archiver."),
-    el("div", { class: "nt-carte-pied" }, el("span"), el("span", { class: "nt-etat " + (fraicheur().etat === "ok" ? "ok" : "alerte") }, el("span", { class: "signe" }, fraicheur().etat === "ok" ? "●" : "◐"), "Gmail " + sync(d))));
+  const boite = carteBoite(d);
 
   const mailsBriefing = d.briefing ? d.briefing.mails.filter((m) => m.genre !== "securite") : [];
   const briefing = carte("hermes", "pheme", "Résumé du briefing",

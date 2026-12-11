@@ -2632,3 +2632,53 @@ test("Espaces perso / pro : Google = perso, classement à la main, vue Pro sans 
     s.close();
   }
 });
+
+test("HERMÈS : boîte complète (dossiers, recherche, fils, extrait, pièces jointes, favoris, archivés indisponibles)", { skip: !playwright && "Playwright absent" }, async () => {
+  const s = await serveur();
+  const navigateur = await playwright.chromium.launch();
+  try {
+    const page = await navigateur.newPage({ viewport: { width: 1440, height: 900 } });
+    const erreurs = [];
+    page.on("pageerror", (e) => erreurs.push(e.message));
+    await page.clock.install({ time: new Date(MAINTENANT) });
+    const d = donnees();
+    d.hermes.mails[0] = { ...d.hermes.mails[0], fil: "f1", extrait: "Voici le devis &amp; le planning", pieces: [{ nom: "devis.pdf", type: "application/pdf", taille: 2048 }] };
+    d.hermes.mails[1] = { ...d.hermes.mails[1], fil: "f1", favori: true };
+    d.hermes.mails.push({ id: "m3", fil: "f3", de: "Banque fictive", objet: "Relevé", date: "2026-12-05T09:00:00+00:00", non_lu: false, favori: false, libelles: [], extrait: "", pieces: [], lien: "https://mail.google.com/mail/u/0/#all/m3" });
+    d.hermes.archives = [{ id: "a1", fil: "fa", de: "Club fictif", objet: "Inscription", date: "2026-12-04T09:00:00+00:00", non_lu: false, favori: true, dossier: "archive", libelles: [], extrait: "", pieces: [], lien: "https://mail.google.com/mail/u/0/#all/a1" }];
+    await page.addInitScript((x) => { window.NEXUS_DEMO = x; sessionStorage.setItem("nexus-demarre", "1"); localStorage.setItem("nexus-hermes-onglet", "mails"); }, d);
+    await page.goto(`http://127.0.0.1:${s.address().port}/index.html`);
+    await page.waitForSelector("#appli:not([hidden])");
+    await page.keyboard.press("2");
+    await page.waitForSelector(".hx-recherche-mails");
+    // Fil de 2 messages regroupé : 2 lignes (f1 + m3), puis 3 une fois ouvert.
+    assert.equal(await page.locator(".rangee.mail").count(), 2);
+    await page.click(".fil-mail");
+    assert.equal(await page.locator(".rangee.mail").count(), 3);
+    assert.equal(await page.locator(".rangee.mail.suite-fil").count(), 1);
+    assert.match(await page.innerText('[data-mail="m1"]'), /devis\.pdf · 2 Ko/);
+    // Recherche dans l'extrait et les pièces jointes.
+    await page.fill(".hx-recherche-mails", "devis");
+    assert.equal(await page.locator(".rangee.mail").count(), 1);
+    await page.fill(".hx-recherche-mails", "introuvable");
+    assert.match(await page.innerText(".hx"), /Aucun mail ne correspond/);
+    await page.fill(".hx-recherche-mails", "");
+    // Favoris : m2 (reçu) et a1 (archivé) ; on ajoute m3 en favori.
+    await page.click('[aria-label="Dossier de mails"] [role="tab"]:has-text("Favoris")');
+    assert.equal(await page.locator(".rangee.mail").count(), 2);
+    await page.click('[aria-label="Dossier de mails"] [role="tab"]:has-text("Réception")');
+    await page.click('[data-mail="m3"] .favori-mail');
+    assert.equal(await page.getAttribute('[data-mail="m3"] .favori-mail', "aria-pressed"), "true");
+    await page.click('[aria-label="Dossier de mails"] [role="tab"]:has-text("Favoris")');
+    assert.equal(await page.locator(".rangee.mail").count(), 3);
+    // Archivés : pas de bouton Archiver.
+    await page.click('[aria-label="Dossier de mails"] [role="tab"]:has-text("Archivés")');
+    assert.equal(await page.locator('[data-mail="a1"]').count(), 1);
+    assert.equal(await page.locator('[data-mail="a1"] [data-action="archiver"]').count(), 0);
+    // Relevé des archivés en échec : « non disponible », pas une liste vide.
+    d.hermes.archives = null;
+    await page.evaluate((x) => { donnees.hermes.archives = null; rendre(); }, null);
+    assert.match(await page.innerText(".hx"), /Archivés non disponibles/);
+    assert.deepEqual(erreurs, []);
+  } finally { await navigateur.close(); s.close(); }
+});
