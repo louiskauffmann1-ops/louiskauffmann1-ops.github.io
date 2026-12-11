@@ -1279,3 +1279,15 @@ html.prive #contacts .ct-nom, html.prive #contacts .ct-fiche { filter: blur(6px)
 /* Onglets de HERMÈS et CHRONOS */
 .mo-onglets { margin-bottom: 16px; }
 .hx-grille.seul { grid-template-columns: minmax(0, 1fr); }
+
+/* HERMÈS : boîte complète (recherche, fils, extrait, pièces jointes, favoris) */
+.hx-recherche-mails { width: 100%; margin: 2px 0 8px; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--nt-bord); background: var(--nt-surface); color: var(--nt-texte); font: inherit; font-size: 13px; }
+.hx .rangee.mail .extrait-mail { display: block; font-size: 12px; color: var(--nt-texte-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hx .rangee.mail .pieces-mail { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 3px; }
+.hx .rangee.mail .piece { font-family: var(--nt-mono); font-size: 11px; color: var(--nt-texte-2); border: 1px solid var(--nt-bord); border-radius: 5px; padding: 1px 6px; }
+.favori-mail, .fil-mail { background: none; border: 1px solid transparent; color: var(--nt-texte-3); cursor: pointer; border-radius: 6px; min-width: 28px; min-height: 28px; font: inherit; }
+.favori-mail.actif { color: #d9b44a; }
+.fil-mail { font-family: var(--nt-mono); font-size: 11px; border-color: var(--nt-bord); padding: 0 6px; }
+.favori-mail:hover, .fil-mail:hover { border-color: var(--nt-bord-fort, var(--nt-bord)); color: var(--nt-texte); }
+.hx .rangee.mail.suite-fil { padding-left: 22px; opacity: .85; }
+@media (max-width: 700px) { .favori-mail, .fil-mail { min-width: 44px; min-height: 44px; } }
