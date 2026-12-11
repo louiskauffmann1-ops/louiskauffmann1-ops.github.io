@@ -1850,7 +1850,73 @@ function carteAttente(d) {
    (jalons franchis, sous-tâches faites, bloquées). Gardé sur cet appareil (nexus-projets). */
 const STATUTS_PROJET = [["actif", "Actif"], ["pause", "En pause"], ["termine", "Terminé"], ["abandonne", "Abandonné"]];
 const lireProjets = () => lireJson("nexus-projets", []);
-let projetOuvert = null, filtreProjets = "actifs";
+let projetOuvert = null, filtreProjets = "actifs", vueProjets = null;
+/* Modèles de projets : jalons et sous-tâches placés en jours avant l'échéance (dépendances comprises).
+   Modèles fournis + « Enregistrer comme modèle » depuis un projet (pref nexus-modeles-projets). Tout reste modifiable. */
+const MODELES_PROJET = [
+  { id: "m-candidature", nom: "Candidature (stage ou emploi)", jalons: [["Candidature envoyée", 21], ["Entretien", 7]], taches: [["CV mis à jour", 35, 28], ["Lettre de motivation", 30, 24, [0]], ["Recherche sur l'entreprise", 30, 22], ["Envoi de la candidature", 22, 21, [0, 1]], ["Relance", 14, 14, [3]], ["Préparation de l'entretien", 10, 8, [2]]] },
+  { id: "m-examen", nom: "Examen ou partiel", jalons: [["Fin des fiches", 7], ["Examen", 0]], taches: [["Rassembler les cours", 28, 26], ["Fiches de révision", 25, 8, [0]], ["Exercices et annales", 14, 3, [1]], ["Révision finale", 3, 1, [2]]] },
+  { id: "m-demenagement", nom: "Déménagement", jalons: [["Préavis donné", 60], ["Jour J", 0]], taches: [["Préavis au propriétaire", 62, 60], ["Devis déménageurs ou location", 45, 30], ["Cartons", 14, 1], ["Changements d'adresse", 10, 0, [0]], ["Résiliation et ouverture énergie, internet", 21, 7], ["État des lieux de sortie", 0, 0, [0]]] },
+  { id: "m-voyage", nom: "Voyage", jalons: [["Réservations faites", 30], ["Départ", 0]], taches: [["Budget et dates", 60, 50], ["Transport", 50, 30, [0]], ["Logement", 50, 30, [0]], ["Papiers et assurance", 30, 10], ["Valise", 2, 1]] },
+  { id: "m-lancement", nom: "Projet personnel (lancement)", jalons: [["Cadrage validé", 45], ["Lancement", 0]], taches: [["Objectif et périmètre", 60, 50], ["Plan et calendrier", 50, 45, [0]], ["Réalisation", 44, 10, [1]], ["Tests et retours", 10, 3, [2]], ["Mise en ligne ou présentation", 2, 0, [3]]] },
+];
+const lireModelesPerso = () => lireJson("nexus-modeles-projets", []);
+const tousModelesProjet = () => [...MODELES_PROJET, ...lireModelesPerso().map((m) => ({ ...m, perso: true }))];
+function appliquerModele(p, m) {
+  const date = (j) => decalerJour(p.echeance, -j), base = Date.now().toString(36);
+  p.jalons = m.jalons.map(([titre, j], i) => ({ id: "j" + base + i, titre, date: date(j), fait: false }));
+  const ids = m.taches.map((_, i) => "s" + base + i);
+  p.sousTaches = m.taches.map(([titre, d, f, apres], i) => ({ id: ids[i], titre, debut: date(d), echeance: date(f), fait: false, apres: (apres || []).map((k) => ids[k]).filter(Boolean) }));
+  p.modele = m.nom;
+}
+function enregistrerModele(p) {
+  const jours = (iso) => Math.max(0, Math.round((Date.parse(p.echeance) - Date.parse(iso)) / 864e5));
+  const st = p.sousTaches || [];
+  const m = { id: "mp" + Date.now().toString(36), nom: p.nom,
+    jalons: (p.jalons || []).filter((j) => j.date).map((j) => [j.titre, jours(j.date)]),
+    taches: st.map((x) => [x.titre, jours(x.debut || x.echeance || p.echeance), jours(x.echeance || p.echeance), (x.apres || []).map((id) => st.findIndex((y) => y.id === id)).filter((k) => k >= 0)]) };
+  garderJson("nexus-modeles-projets", [...lireModelesPerso().filter((x) => x.nom !== m.nom), m].slice(-20));
+  avis("Modèle enregistré : " + m.nom + " (dates relatives à l'échéance).");
+}
+/* Vue Gantt (spec 5.x) : une ligne par projet et par sous-tâche. Barre = début → échéance saisis ; sans début,
+   seule l'échéance est marquée (jamais de durée inventée). Jalons en losange, dépendances listées, ligne d'aujourd'hui. */
+function ganttProjets(projets) {
+  const auj = jourParis(new Date());
+  const dates = projets.flatMap((p) => [p.cree.slice(0, 10), p.echeance, ...(p.jalons || []).map((j) => j.date), ...(p.sousTaches || []).flatMap((x) => [x.debut, x.echeance])]).filter(Boolean);
+  if (!projets.length) return el("div", { class: "nt-vide" }, "Aucun projet dans ce filtre.");
+  if (dates.length < 2) return el("div", { class: "nt-vide" }, "Gantt non disponible : ajoute des dates (échéance, jalons, sous-tâches).");
+  const d0 = [auj, ...dates].sort()[0], d1 = [auj, ...dates].sort().pop(), n = Math.max(1, (Date.parse(d1) - Date.parse(d0)) / 864e5);
+  const pc = (iso) => ((Date.parse(iso) - Date.parse(d0)) / 864e5 / n * 100).toFixed(2) + "%";
+  const larg = (a, b) => (Math.max(0.6, (Date.parse(b) - Date.parse(a)) / 864e5 / n * 100)).toFixed(2) + "%";
+  const jl = (iso) => fmtJour.format(new Date(iso + "T12:00:00"));
+  const lignes = [];
+  const trait = () => auj >= d0 && auj <= d1 ? el("span", { class: "gt-trait-auj", style: `left:${pc(auj)}`, "aria-hidden": "true" }) : null;
+  for (const p of projets) {
+    const st = p.sousTaches || [];
+    const debutP = [p.cree.slice(0, 10), ...st.map((x) => x.debut).filter(Boolean)].sort()[0];
+    lignes.push(el("div", { class: "gt-ligne gt-projet", role: "row" },
+      el("div", { class: "gt-nom", role: "rowheader" }, el("b", null, p.nom), el("small", null, STATUTS_PROJET.find(([v]) => v === p.statut)[1])),
+      el("div", { class: "gt-piste", role: "cell" }, trait(),
+        p.echeance ? el("span", { class: "gt-barre projet", style: `left:${pc(debutP)};width:${larg(debutP, p.echeance)}`, title: p.nom + " : du " + jl(debutP) + " au " + jl(p.echeance) }) : el("span", { class: "gt-sans" , style: `left:${pc(debutP)}` }, "échéance non fixée"),
+        (p.jalons || []).filter((j) => j.date).map((j) => el("span", { class: "gt-jalon" + (j.fait ? " fait" : ""), style: `left:${pc(j.date)}`, title: "Jalon : " + j.titre + " · " + jl(j.date) }, el("span", { class: "nt-saut" }, "Jalon " + j.titre + " le " + jl(j.date)))))));
+    for (const x of st) {
+      const e = etatSousTache(x, st), avant = (x.apres || []).map((id) => (st.find((z) => z.id === id) || {}).titre).filter(Boolean);
+      const texte = x.titre + (x.debut && x.echeance ? " : du " + jl(x.debut) + " au " + jl(x.echeance) : x.echeance ? " : échéance " + jl(x.echeance) + " (début non saisi)" : " : sans date") + (avant.length ? " · après " + avant.join(", ") : "");
+      lignes.push(el("div", { class: "gt-ligne", role: "row" },
+        el("div", { class: "gt-nom", role: "rowheader" }, el("span", null, x.titre), avant.length ? el("small", null, "après " + avant.join(", ")) : null),
+        el("div", { class: "gt-piste", role: "cell", title: texte }, trait(),
+          x.debut && x.echeance ? el("span", { class: "gt-barre " + e, style: `left:${pc(x.debut)};width:${larg(x.debut, x.echeance)}` })
+            : x.echeance ? el("span", { class: "gt-point " + e, style: `left:${pc(x.echeance)}` }) : el("span", { class: "gt-sans" }, "sans date"),
+          el("span", { class: "nt-saut" }, texte + (e === "fait" ? ", faite" : e === "bloquee" ? ", bloquée" : "")))));
+    }
+  }
+  return el("div", { class: "gt", role: "table", "aria-label": "Gantt des projets du " + jl(d0) + " au " + jl(d1) },
+    el("div", { class: "gt-ligne gt-entete", role: "row" }, el("div", { class: "gt-nom", role: "columnheader" }, "Projet / sous-tâche"),
+      el("div", { class: "gt-piste", role: "columnheader" }, el("span", { class: "gt-borne", style: "left:0" }, jl(d0)), el("span", { class: "gt-borne fin", style: "right:0" }, jl(d1)),
+        auj >= d0 && auj <= d1 && parseFloat(pc(auj)) > 12 && parseFloat(pc(auj)) < 88 ? el("span", { class: "gt-auj", style: `left:${pc(auj)}` }, "auj.") : null)),
+    lignes,
+    el("p", { class: "hx-note" }, "Barre = début et échéance saisis ; point = échéance seule (début non saisi, aucune durée devinée). Losange = jalon. Rouge = bloquée par une sous-tâche non faite."));
+}
 function etatSousTache(st, toutes) {
   if (st.fait) return "fait";
   const bloquantes = (st.apres || []).map((id) => toutes.find((x) => x.id === id)).filter((x) => x && !x.fait);
@@ -1880,6 +1946,7 @@ function frisesProjet(p) {
     }));
 }
 function carteProjets(d) {
+  if (!vueProjets) vueProjets = lirePref("nexus-projets-vue", "liste") === "gantt" ? "gantt" : "liste";
   const projets = lireProjets(), auj = jourParis(new Date());
   const redessiner = () => { const z = $("projets"); if (z) z.replaceChildren(carteProjets(d)); };
   const modifier = (id, f, trace) => {
@@ -1889,14 +1956,20 @@ function carteProjets(d) {
   };
   const decisions = lireJson("nexus-decisions", []);
   const visibles = projets.filter((p) => dansEspace(p.espace || "")).filter((p) => filtreProjets === "tous" || (filtreProjets === "actifs" ? ["actif", "pause"].includes(p.statut) : ["termine", "abandonne"].includes(p.statut)));
-  const nom = el("input", { type: "text", maxlength: 80, placeholder: "Nom du nouveau projet", "aria-label": "Nom du projet", required: true });
+  const nom = el("input", { type: "text", maxlength: 80, placeholder: "Nom du nouveau projet", "aria-label": "Nom du projet" });
   const echeance = el("input", { type: "date", "aria-label": "Échéance du projet" });
+  const modeles = tousModelesProjet();
+  const modele = el("select", { class: "hx-filtre", "aria-label": "Modèle de projet" }, el("option", { value: "" }, "Projet vide"), modeles.map((m) => el("option", { value: m.id }, (m.perso ? "Mon modèle · " : "Modèle · ") + m.nom)));
   const form = el("form", { class: "pj-nouveau", onsubmit: (e) => {
-    e.preventDefault(); if (!nom.value.trim()) return;
-    const p = { id: "pj" + Date.now().toString(36), nom: nom.value.trim(), description: "", objectif: "", statut: "actif", echeance: echeance.value || null,
-      jalons: [], sousTaches: [], taches: [], cree: new Date().toISOString(), historique: [{ t: new Date().toISOString(), texte: "Projet créé" }], espace: espaceActif() === "tout" ? "" : espaceActif() };
-    garderJson("nexus-projets", [...lireProjets(), p]); projetOuvert = p.id; redessiner(); avis("Projet créé : " + p.nom + ".");
-  } }, nom, echeance, el("button", { class: "nt-btn", type: "submit" }, "Créer"));
+    e.preventDefault();
+    const m = modeles.find((x) => x.id === modele.value);
+    if (!nom.value.trim() && !m) return;
+    if (m && !echeance.value) return avis("Un modèle place les jalons et sous-tâches avant l'échéance : indique l'échéance du projet.", true);
+    const p = { id: "pj" + Date.now().toString(36), nom: nom.value.trim() || m.nom, description: "", objectif: "", statut: "actif", echeance: echeance.value || null,
+      jalons: [], sousTaches: [], taches: [], cree: new Date().toISOString(), historique: [{ t: new Date().toISOString(), texte: m ? "Projet créé depuis le modèle « " + m.nom + " »" : "Projet créé" }], espace: espaceActif() === "tout" ? "" : espaceActif() };
+    if (m) appliquerModele(p, m);
+    garderJson("nexus-projets", [...lireProjets(), p]); projetOuvert = p.id; redessiner(); avis("Projet créé : " + p.nom + (m ? " (" + p.jalons.length + " jalons, " + p.sousTaches.length + " sous-tâches à ajuster)" : "") + ".");
+  } }, nom, echeance, modele, el("button", { class: "nt-btn", type: "submit" }, "Créer"));
   const resume = (p) => {
     const st = p.sousTaches || [], bloquees = st.filter((x) => etatSousTache(x, st) === "bloquee").length, j = p.jalons || [];
     const prochain = j.filter((x) => !x.fait && x.date).sort((a, b) => a.date.localeCompare(b.date))[0];
@@ -1911,7 +1984,7 @@ function carteProjets(d) {
     const champ = (cle, libelle, multi) => el(multi ? "textarea" : "input", { class: "pj-champ", "aria-label": libelle, placeholder: libelle, rows: multi ? 2 : null, value: multi ? null : p[cle] || "",
       onchange: (e) => modifier(p.id, (x) => { x[cle] = e.target.value.trim(); }, libelle + " modifié") }, multi ? p[cle] || "" : null);
     const jTitre = el("input", { type: "text", maxlength: 80, placeholder: "Nouveau jalon", "aria-label": "Titre du jalon" }), jDate = el("input", { type: "date", "aria-label": "Date du jalon" });
-    const sTitre = el("input", { type: "text", maxlength: 100, placeholder: "Nouvelle sous-tâche", "aria-label": "Titre de la sous-tâche" }), sDate = el("input", { type: "date", "aria-label": "Échéance de la sous-tâche" });
+    const sTitre = el("input", { type: "text", maxlength: 100, placeholder: "Nouvelle sous-tâche", "aria-label": "Titre de la sous-tâche" }), sDebut = el("input", { type: "date", "aria-label": "Début de la sous-tâche (facultatif)", title: "Début (facultatif, pour le Gantt)" }), sDate = el("input", { type: "date", "aria-label": "Échéance de la sous-tâche" });
     const sApres = el("select", { "aria-label": "Bloquée par" }, el("option", { value: "" }, "sans dépendance"), st.map((x) => el("option", { value: x.id }, "après : " + x.titre)));
     const liees = decisions.filter((x) => x.projet && sansAccent(x.projet) === sansAccent(p.nom));
     const tachesHermes = d.hermes.taches;
@@ -1937,8 +2010,8 @@ function carteProjets(d) {
             el("input", { type: "checkbox", checked: !!x.fait, disabled: e === "bloquee", "aria-label": "Sous-tâche faite : " + x.titre, onchange: (ev) => modifier(p.id, (y) => { y.sousTaches.find((z) => z.id === x.id).fait = ev.target.checked; }, (ev.target.checked ? "Sous-tâche faite : " : "Sous-tâche rouverte : ") + x.titre) }),
             el("span", null, x.titre, el("small", null, [x.echeance ? fmtJour.format(new Date(x.echeance + "T12:00:00")) : null, e === "bloquee" ? "bloquée par " + x.apres.map((id) => (st.find((z) => z.id === id) || {}).titre).filter(Boolean).join(", ") : null].filter(Boolean).join(" · "))),
             el("button", { type: "button", class: "nt-lien", "aria-label": "Retirer la sous-tâche " + x.titre, onclick: () => modifier(p.id, (y) => { y.sousTaches = y.sousTaches.filter((z) => z.id !== x.id).map((z) => ({ ...z, apres: (z.apres || []).filter((a) => a !== x.id) })); }, "Sous-tâche retirée : " + x.titre) }, "✕")); })) : el("p", { class: "pj-vide" }, "Aucune sous-tâche."),
-          el("form", { class: "pj-ajout", onsubmit: (e) => { e.preventDefault(); if (!sTitre.value.trim()) return; modifier(p.id, (x) => { (x.sousTaches ||= []).push({ id: "s" + Date.now().toString(36), titre: sTitre.value.trim(), echeance: sDate.value || null, fait: false, apres: sApres.value ? [sApres.value] : [] }); }, "Sous-tâche ajoutée : " + sTitre.value.trim()); } },
-            sTitre, sDate, sApres, el("button", { type: "submit", class: "nt-lien" }, "+ Sous-tâche"))),
+          el("form", { class: "pj-ajout", onsubmit: (e) => { e.preventDefault(); if (!sTitre.value.trim()) return; modifier(p.id, (x) => { if (sDebut.value && sDate.value && sDebut.value > sDate.value) return avis("Le début doit précéder l'échéance.", true); (x.sousTaches ||= []).push({ id: "s" + Date.now().toString(36), titre: sTitre.value.trim(), debut: sDebut.value || null, echeance: sDate.value || null, fait: false, apres: sApres.value ? [sApres.value] : [] }); }, "Sous-tâche ajoutée : " + sTitre.value.trim()); } },
+            sTitre, sDebut, sDate, sApres, el("button", { type: "submit", class: "nt-lien" }, "+ Sous-tâche"))),
         el("section", { "aria-label": "Liens" }, el("h4", null, "Tâches HERMÈS liées"),
           el("ul", { class: "pj-liste" }, (p.taches || []).map((id) => { const t2 = tachesHermes.find((x) => x.id === id); return el("li", null, el("span", null, t2 ? t2.titre : "Tâche close ou introuvable", t2 && t2.quand ? el("small", null, t2.quand) : null),
             el("button", { type: "button", class: "nt-lien", "aria-label": "Délier", onclick: () => modifier(p.id, (x) => { x.taches = x.taches.filter((y) => y !== id); }, "Tâche déliée") }, "✕")); })),
@@ -1948,16 +2021,18 @@ function carteProjets(d) {
           liees.length ? el("ul", { class: "pj-liste" }, liees.map((x) => el("li", null, el("span", null, x.titre, el("small", null, fmtJour.format(new Date(x.date + "T12:00:00"))))))) : el("p", { class: "pj-vide" }, "Aucune : indique « " + p.nom + " » dans le champ Projet d'une décision."),
           el("h4", null, "Historique"),
           el("ul", { class: "pj-hist" }, (p.historique || []).slice(0, 8).map((h2) => el("li", null, quand(h2.t) + " · " + h2.texte))))),
-      el("div", { class: "pj-pied" }, el("button", { type: "button", class: "nt-lien danger", onclick: () => { if (lireProjets().some((x) => x.id === p.id)) { garderJson("nexus-projets", lireProjets().filter((x) => x.id !== p.id)); projetOuvert = null; redessiner(); avis("Projet supprimé."); } } }, "Supprimer le projet")));
+      el("div", { class: "pj-pied" }, p.echeance ? el("button", { type: "button", class: "nt-lien", onclick: () => { enregistrerModele(p); redessiner(); } }, "Enregistrer comme modèle") : null, el("button", { type: "button", class: "nt-lien danger", onclick: () => { if (lireProjets().some((x) => x.id === p.id)) { garderJson("nexus-projets", lireProjets().filter((x) => x.id !== p.id)); projetOuvert = null; redessiner(); avis("Projet supprimé."); } } }, "Supprimer le projet")));
   };
   return carte("hermes", "taches", "Projets",
     el("div", { class: "hx-barre" }, segment([["actifs", "En cours", projets.filter((p) => ["actif", "pause"].includes(p.statut)).length], ["clos", "Clos", projets.filter((p) => ["termine", "abandonne"].includes(p.statut)).length], ["tous", "Tout", projets.length]],
-      filtreProjets, (v) => { filtreProjets = v; redessiner(); }, "Filtre des projets"), form),
-    visibles.length ? el("ul", { class: "pj-projets" }, visibles.map((p) => el("li", { class: "pj-projet" + (projetOuvert === p.id ? " ouvert" : ""), "data-projet": p.id },
+      filtreProjets, (v) => { filtreProjets = v; redessiner(); }, "Filtre des projets"),
+      segment([["liste", "Liste"], ["gantt", "Gantt"]], vueProjets, (v) => { vueProjets = v; garderPref("nexus-projets-vue", v); redessiner(); }, "Vue des projets"), form),
+    vueProjets === "gantt" ? ganttProjets(visibles) : null,
+    vueProjets === "gantt" ? null : visibles.length ? el("ul", { class: "pj-projets" }, visibles.map((p) => el("li", { class: "pj-projet" + (projetOuvert === p.id ? " ouvert" : ""), "data-projet": p.id },
       el("button", { type: "button", class: "pj-tete", "aria-expanded": String(projetOuvert === p.id), onclick: () => { projetOuvert = projetOuvert === p.id ? null : p.id; redessiner(); } },
         el("b", null, p.nom), el("span", { class: "pj-statut " + p.statut }, STATUTS_PROJET.find(([v]) => v === p.statut)[1]), el("small", null, resume(p))),
       projetOuvert === p.id ? detail(p) : null)))
-      : el("div", { class: "nt-vide" }, projets.length ? "Aucun projet dans ce filtre." : "Aucun projet.", el("span", { class: "sous" }, projets.length ? "" : "Crée un projet pour suivre ses jalons, sous-tâches et décisions.")),
+      : el("div", { class: "nt-vide" }, projets.length ? "Aucun projet dans ce filtre." : "Aucun projet.", el("span", { class: "sous" }, projets.length ? "" : "Crée un projet pour suivre ses jalons, sous-tâches et décisions, ou pars d'un modèle.")),
     piedInfo(projets.length + " projet" + (projets.length > 1 ? "s" : ""), "Sur cet appareil", "inconnu"));
 }
 

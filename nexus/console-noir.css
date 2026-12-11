@@ -1339,3 +1339,26 @@ html.prive #contacts .ct-nom, html.prive #contacts .ct-fiche { filter: blur(6px)
 .px-theme:hover { color: var(--nt-texte); }
 .px-histo-jour h3 { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--nt-texte-3); margin: 14px 0 4px; }
 @media (max-width: 700px) { .px-theme { min-height: 32px; } }
+
+/* HERMÈS : Gantt des projets */
+.gt { margin-top: 10px; font-size: 12.5px; }
+.gt-ligne { display: grid; grid-template-columns: minmax(120px, 26%) minmax(0, 1fr); gap: 10px; align-items: center; min-height: 28px; border-top: 1px solid var(--nt-bord-doux); }
+.gt-entete { border-top: 0; color: var(--nt-texte-3); font-family: var(--nt-mono); font-size: 10.5px; }
+.gt-projet { border-top-color: var(--nt-bord); margin-top: 4px; }
+.gt-nom { display: flex; flex-direction: column; min-width: 0; padding: 3px 0; }
+.gt-nom span, .gt-nom b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gt-nom small { color: var(--nt-texte-3); font-size: 10.5px; }
+.gt-ligne:not(.gt-projet):not(.gt-entete) .gt-nom { padding-left: 12px; }
+.gt-piste { position: relative; height: 22px; }
+.gt-entete .gt-piste { height: 18px; }
+.gt-borne { position: absolute; top: 2px; } .gt-borne.fin { text-align: right; }
+.gt-auj { position: absolute; top: 2px; transform: translateX(-50%); color: var(--nt-erreur); }
+.gt-barre { position: absolute; top: 6px; height: 10px; border-radius: 4px; background: var(--nt-hermes); opacity: .85; }
+.gt-barre.projet { background: color-mix(in srgb, var(--nt-hermes) 35%, transparent); border: 1px solid var(--nt-hermes); }
+.gt-barre.fait, .gt-point.fait { background: var(--nt-ok); opacity: .6; }
+.gt-barre.bloquee, .gt-point.bloquee { background: var(--nt-erreur); }
+.gt-point { position: absolute; top: 6px; width: 10px; height: 10px; margin-left: -5px; border-radius: 50%; background: var(--nt-hermes); }
+.gt-jalon { position: absolute; top: 5px; width: 11px; height: 11px; margin-left: -5.5px; transform: rotate(45deg); border: 1.5px solid var(--nt-texte); background: var(--nt-graphite); }
+.gt-jalon.fait { background: var(--nt-ok); border-color: var(--nt-ok); }
+.gt-sans { position: absolute; top: 3px; color: var(--nt-texte-3); font-size: 11px; font-style: italic; }
+.gt-trait-auj { position: absolute; top: -4px; bottom: -4px; width: 0; border-left: 1px dashed var(--nt-erreur); opacity: .55; }

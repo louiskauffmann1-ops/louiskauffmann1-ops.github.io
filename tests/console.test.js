@@ -2912,3 +2912,46 @@ test("PHÉMÈ : thème par article (mots-clés puis choix à la main), historiqu
     assert.deepEqual(erreurs, []);
   } finally { await navigateur.close(); s.close(); }
 });
+
+test("HERMÈS : projets depuis un modèle (dates relatives à l'échéance), vue Gantt, enregistrer comme modèle", { skip: !playwright && "Playwright absent" }, async () => {
+  const s = await serveur();
+  const navigateur = await playwright.chromium.launch();
+  try {
+    const page = await navigateur.newPage({ viewport: { width: 1440, height: 900 } });
+    const erreurs = [];
+    page.on("pageerror", (e) => erreurs.push(e.message));
+    await page.clock.install({ time: new Date(MAINTENANT) });
+    await page.addInitScript((x) => { window.NEXUS_DEMO = x; sessionStorage.setItem("nexus-demarre", "1"); localStorage.setItem("nexus-hermes-onglet", "projets"); }, donnees());
+    await page.goto(`http://127.0.0.1:${s.address().port}/index.html`);
+    await page.waitForSelector("#appli:not([hidden])");
+    await page.keyboard.press("2");
+    await page.waitForSelector("#projets .pj-nouveau");
+    // Modèle sans échéance : refusé.
+    await page.selectOption('#projets [aria-label="Modèle de projet"]', "m-examen");
+    await page.click('#projets .pj-nouveau button[type=submit]');
+    await page.waitForSelector("text=indique l'échéance du projet");
+    await page.fill('#projets [aria-label="Échéance du projet"]', "2027-01-15");
+    await page.fill('#projets [aria-label="Nom du projet"]', "Partiel de finance");
+    await page.click('#projets .pj-nouveau button[type=submit]');
+    const p = await page.evaluate(() => JSON.parse(localStorage.getItem("nexus-projets"))[0]);
+    assert.equal(p.nom, "Partiel de finance");
+    assert.deepEqual(p.jalons.map((j) => [j.titre, j.date]), [["Fin des fiches", "2027-01-08"], ["Examen", "2027-01-15"]]);
+    assert.deepEqual(p.sousTaches.map((x) => [x.titre, x.debut, x.echeance]), [["Rassembler les cours", "2026-12-18", "2026-12-20"], ["Fiches de révision", "2026-12-21", "2027-01-07"], ["Exercices et annales", "2027-01-01", "2027-01-12"], ["Révision finale", "2027-01-12", "2027-01-14"]]);
+    assert.equal(p.sousTaches[1].apres[0], p.sousTaches[0].id);
+    // Gantt.
+    await page.click('#projets [aria-label="Vue des projets"] [role="tab"]:has-text("Gantt")');
+    await page.waitForSelector("#projets .gt");
+    assert.equal(await page.locator("#projets .gt .gt-barre").count(), 5, "1 projet + 4 sous-tâches");
+    assert.equal(await page.locator("#projets .gt .gt-jalon").count(), 2);
+    assert.equal(await page.locator("#projets .gt .gt-barre.bloquee").count(), 3, "les sous-tâches qui en attendent une autre sont bloquées");
+    assert.match(await page.innerText("#projets .gt"), /après Rassembler les cours/);
+    // Retour à la liste, enregistrer comme modèle.
+    await page.click('#projets [aria-label="Vue des projets"] [role="tab"]:has-text("Liste")');
+    await page.click('#projets button:has-text("Enregistrer comme modèle")');
+    const m = await page.evaluate(() => JSON.parse(localStorage.getItem("nexus-modeles-projets")));
+    assert.equal(m[0].nom, "Partiel de finance");
+    assert.deepEqual(m[0].taches[1], ["Fiches de révision", 25, 8, [0]]);
+    assert.ok(await page.locator('#projets [aria-label="Modèle de projet"] option:has-text("Mon modèle · Partiel de finance")').count());
+    assert.deepEqual(erreurs, []);
+  } finally { await navigateur.close(); s.close(); }
+});
