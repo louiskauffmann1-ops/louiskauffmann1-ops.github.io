@@ -649,7 +649,7 @@ kbd {
 }
 </style>
 <link rel="stylesheet" href="noir-tech.css?v=3">
-<link rel="stylesheet" href="console-noir.css?v=49">
+<link rel="stylesheet" href="console-noir.css?v=50">
 </head>
 <body>
 <div class="ambiance" aria-hidden="true"><div class="balayage"></div>
@@ -2899,6 +2899,133 @@ function horloge24(evenements) {
   g.append(s("text", { x: cx, y: cy + 24, "text-anchor": "middle", style: "font:500 9px var(--nt-police);letter-spacing:1.5px;fill:var(--nt-texte-3)" }, "PARIS"));
   return el("div", { class: "horloge-24" }, g);
 }
+/* Cadran 24 h interactif (spec 6.4 et 6.5). Navigation sur les jours que les données couvrent (lundi de la
+   semaine en cours jusqu'à J+7). Trois anneaux masquables : planifié (agenda Google + créneaux libres),
+   mesuré (séances Hevy et sessions focus, seules sources avec un horaire), tâches et échéances (celles qui ont
+   une heure ; les autres sont listées). Un événement qui traverse minuit est coupé au bord du jour. Alternative
+   textuelle : la liste sous le cadran. Rien n'est écrit dans Google Agenda : « Créer ici » remplit le formulaire. */
+let cadranDecalage = 0, cadranSel = null;
+const ANNEAUX_CADRAN = [["plan", "Planifié"], ["mesure", "Mesuré"], ["taches", "Tâches et échéances"]];
+const lireAnneaux = () => ({ plan: true, mesure: true, taches: true, ...lireJson("nexus-cadran-anneaux", {}) });
+function bornesCadran(d) {
+  const auj = jourParis(new Date()), sem = d.chronos.semaine;
+  const debut = sem && !sem.erreur && sem.lundi && sem.lundi < auj ? sem.lundi : auj;
+  return [joursEntre(debut), 7];
+}
+function evenementsJour(d, jour) {
+  const c = d.chronos, a = dateParis(jour + "T00:00"), b = dateParis(decalerJour(jour, 1) + "T00:00"), vus = new Set(), evts = [], journee = [];
+  for (const e of [...(c.aujourdhui || []), ...(c.bientot || []), ...((c.semaine && !c.semaine.erreur && c.semaine.evenements) || [])]) {
+    if (!e.debut) continue;
+    const k = (e.uid || e.titre) + "|" + e.debut;
+    if (vus.has(k)) continue;
+    vus.add(k);
+    if (e.journee_entiere || e.debut.length <= 10) { const f = (e.fin || e.debut).slice(0, 10); if (e.debut.slice(0, 10) <= jour && (f > jour || f === e.debut.slice(0, 10) && f === jour)) journee.push(e); continue; }
+    const x0 = new Date(e.debut), x1 = new Date(e.fin || e.debut);
+    if (x0 < b && x1 > a) evts.push({ ...e, coupeAvant: x0 < a, coupeApres: x1 > b, h0: x0 < a ? 0 : heureParis(x0), h1: x1 > b ? 24 : Math.max(heureParis(x0) + .25, heureParis(x1)) });
+  }
+  return { evts: evts.sort((p, q) => p.h0 - q.h0), journee };
+}
+function libresJour(evts, jour) {
+  const auj = jourParis(new Date()), maintenant = heureParis(new Date());
+  let depart = jour === auj ? Math.max(8, Math.ceil(maintenant * 2) / 2) : 8;
+  const libres = [];
+  for (const e of evts) { const f = Math.min(e.h0, 21); if (f - depart >= .5) libres.push([depart, f]); depart = Math.max(depart, e.h1); }
+  if (21 - depart >= .5) libres.push([depart, 21]);
+  return jour < auj ? [] : libres;
+}
+function mesuresJour(d, jour) {
+  const x = [];
+  if (d.ares && !d.ares.erreur && d.ares.journal) for (const s2 of d.ares.journal.seances || []) if (s2.date === jour && s2.debut) { const h0 = heureParis(new Date(s2.debut)); x.push({ h0, h1: Math.min(24, h0 + (s2.minutes || 0) / 60), titre: s2.titre, source: "Hevy", minutes: s2.minutes }); }
+  for (const s2 of lireJson("nexus-focus-historique", [])) if (s2.debut && jourParis(new Date(s2.debut)) === jour && s2.effective > 0) { const h0 = heureParis(new Date(s2.debut)); x.push({ h0, h1: Math.min(24, h0 + s2.effective / 60), titre: "Session focus" + (s2.tache ? " · " + s2.tache : ""), source: "focus", minutes: s2.effective }); }
+  const rec = lireJson("nexus-ares-recup", null), sommeil = rec && rec.jours && rec.jours[jour] && typeof rec.jours[jour].sommeil === "number" ? rec.jours[jour].sommeil : null;
+  return { blocs: x, sommeil };
+}
+function reperesJour(d, jour) {
+  return elementsFrise(d).filter((x) => x.date === jour && x.module !== "chronos").map((x) => {
+    const m = /T(\d\d):(\d\d)/.exec(x.heure || "");
+    return { ...x, h: m ? +m[1] + +m[2] / 60 : x.heure && x.heure.length > 10 ? heureParis(new Date(x.heure)) : null };
+  });
+}
+function cadranInteractif(d) {
+  const [min, max] = bornesCadran(d);
+  cadranDecalage = Math.max(min, Math.min(max, cadranDecalage));
+  const auj = jourParis(new Date()), jour = decalerJour(auj, cadranDecalage), an = lireAnneaux();
+  const { evts, journee } = evenementsJour(d, jour), libres = libresJour(evts, jour), mes = mesuresJour(d, jour), rep = reperesJour(d, jour);
+  const redessiner = () => { const z = $("cadran-24"); if (z) z.replaceChildren(cadranInteractif(d)); };
+  const choisir = (x) => { cadranSel = x; redessiner(); const b = document.querySelector('#cadran-24 [data-sel="' + x.cle + '"]'); if (b) b.focus(); };
+  const g = s("svg", { viewBox: "-20 -20 340 340", class: "cd-svg", role: "group", "aria-label": "Cadran 24 heures du " + fmtJourLong.format(new Date(jour + "T12:00:00")) });
+  const cx = 150, cy = 150;
+  g.append(s("circle", { cx, cy, r: 132, fill: "none", stroke: "var(--nt-bord)", "stroke-width": 1 }));
+  for (let i = 0; i < 96; i++) {
+    const pleine = i % 4 === 0, [x0, y0] = point(cx, cy, 132, i * 3.75), [x1, y1] = point(cx, cy, pleine ? 124 : 128, i * 3.75);
+    g.append(s("line", { x1: x0, y1: y0, x2: x1, y2: y1, stroke: pleine ? "var(--nt-titane)" : "var(--nt-bord)", "stroke-width": pleine ? 1.2 : .8 }));
+  }
+  for (let hh = 0; hh < 24; hh += 3) { const [x, y] = point(cx, cy, 145, hh * 15); g.append(s("text", { x, y: y + 3.5, "text-anchor": "middle" }, String(hh).padStart(2, "0"))); }
+  const segment2 = (r, w, h0, h1, couleur, x, extra = {}) => {
+    const p = s("path", { d: arc(cx, cy, r, h0 * 15, Math.max(h0 + .05, h1) * 15 - .01), fill: "none", stroke: couleur, "stroke-width": w, class: "cd-seg" + (cadranSel && cadranSel.cle === x.cle ? " choisi" : ""),
+      tabindex: "0", role: "button", "data-sel": x.cle, "aria-label": x.label, onclick: () => choisir(x), onkeydown: (ev) => { if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); choisir(x); } }, ...extra }, s("title", null, x.label));
+    g.append(p);
+  };
+  if (an.plan) {
+    g.append(s("circle", { cx, cy, r: 110, fill: "none", stroke: "var(--nt-surface)", "stroke-width": 18 }));
+    for (const [a, b] of libres) segment2(110, 6, a, b, "var(--nt-titane)", { cle: "l" + a, type: "libre", de: a, a: b, label: "Libre " + hhmmH(a) + " à " + hhmmH(b) }, { "stroke-dasharray": "3 3" });
+    evts.forEach((e, i) => segment2(110, 16, e.h0, e.h1, "var(--nt-chronos)", { cle: "e" + i, type: "evt", e, label: (e.coupeAvant ? "(depuis la veille) " : "") + (e.horaire || hhmmH(e.h0) + " à " + hhmmH(e.h1)) + " " + e.titre + (e.coupeApres ? " (continue le lendemain)" : "") }));
+  }
+  if (an.mesure) {
+    g.append(s("circle", { cx, cy, r: 90, fill: "none", stroke: "var(--nt-surface)", "stroke-width": 10 }));
+    mes.blocs.forEach((m, i) => segment2(90, 8, m.h0, m.h1, m.source === "Hevy" ? "var(--nt-ares)" : "var(--nt-hermes)", { cle: "m" + i, type: "mesure", m, label: m.titre + " · " + m.minutes + " min mesurées (" + m.source + ")" }));
+  }
+  if (an.taches) {
+    g.append(s("circle", { cx, cy, r: 76, fill: "none", stroke: "var(--nt-bord-doux)", "stroke-width": 1 }));
+    rep.filter((x) => x.h != null).forEach((x, i) => { const [px, py] = point(cx, cy, 76, x.h * 15);
+      g.append(s("circle", { cx: px, cy: py, r: 4.5, fill: "var(--nt-" + (x.module === "ares" ? "ares" : x.module === "ploutos" ? "ploutos" : x.module === "pheme" ? "pheme" : "hermes") + ")", class: "cd-seg", tabindex: "0", role: "button", "data-sel": "r" + i,
+        "aria-label": hhmmH(x.h) + " " + x.titre, onclick: () => choisir({ cle: "r" + i, type: "repere", x, label: x.titre }), onkeydown: (ev) => { if (ev.key === "Enter") choisir({ cle: "r" + i, type: "repere", x, label: x.titre }); } }, s("title", null, hhmmH(x.h) + " " + x.titre))); });
+  }
+  if (jour === auj) { const [xa, ya] = point(cx, cy, 136, heureParis(new Date()) * 15); g.append(s("line", { x1: cx, y1: cy, x2: xa, y2: ya, stroke: "var(--nt-argent)", "stroke-width": 1.5, class: "cd-maintenant" })); g.append(s("circle", { cx: xa, cy: ya, r: 3.5, fill: "var(--nt-argent)" })); }
+  g.append(s("circle", { cx, cy, r: 60, fill: "var(--nt-noir)", stroke: "var(--nt-bord)", "stroke-width": 1 }));
+  g.append(s("text", { x: cx, y: cy + (jour === auj ? 6 : 2), "text-anchor": "middle", style: "font:300 " + (jour === auj ? 28 : 18) + "px var(--nt-police);fill:var(--nt-texte)" }, jour === auj ? fmtHeure.format(new Date()) : fmtJour.format(new Date(jour + "T12:00:00"))));
+  const sansHeure = rep.filter((x) => x.h == null).length;
+  g.append(s("text", { x: cx, y: cy + 22, "text-anchor": "middle", style: "font:500 9px var(--nt-police);letter-spacing:1px;fill:var(--nt-texte-3)" }, jour === auj ? "PARIS" : sansHeure ? sansHeure + " SANS HEURE" : "PARIS"));
+  // Détail de la sélection.
+  let detail = el("p", { class: "cd-aide" }, "Choisis un bloc du cadran (clic ou Tab puis Entrée) pour voir le détail.");
+  const sel = cadranSel && [...g.querySelectorAll("[data-sel]")].some((n) => n.getAttribute("data-sel") === cadranSel.cle) ? cadranSel : null;
+  const creerIci = (date, h, duree, titre) => { const f = $("nouvel-evenement"); if (!f) return; const t = f.querySelector('input[name="titre"]'), dt = f.querySelector('input[type="date"]'), hr = f.querySelector('input[type="time"]'), du = f.querySelector('select[name="duree"]');
+    if (titre && t && !t.value) t.value = titre; if (dt) dt.value = date; if (hr) hr.value = hhmmH(h);
+    if (du) { const opts = [...du.options].map((o) => +o.value), best = opts.reduce((p, q) => Math.abs(q - duree) < Math.abs(p - duree) ? q : p, opts[0]); du.value = String(best); }
+    f.scrollIntoView({ block: "center" }); (t || dt)?.focus(); avis("Formulaire rempli : vérifie puis ajoute. Rien n'est créé tant que tu n'as pas validé."); };
+  const gcal = (j) => "https://calendar.google.com/calendar/r/day/" + j.replace(/-/g, "/");
+  if (sel && sel.type === "evt") { const e = sel.e;
+    detail = el("div", { class: "cd-detail" }, el("b", null, e.titre), el("span", null, (e.horaire || hhmmH(e.h0) + " à " + hhmmH(e.h1)) + (e.coupeAvant ? " · commencé la veille" : "") + (e.coupeApres ? " · continue le lendemain" : "")),
+      e.lieu ? el("span", null, e.lieu) : null, (e.participants || []).length ? el("span", null, e.participants.length + " participant" + (e.participants.length > 1 ? "s" : "")) : null,
+      el("div", { class: "cd-actions" }, e.horaire ? el("button", { type: "button", class: "nt-lien", onclick: () => ouvrirPreparation(e) }, "Préparer") : null,
+        el("button", { type: "button", class: "nt-lien", onclick: () => creerIci(jour, e.h0, Math.round((e.h1 - e.h0) * 60), e.titre) }, "Dupliquer ce créneau"),
+        lien(gcal(jour), null, "Modifier dans Google Agenda")),
+      el("small", null, "Modifier un événement existant demande l'accès en écriture à Google Agenda, pas encore autorisé : la modification se fait dans Google Agenda.")); }
+  else if (sel && sel.type === "libre") detail = el("div", { class: "cd-detail" }, el("b", null, "Libre " + hhmmH(sel.de) + " à " + hhmmH(sel.a)), el("span", null, Math.round((sel.a - sel.de) * 60) + " min entre 8 h et 21 h"),
+    el("div", { class: "cd-actions" }, el("button", { type: "button", class: "nt-lien", onclick: () => creerIci(jour, sel.de, Math.round((sel.a - sel.de) * 60)) }, "Créer un événement ici")));
+  else if (sel && sel.type === "mesure") detail = el("div", { class: "cd-detail" }, el("b", null, sel.m.titre), el("span", null, hhmmH(sel.m.h0) + " à " + hhmmH(sel.m.h1) + " · " + sel.m.minutes + " min"), el("small", null, "Source : " + sel.m.source + " (temps mesuré, pas planifié)"));
+  else if (sel && sel.type === "repere") detail = el("div", { class: "cd-detail" }, el("b", null, sel.x.titre), el("span", null, sel.x.sous || ""), el("small", null, "Module : " + sel.x.module.toUpperCase()));
+  const nav = (n) => { cadranDecalage = n; cadranSel = null; redessiner(); };
+  const bascule = (k) => { const a2 = lireAnneaux(); a2[k] = !a2[k]; garderJson("nexus-cadran-anneaux", a2); redessiner(); };
+  const texte = el("details", { class: "cd-texte" }, el("summary", null, "Version texte de la journée"),
+    el("ul", null, journee.map((e) => el("li", null, "Toute la journée · " + e.titre)),
+      evts.map((e) => el("li", null, (e.horaire || hhmmH(e.h0) + " à " + hhmmH(e.h1)) + " · " + e.titre + (e.coupeAvant ? " (depuis la veille)" : "") + (e.coupeApres ? " (continue le lendemain)" : ""))),
+      libres.map(([a, b]) => el("li", null, "Libre " + hhmmH(a) + " à " + hhmmH(b))),
+      mes.blocs.map((m) => el("li", null, "Mesuré · " + hhmmH(m.h0) + " " + m.titre + " · " + m.minutes + " min (" + m.source + ")")),
+      mes.sommeil != null ? el("li", null, "Sommeil importé de Garmin : " + Math.floor(mes.sommeil / 60) + " h " + String(mes.sommeil % 60).padStart(2, "0") + " (sans horaire, hors cadran)") : null,
+      rep.map((x) => el("li", null, (x.h != null ? hhmmH(x.h) + " · " : "Sans heure · ") + x.titre + (x.sous ? " (" + x.sous + ")" : "")))));
+  return el("div", { class: "cd" },
+    el("div", { class: "cd-nav" }, el("button", { type: "button", class: "nt-lien", disabled: cadranDecalage <= min, "aria-label": "Jour précédent", onclick: () => nav(cadranDecalage - 1) }, "‹"),
+      el("b", null, jour === auj ? "Aujourd'hui" : fmtJourLong.format(new Date(jour + "T12:00:00"))),
+      el("button", { type: "button", class: "nt-lien", disabled: cadranDecalage >= max, "aria-label": "Jour suivant", onclick: () => nav(cadranDecalage + 1) }, "›"),
+      cadranDecalage ? el("button", { type: "button", class: "nt-lien", onclick: () => nav(0) }, "Aujourd'hui") : null),
+    el("div", { class: "cd-anneaux", role: "group", "aria-label": "Anneaux affichés" }, ANNEAUX_CADRAN.map(([k, n]) => el("label", null, el("input", { type: "checkbox", checked: an[k], onchange: () => bascule(k) }), " ", n))),
+    el("div", { class: "horloge-24" }, g),
+    journee.length ? el("p", { class: "cd-aide" }, "Toute la journée : " + journee.map((e) => e.titre).join(", ")) : null,
+    detail, texte,
+    el("p", { class: "cd-aide" }, "Agenda : du lundi de cette semaine à J+7 (au-delà, non disponible). Mesuré : séances Hevy et sessions focus" + (an.taches && rep.some((x) => x.h == null) ? " · " + rep.filter((x) => x.h == null).length + " échéance(s) sans heure dans la version texte" : "") + "."));
+}
+const hhmmH = (h) => { const m = Math.round(h * 60); return String(Math.floor(m / 60) % 25).padStart(2, "0") + ":" + String(m % 60).padStart(2, "0"); };
 function ligneEvenement(e) {
   return el("div", { class: "rangee" }, el("span", { class: "horaire" }, e.horaire),
     el("span", { class: "principal" }, e.titre, e.lieu ? el("span", { class: "secondaire" }, e.lieu) : null), el("span"));
@@ -3282,7 +3409,7 @@ function vueChronos(d) {
   const fmtH = (x) => { const m = Math.round(x * 60); return Math.floor(m / 60) + " h" + (m % 60 ? " " + String(m % 60).padStart(2, "0") : ""); };
   let dans = "";
   if (prochain) { const [n, u] = rebours(prochain.t); dans = u === "MIN" ? "dans " + n + " min" : u === "JOURS" ? "dans " + n + " jours" : "dans " + n.replace("h", " h "); }
-  const cadran = carte("chronos", "chronos", "Cadran 24 h", horloge24(c.aujourdhui),
+  const cadran = carte("chronos", "chronos", "Cadran 24 h", el("div", { id: "cadran-24" }, cadranInteractif(d)),
     el("div", { class: "nx-ligne" }, el("span", null, "Prochain"), el("span", null, prochain ? prochain.titre + " · " + dans : "rien dans les 7 jours")),
     el("div", { class: "nx-ligne" }, el("span", null, "Occupé aujourd'hui"), el("span", { class: "num" }, fmtH(c.heures_occupees))),
     el("div", { class: "nx-ligne" }, el("span", null, "Libre d'ici 21 h"), el("span", { class: "num" }, fmtH(libres))),
@@ -3295,6 +3422,7 @@ function vueChronos(d) {
       el("div", { class: "s12", id: "disponibilites" }, carteDisponibilites(d)),
       el("div", { class: "s5", id: "nouvel-evenement" }, panneau("Nouvel événement", el("span", { class: "meta" }, "AGENDA GOOGLE"), "", formEvenement({}))),
       el("div", { class: "s12", id: "semaine" }, vueSemaine(d)),
+      el("div", { class: "s12", id: "calendrier-chronos" }, carteCalendrierChronos(d)),
       el("div", { class: "s7", id: "focus-sessions" }, carteFocus(d)),
       el("div", { class: "s5", id: "comptes-rebours" }, carteRebours()),
       el("div", { class: "s12", id: "routines" }, carteRoutines()),
@@ -3797,6 +3925,68 @@ function elementsFrise(d) {
   const vus = new Set();
   return items.filter((x) => { const k = x.date + "|" + x.module + "|" + sansAccent(x.titre); if (vus.has(k)) return false; vus.add(k); return true; })
     .sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : (a.heure || "").localeCompare(b.heure || ""));
+}
+/* CHRONOS vues Mois et Année (spec 6.7) : tout ce que la frise de vie connaît (agenda, échéances, séances,
+   PLOUTOS, PHÉMÈ, cycles), par jour. L'agenda Google ne couvre que du lundi de cette semaine à J+7 : les autres
+   jours sont marqués « agenda non disponible », jamais vides par défaut. Pas de compteur à 0 inventé. */
+let calChronos = { vue: "mois", decalage: 0, an: 0, jour: null };
+function carteCalendrierChronos(d) {
+  const auj = jourParis(new Date()), items = elementsFrise(d), parJour = {};
+  for (const x of items) (parJour[x.date] ||= []).push(x);
+  const sem = d.chronos.semaine, agendaDe = sem && !sem.erreur && sem.lundi && sem.lundi < auj ? sem.lundi : auj, agendaA = decalerJour(auj, 7);
+  const horsAgenda = (iso) => iso < agendaDe || iso > agendaA;
+  const redessiner = () => { const z = $("calendrier-chronos"); if (z) z.replaceChildren(carteCalendrierChronos(d)); };
+  const maj = (x) => { calChronos = { ...calChronos, ...x }; redessiner(); };
+  const nomMois = (ym) => new Intl.DateTimeFormat("fr-FR", { month: "long", year: "numeric", timeZone: "UTC" }).format(new Date(ym + "-15T12:00:00Z")).replace(/^./, (c) => c.toUpperCase());
+  const decalerMois = (ym, n) => { const x = new Date(ym + "-15T12:00:00Z"); x.setUTCMonth(x.getUTCMonth() + n); return x.toISOString().slice(0, 7); };
+  const nbJours = (ym) => new Date(Date.UTC(+ym.slice(0, 4), +ym.slice(5, 7), 0)).getUTCDate();
+  const modules = (l) => [...new Set(l.map((x) => x.module))];
+  let corps;
+  if (calChronos.vue === "mois") {
+    const ym = decalerMois(auj.slice(0, 7), calChronos.decalage), cases = [];
+    for (let i = 1; i < jourSemaine(ym + "-01"); i++) cases.push(el("div", { class: "cm-case vide", "aria-hidden": "true" }));
+    for (let j = 1; j <= nbJours(ym); j++) {
+      const iso = ym + "-" + String(j).padStart(2, "0"), l = parJour[iso] || [], hors = horsAgenda(iso);
+      cases.push(el("button", { type: "button", class: "cm-case" + (iso === auj ? " aujourdhui" : "") + (iso < auj ? " passe" : "") + (hors ? " hors" : "") + (calChronos.jour === iso ? " choisi" : ""), "data-jour": iso,
+        "aria-label": fmtJourLong.format(new Date(iso + "T12:00:00")) + " : " + (l.length ? l.length + " élément" + (l.length > 1 ? "s" : "") : "rien de connu") + (hors ? ", agenda non disponible" : ""),
+        onclick: () => maj({ jour: calChronos.jour === iso ? null : iso }) },
+        el("span", { class: "cm-n" }, String(j)),
+        l.slice(0, 3).map((x) => el("span", { class: "cm-item", style: `--m:var(--nt-${x.module})` }, x.titre)),
+        l.length > 3 ? el("span", { class: "cm-plus" }, "+" + (l.length - 3)) : null));
+    }
+    const jl = calChronos.jour && calChronos.jour.startsWith(ym) ? parJour[calChronos.jour] || [] : null;
+    corps = el("div", null,
+      el("div", { class: "cm-nav" }, el("button", { type: "button", class: "nt-lien", "aria-label": "Mois précédent", onclick: () => maj({ decalage: calChronos.decalage - 1, jour: null }) }, "‹"),
+        el("b", null, nomMois(ym)), el("button", { type: "button", class: "nt-lien", "aria-label": "Mois suivant", onclick: () => maj({ decalage: calChronos.decalage + 1, jour: null }) }, "›"),
+        calChronos.decalage ? el("button", { type: "button", class: "nt-lien", onclick: () => maj({ decalage: 0, jour: null }) }, "Ce mois-ci") : null),
+      el("div", { class: "cm-grille" }, ["lun.", "mar.", "mer.", "jeu.", "ven.", "sam.", "dim."].map((x) => el("div", { class: "cm-jour", "aria-hidden": "true" }, x)), cases),
+      jl ? el("div", { class: "cm-detail" }, el("b", null, fmtJourLong.format(new Date(calChronos.jour + "T12:00:00")).replace(/^./, (c) => c.toUpperCase())),
+        horsAgenda(calChronos.jour) ? el("small", null, "Agenda Google non disponible ce jour-là (hors de la période lue).") : null,
+        jl.length ? el("ul", null, jl.map((x) => el("li", { style: `--m:var(--nt-${x.module})` }, el("span", { class: "cm-pastille" }), x.titre, el("small", null, " · " + MODULES.find((m) => m.id === x.module).nom + " · " + x.sous)))) : el("p", { class: "hx-note" }, "Rien de connu ce jour-là.")) : null);
+  } else {
+    const an = +auj.slice(0, 4) + calChronos.an;
+    corps = el("div", null,
+      el("div", { class: "cm-nav" }, el("button", { type: "button", class: "nt-lien", "aria-label": "Année précédente", onclick: () => maj({ an: calChronos.an - 1 }) }, "‹"), el("b", null, String(an)),
+        el("button", { type: "button", class: "nt-lien", "aria-label": "Année suivante", onclick: () => maj({ an: calChronos.an + 1 }) }, "›"),
+        calChronos.an ? el("button", { type: "button", class: "nt-lien", onclick: () => maj({ an: 0 }) }, "Cette année") : null),
+      el("div", { class: "ca-mois" }, Array.from({ length: 12 }, (_, i) => {
+        const ym = an + "-" + String(i + 1).padStart(2, "0"), cs = [];
+        let n = 0; const mods = new Set();
+        for (let k = 1; k < jourSemaine(ym + "-01"); k++) cs.push(el("span", { class: "ca-j vide" }));
+        for (let j = 1; j <= nbJours(ym); j++) { const iso = ym + "-" + String(j).padStart(2, "0"), l = parJour[iso] || []; n += l.length; l.forEach((x) => mods.add(x.module));
+          cs.push(el("span", { class: "ca-j" + (iso === auj ? " aujourdhui" : "") + (l.length ? " n" + Math.min(3, l.length) : ""), title: iso + (l.length ? " · " + l.length : "") })); }
+        const ecart = (an - +auj.slice(0, 4)) * 12 + i - (+auj.slice(5, 7) - 1);
+        return el("button", { type: "button", class: "ca-bloc" + (ym === auj.slice(0, 7) ? " courant" : ""), "data-mois": ym, "aria-label": nomMois(ym) + " : " + (n ? n + " élément" + (n > 1 ? "s" : "") : "rien de connu") + ". Ouvrir le mois.",
+          onclick: () => maj({ vue: "mois", decalage: ecart, jour: null }) },
+          el("span", { class: "ca-nom" }, nomMois(ym).split(" ")[0], n ? el("small", null, String(n)) : null), el("span", { class: "ca-grille" }, cs),
+          el("span", { class: "ca-mods" }, [...mods].map((m) => el("span", { class: "cm-pastille", style: `--m:var(--nt-${m})`, title: MODULES.find((x) => x.id === m).nom }))));
+      })));
+  }
+  return carte("chronos", "chronos", calChronos.vue === "mois" ? "Mois" : "Année",
+    el("div", { class: "hx-barre" }, segment([["mois", "Mois"], ["annee", "Année"]], calChronos.vue, (v) => maj({ vue: v, jour: null }), "Vue du calendrier"),
+      el("span", { class: "fr-legende" }, modules(items).map((m) => el("span", null, el("span", { class: "cm-pastille", style: `--m:var(--nt-${m})` }), MODULES.find((x) => x.id === m).nom)))),
+    corps,
+    el("p", { class: "hx-note" }, "Sources : celles de la frise de vie. Agenda Google lu du " + fmtJour.format(new Date(agendaDe + "T12:00:00")) + " au " + fmtJour.format(new Date(agendaA + "T12:00:00")) + " ; ailleurs, case hachurée : agenda non disponible."));
 }
 function carteFrise(d) {
   const auj = jourParis(new Date()), jours = PERIODES_FRISE.find((p) => p[0] === filtreFrise.periode)[2];
