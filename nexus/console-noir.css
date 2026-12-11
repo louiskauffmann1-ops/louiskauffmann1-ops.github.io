@@ -1152,3 +1152,24 @@ html.prive #contacts .ct-nom, html.prive #contacts .ct-fiche { filter: blur(6px)
 .rg-quand { min-width: 70px; color: var(--nt-texte-3); font-size: 12px; }
 .rg-actions { display: inline-flex; gap: 10px; flex-wrap: wrap; }
 .ir-verite { margin: 16px 0; } .ir-autorite { font-weight: 600; } .ir-verite summary { cursor: pointer; font-weight: 600; font-size: 13px; padding: 6px 0; }
+
+/* HERMÈS : détails, Kanban, calendrier des tâches (spec 5.8, 5.9) */
+.td-form { display: grid; gap: 10px; }
+.td-form label { display: grid; gap: 4px; font-size: 12px; color: var(--nt-texte-2); }
+.td-form textarea, .td-form input, .td-form select { font: inherit; }
+.td-ligne { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.td-titre { font-weight: 600; margin: 0 0 10px; } .td-note { font-size: 12px; color: var(--nt-texte-3); margin: 0; }
+.td-boutons { display: flex; gap: 12px; align-items: center; }
+.td-h { font-size: 13px; font-weight: 600; margin: 8px 0 0; }
+.td-histo { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; font-size: 13px; } .td-histo span { color: var(--nt-texte-3); min-width: 70px; display: inline-block; }
+.hx-kanban { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.hx-kb { display: grid; gap: 2px; } .hx-kb-actions { display: flex; gap: 10px; flex-wrap: wrap; padding: 0 0 8px 34px; font-size: 12px; }
+.hx-cal-nav { display: flex; gap: 12px; align-items: center; margin: 0 0 10px; } .hx-cal-nav b { text-transform: none; }
+.hx-cal { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; }
+.hx-cal-jour { font-size: 11px; color: var(--nt-texte-3); text-align: center; }
+.hx-cal-case { min-height: 74px; border: 1px solid var(--nt-bord); border-radius: 8px; padding: 4px; display: grid; align-content: start; gap: 3px; min-width: 0; }
+.hx-cal-case.vide { border-color: transparent; } .hx-cal-case.aujourdhui { border-color: var(--nt-hermes); } .hx-cal-case.retard .hx-cal-t { border-left-color: var(--nt-erreur); }
+.hx-cal-n { font-size: 11px; color: var(--nt-texte-3); }
+.hx-cal-t { all: unset; cursor: pointer; font-size: 11px; line-height: 1.3; border-left: 2px solid var(--nt-hermes); padding-left: 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hx-cal-t:focus-visible { outline: 2px solid var(--nt-focus, var(--nt-hermes)); }
+@media (max-width: 720px) { .hx-kanban { grid-template-columns: 1fr; } .hx-cal-case { min-height: 48px; } .td-ligne { grid-template-columns: 1fr; } }
