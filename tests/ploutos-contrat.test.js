@@ -481,3 +481,51 @@ test("méthodes sur revenus : 50/30/20 personnalisable et datée, base zéro, é
   assert.equal(M.budgetMois(e, "2026-11").methode, "zero");
   assert.equal(M.METHODES_BUDGET["503020"], "50/30/20");
 });
+
+test("Sous-catégories et tags : budget du parent inclut ses sous-catégories, recherche #tag, totaux inchangés", () => {
+  const e = M.etatVide();
+  const courses = e.config.categories.find((c) => c.nom === "Courses alimentaires"), resto = e.config.categories.find((c) => c.nom === "Restaurants");
+  const t = "2026-12-07T08:00:00Z";
+  M.appliquer(e, { type: "categorie", categorie: { id: "bio", groupe: courses.groupe, parent: courses.id, nom: "Bio" }, id: "c1", t });
+  assert.equal(M.nomCategorie(e, "bio"), "Courses alimentaires › Bio");
+  let k = 0;
+  const op = (date, montant, categorie) => { const id = "op" + ++k; e.operations[id] = { id, compte: "lcl-courant", date, dateValeur: date, montant, libelle: "x" + k, commercant: "x" + k, categorie, source: "import" }; return id; };
+  op("2026-11-04", -10000, courses.id); const b = op("2026-11-05", -2000, "bio"); op("2026-11-06", -3000, resto.id);
+  M.appliquer(e, { type: "budget", budget: { id: "b1", cible: courses.id, niveau: "categorie" }, montant: 20000, depuis: "2026-11", id: "a1", t });
+  M.appliquer(e, { type: "budget", budget: { id: "b2", cible: courses.groupe, niveau: "groupe" }, montant: 50000, depuis: "2026-11", id: "a2", t });
+  const l = (x, id) => x.lignes.find((y) => y.id === id);
+  let bm = M.budgetMois(e, "2026-11");
+  assert.equal(l(bm, "b1").depense, 12000, "courses + bio");
+  assert.equal(l(bm, "b2").depense, 3000, "le groupe ne recompte ni courses ni bio");
+  // La sous-catégorie a son propre budget : elle sort de celui du parent.
+  M.appliquer(e, { type: "budget", budget: { id: "b3", cible: "bio", niveau: "categorie" }, montant: 5000, depuis: "2026-11", id: "a3", t });
+  bm = M.budgetMois(e, "2026-11");
+  assert.equal(l(bm, "b1").depense, 10000); assert.equal(l(bm, "b3").depense, 2000); assert.equal(l(bm, "b2").depense, 3000);
+  // Recherche par nom du parent : trouve aussi la sous-catégorie.
+  const f = M.compilerRecherche(e, "courses");
+  assert.ok(f(e.operations[b]));
+  // Tags : nettoyés, cherchables, sans effet sur les totaux.
+  const avant = M.indicateurs(e, Object.values(e.operations)).depenses.valeur;
+  M.appliquer(e, { type: "tags", ids: [b], tags: ["#Vacances 2026", "été", "vacances-2026"], id: "a4", t });
+  assert.deepEqual(e.operations[b].tags, ["vacances-2026", "ete"]);
+  assert.ok(M.compilerRecherche(e, "#vacances-2026")(e.operations[b]));
+  assert.ok(!M.compilerRecherche(e, "#vacances-2026")(e.operations.op1));
+  assert.equal(M.indicateurs(e, Object.values(e.operations)).depenses.valeur, avant);
+});
+
+test("Salaire attendu : fenêtre du 25 au 5 seulement après 2 paies sur 3, disparaît une fois reçu", () => {
+  const e = M.etatVide();
+  const sal = M.ID_CATEGORIE.salaire;
+  let k = 0;
+  const op = (date, montant) => { const id = "s" + ++k; e.operations[id] = { id, compte: "lcl-courant", date, dateValeur: date, montant, libelle: "VIR EMPLOYEUR", commercant: "employeur", categorie: sal, source: "import" }; };
+  op("2026-10-27", 150000);
+  assert.deepEqual(M.salaireAttendu(e, "2026-11-10"), [], "une seule paie dans les 3 fenêtres précédant novembre : pas assez");
+  op("2026-11-03", 151000);  // fenêtre d'octobre (25 oct → 5 nov) : déjà la paie du 27
+  op("2026-09-26", 150000);
+  const r = M.salaireAttendu(e, "2026-11-10");
+  assert.deepEqual(r.map((x) => x.du), ["2026-11-25", "2026-12-25"], "novembre, et décembre qui commence dans l'horizon de 45 jours");
+  assert.deepEqual([r[0].du, r[0].au], ["2026-11-25", "2026-12-05"]);
+  assert.equal(r[0].dernier.montant, 151000);
+  op("2026-11-26", 152000);
+  assert.deepEqual(M.salaireAttendu(e, "2026-11-27").filter((x) => x.du === "2026-11-25"), []);
+});

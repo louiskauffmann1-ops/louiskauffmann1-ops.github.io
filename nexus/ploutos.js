@@ -18,6 +18,7 @@ const fmtEuroRond = new Intl.NumberFormat("fr-FR", { style: "currency", currency
 const euros = (c, { signe = false, rond = false } = {}) => (c == null ? "—" : (signe && c > 0 ? "+" : "") + (rond ? fmtEuroRond : fmtEuro).format(c / 100));
 const MOIS_COURTS = ["janv.", "févr.", "mars", "avr.", "mai", "juin", "juil.", "août", "sept.", "oct.", "nov.", "déc."];
 const MOIS_LONGS = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre"];
+const lienExterne = (href, texte) => el("a", { href, target: "_blank", rel: "noopener noreferrer", class: "pl-lien" }, texte);
 const dateCourte = (iso) => iso ? `${Number(iso.slice(8, 10))} ${MOIS_COURTS[Number(iso.slice(5, 7)) - 1]}` : "";
 const dateLongue = (iso) => iso ? `${Number(iso.slice(8, 10))} ${MOIS_LONGS[Number(iso.slice(5, 7)) - 1]} ${iso.slice(0, 4)}` : "";
 const aujourdhui = () => jourParis(new Date());
@@ -446,9 +447,9 @@ function graphiqueMois(mois, { series = [["revenus", "Revenus", "var(--pl-vert)"
 /* ---------------------------------------------------------------- Opérations */
 function pastilleCategorie(o, { bouton = true } = {}) {
   const c = o.categorie && M.categorie(E(), o.categorie), g = c && M.groupe(E(), c.groupe);
-  const contenu = [el("i", { style: "background:" + (g ? g.couleur : "transparent") }), c ? c.nom : "À classer"];
+  const contenu = [el("i", { style: "background:" + (g ? g.couleur : "transparent") }), c ? M.nomCategorie(E(), c.id) : "À classer"];
   if (!bouton) return el("span", { class: "pl-cat" + (c ? "" : " vide") }, contenu);
-  return el("button", { type: "button", class: "pl-cat" + (c ? "" : " vide"), title: c ? g.nom + " › " + c.nom + " (changer)" : "Choisir une catégorie",
+  return el("button", { type: "button", class: "pl-cat" + (c ? "" : " vide"), title: c ? g.nom + " › " + M.nomCategorie(E(), c.id) + " (changer)" : "Choisir une catégorie",
     onclick: (e) => { e.stopPropagation(); choisirCategorie(e.currentTarget, [o.id]); } }, contenu);
 }
 function choisirCategorie(ancre, ids) {
@@ -618,13 +619,13 @@ function selecteur(ancre, { valeur, choisir, creation = true, groupes = false })
       const freq = M.categoriesFrequentes(etat, 5);
       if (freq.length) {
         enfants.push(el("div", { class: "pl-sel-groupe" }, "Les plus utilisées"));
-        for (const id of freq) { const c = M.categorie(etat, id), g = M.groupe(etat, c.groupe); ajouter(id, [el("i", { style: "background:" + g.couleur }), c.nom, el("small", null, g.nom)]); }
+        for (const id of freq) { const c = M.categorie(etat, id), g = M.groupe(etat, c.groupe); ajouter(id, [el("i", { style: "background:" + g.couleur }), M.nomCategorie(etat, id), el("small", null, g.nom)]); }
       }
     }
     for (const { groupe, categories } of M.chercherCategories(etat, q)) {
       if (groupes) ajouter("g:" + groupe.id, [el("i", { style: "background:" + groupe.couleur }), el("b", null, groupe.nom), el("small", null, "tout le groupe")], "titre");
       else enfants.push(el("div", { class: "pl-sel-groupe" }, el("i", { style: "background:" + groupe.couleur }), groupe.nom));
-      for (const c of categories) ajouter(c.id, [c.nom], "enfant");
+      for (const c of categories) ajouter(c.id, [c.parent ? "↳ " + c.nom : c.nom], "enfant");
     }
     if (creation && q && !etat.config.categories.some((c) => M.normaliser(c.nom) === M.normaliser(q))) ajouter("__creer", ["Créer la catégorie « ", el("b", null, q), " »…"], "creer");
     if (!items.length) enfants.push(el("div", { class: "vide", style: "padding:10px" }, "Aucune catégorie."));
@@ -839,6 +840,9 @@ function detailOperation(id) {
       el("button", { type: "button", class: "cmd pl-danger", onclick: async () => { d.fermer(); await faire({ type: "supprimer-operations", ids: [id] }, { redessiner: false }); rafraichirVue(); avis("Doublon supprimé."); } }, "C'est un doublon : supprimer"),
       el("button", { type: "button", class: "cmd", onclick: async () => { d.fermer(); await faire({ type: "valider", ids: [id] }, { redessiner: false }); rafraichirVue(); } }, "Ce n'est pas un doublon"))));
   blocs.push(note);
+  const tags = el("input", { type: "text", maxlength: 200, value: (o.tags || []).map((t) => "#" + t).join(" "), placeholder: "Tags : #vacances-2026 #cadeau (cherchables dans Opérations)", "aria-label": "Tags" });
+  tags.addEventListener("change", async () => { const v = tags.value.split(/[\s,]+/).filter(Boolean); await faire({ type: "tags", ids: [id], tags: v }, { redessiner: false }); tags.value = (E().operations[id].tags || []).map((t) => "#" + t).join(" "); rafraichirVue(); avis(v.length ? "Tags enregistrés" : "Tags retirés"); });
+  blocs.push(el("label", { class: "pl-tags-champ" }, "Tags", tags));
   blocs.push(el("div", { class: "pl-boutons" }, actions));
   if (histo.length) blocs.push(el("details", { class: "pl-histo" }, el("summary", null, "Historique (" + histo.length + ")"),
     el("ul", { class: "liste" }, histo.map((j) => el("li", null, el("div", { class: "pl-mini" }, el("span", null, quand(j.t)), el("span", null, j.resume), el("span", { class: "secondaire" }, j.appareil)))))));
@@ -915,6 +919,7 @@ function vueComptes() {
     cartePatrimoineNet(etat),
     el("div", { class: "pl-grille trois" }, cartes),
     carteCreditsActifs(etat),
+    carteRepartition(etat),
     carte("Imports", el("span", { class: "pl-doux" }, imports.length + " fichier(s)"),
       imports.length ? el("ul", { class: "pl-imports" }, imports.map((i) => el("li", null,
         ICONE(I.fichier),
@@ -1073,6 +1078,76 @@ function formActif(a) {
       avis("Valeur enregistrée.");
     }, true]]);
 }
+const NOMS_MOUVEMENT = { achat: "Achat", vente: "Vente", dividende: "Dividende", frais: "Frais", versement: "Versement", retrait: "Retrait" };
+function formMouvement(a) {
+  const avecParts = a.type === "actions" || a.type === "etf";
+  const types = avecParts ? ["achat", "vente", "dividende", "frais"] : ["versement", "retrait", "dividende", "frais"];
+  const type = el("select", null, types.map((t) => el("option", { value: t }, NOMS_MOUVEMENT[t])));
+  const date = el("input", { type: "date", value: aujourdhui() });
+  const quantite = el("input", { type: "text", inputmode: "decimal", placeholder: "ex. 3,5" });
+  const montant = el("input", { type: "text", inputmode: "decimal", placeholder: "Montant (€)" });
+  const frais = el("input", { type: "text", inputmode: "decimal", value: "0" });
+  const lQte = el("label", null, "Quantité", quantite), lFrais = el("label", null, "Frais de l'opération (€)", frais);
+  const lMontant = el("label", null, "Montant (€)", montant);
+  const maj = () => { const t = type.value; lQte.hidden = !(t === "achat" || t === "vente"); lFrais.hidden = !(t === "achat" || t === "vente");
+    lMontant.firstChild.textContent = t === "achat" ? "Montant payé hors frais (€)" : t === "vente" ? "Montant reçu avant frais (€)" : "Montant (€)"; };
+  type.onchange = maj; maj();
+  dialogue("Mouvement · " + a.nom, el("div", { class: "pl-form" },
+    el("p", { class: "pl-doux" }, "Un mouvement réellement passé, tel qu'il figure sur l'avis d'opéré ou le relevé. Il sert au prix de revient, aux plus-values et aux dividendes ; il ne change pas la valeur de l'actif (saisis-la avec « Nouvelle valeur »)."),
+    el("label", null, "Type", type), el("label", null, "Date", date), lQte, lMontant, lFrais), [
+    ["Annuler", (f) => f()],
+    ["Enregistrer", async (f) => {
+      const t = type.value, m = M.centimes(montant.value), fr = M.centimes(frais.value || "0"), q = Number(String(quantite.value).replace(",", "."));
+      const parts = t === "achat" || t === "vente";
+      if (m == null || m <= 0 || !date.value || (parts && (!Number.isFinite(q) || q <= 0)) || (parts && (fr == null || fr < 0))) return avis("Vérifie la date, le montant" + (parts ? ", la quantité et les frais." : "."), true);
+      const mv = { id: "m" + uid(), date: date.value, type: t, montant: m, ...(parts ? { quantite: q, frais: fr } : {}) };
+      const test = M.performanceActif({ ...a, mouvements: [...(a.mouvements || []), mv] });
+      if (test && test.alertes.some((x) => /plus de parts vendues/.test(x))) return avis("Cette vente dépasse les parts détenues à cette date.", true);
+      f(); await faire({ type: "actif", actif: { ...a, mouvements: [...(a.mouvements || []), mv] } });
+      avis("Mouvement enregistré.");
+    }, true]]);
+}
+function blocPerformance(a) {
+  const p = M.performanceActif(a);
+  if (!p) return null;
+  const ligne = (n, v, aide) => [el("dt", { title: aide || null }, n), el("dd", null, v)];
+  const signe = (c) => c == null ? el("span", { class: "pl-doux" }, "non disponible") : el("b", { class: "pl-montant" + (c < 0 ? " negatif" : "") }, euros(c, { signe: true }));
+  return el("details", { class: "pl-sim-detail pl-perf" },
+    el("summary", null, "Performance · " + (p.latent == null ? "plus-value latente non disponible" : "latente " + euros(p.latent, { signe: true }) + (p.latentPct != null ? " (" + (p.latentPct >= 0 ? "+" : "") + p.latentPct.toFixed(1).replace(".", ",") + " %)" : ""))),
+    el("dl", { class: "pl-credit-chiffres" },
+      p.pru != null ? ligne("Parts détenues", String(p.quantite).replace(".", ",")) : null,
+      ligne("Coût des parts détenues", euros(p.cout), "Prix de revient : achats et frais d'achat, moins le coût moyen des parts vendues (ou versements moins retraits)"),
+      p.pru != null ? ligne("Prix de revient unitaire", euros(p.pru), "Coût moyen pondéré, frais d'achat compris") : null,
+      ligne("Valeur retenue", p.valeur != null ? euros(p.valeur) + " au " + dateCourte(p.valeurDate) + " " + p.valeurDate.slice(0, 4) : el("span", { class: "pl-doux" }, "non disponible")),
+      ligne("Plus-value latente", signe(p.latent), "Valeur retenue − coût des parts détenues"),
+      ligne("Plus-value réalisée", signe(p.realise), "Ventes nettes de frais − coût moyen des parts vendues"),
+      ligne("Dividendes reçus", euros(p.dividendes)),
+      ligne("Frais payés", euros(p.frais), "Frais d'achat et de vente, et frais saisis à part"),
+      ligne("Résultat total", signe(p.total), "Latente + réalisée + dividendes − frais saisis à part (les frais d'achat sont déjà dans le coût)")),
+    p.alertes.map((x) => el("p", { class: "pl-encart miel" }, x)),
+    el("div", { class: "pl-sim-table" }, el("table", null,
+      el("thead", null, el("tr", null, ["Date", "Type", "Quantité", "Montant", "Frais", ""].map((h) => el("th", null, h)))),
+      el("tbody", null, (a.mouvements || []).slice().sort((x, y) => y.date.localeCompare(x.date)).map((m) => el("tr", null,
+        el("td", null, dateCourte(m.date) + " " + m.date.slice(0, 4)), el("td", null, NOMS_MOUVEMENT[m.type] || m.type),
+        el("td", null, m.quantite != null ? String(m.quantite).replace(".", ",") : "—"), el("td", null, euros(m.montant)), el("td", null, m.frais != null ? euros(m.frais) : "—"),
+        el("td", null, el("button", { type: "button", class: "pl-lien danger", "aria-label": "Retirer le mouvement du " + m.date, onclick: async () => {
+          await faire({ type: "actif", actif: { ...a, mouvements: (a.mouvements || []).filter((x) => x.id !== m.id) } }); avis("Mouvement retiré.");
+        } }, "Retirer"))))))),
+    el("p", { class: "pl-doux" }, "Calculé à partir de tes mouvements saisis et de la dernière valeur saisie. Ce n'est pas un relevé de ton courtier : compare avec lui."));
+}
+function carteRepartition(etat) {
+  const actifs = etat.config.actifs || [];
+  if (!actifs.length) return null;
+  const r = M.allocation(actifs, aujourdhui());
+  const nomType = (t) => (TYPES_ACTIF.find(([v]) => v === t) || [0, t])[1];
+  return carte("Répartition des placements", r.complet ? puce("Complète", "vert") : puce("Partielle", "miel", "Sans valeur : " + r.manques.join(", ")),
+    r.parts.length ? el("div", { class: "pl-repartition" }, r.parts.map((x) => el("div", { class: "pl-rep-ligne" },
+      el("span", { class: "pl-rep-nom" }, nomType(x.type)),
+      el("span", { class: "pl-rep-barre", role: "img", "aria-label": nomType(x.type) + " : " + x.pct.toFixed(1).replace(".", ",") + " %" }, el("span", { style: "width:" + x.pct.toFixed(1) + "%" })),
+      el("span", { class: "pl-rep-val" }, x.pct.toFixed(1).replace(".", ",") + " % · " + euros(x.montant, { rond: true }))))) : el("p", { class: "pl-doux" }, "Répartition non disponible : aucun actif n'a de valeur saisie."),
+    r.manques.length ? el("p", { class: "pl-doux" }, "Sans valeur, donc absents de la répartition : " + r.manques.join(", ") + ".") : null,
+    el("p", { class: "pl-doux" }, "Par type d'actif, à la dernière valeur saisie de chacun. Les comptes importés n'y sont pas : ils sont dans le patrimoine net."));
+}
 function simulerAnticipe(c, s) {
   P.sim = { type: "anticipe", brut: { capital: String(c.capital / 100).replace(".", ","), taux: String(c.taux).replace(".", ","), dureeMois: String(c.dureeMois), assurance: String((c.assurance || 0) / 100).replace(".", ","), apres: String(Math.min(s.echeancesPayees, Math.max(0, s.lignes.length - 1))) },
     id: null, nom: "", compare: new Set(), source: "Pré-rempli avec le contrat « " + c.nom + " ». Les remboursements déjà effectués ne sont pas repris : c'est une hypothèse." };
@@ -1133,7 +1208,9 @@ function carteCreditsActifs(etat) {
       d ? el("span", null, el("b", { class: "pl-montant" }, euros(d.montant)), " ", puce(mn, ton, aide), el("span", { class: "pl-doux" }, " au " + dateCourte(d.date) + " " + d.date.slice(0, 4) + (d.quantite != null ? " · " + String(d.quantite).replace(".", ",") + " × " + euros(d.cours) : "")))
         : el("span", { class: "pl-doux" }, "non disponible"),
       (a.valeurs || []).length > 1 ? el("span", { class: "pl-doux" }, (a.valeurs.length) + " valeurs datées") : null,
+      blocPerformance(a),
       el("span", { class: "pl-sim-btns" }, el("button", { type: "button", class: "pl-lien", onclick: () => formActif(a) }, "Nouvelle valeur"),
+        a.type !== "immobilier" ? el("button", { type: "button", class: "pl-lien", onclick: () => formMouvement(a) }, "Ajouter un mouvement") : null,
         a.type === "actions" || a.type === "etf" ? el("button", { type: "button", class: "pl-lien", onclick: () => proposerVeille(a) }, dansVeille(a) ? "Dans la veille PHÉMÈ" : "Suivre l'actualité") : null,
         el("button", { type: "button", class: "pl-lien danger", onclick: () => { conf.hidden = false; } }, "Retirer"), conf));
   });
@@ -1540,6 +1617,42 @@ function courbePrevision(courbe) {
     s("path", { d: ligne, fill: "none", stroke: "var(--pl-vert)", "stroke-width": 2, "stroke-linejoin": "round" }),
     s("circle", { cx: X(bas), cy: Y(pts[bas].montant), r: 4, fill: pts[bas].montant < 0 ? "var(--pl-corail)" : "var(--pl-miel)" }));
 }
+/* Échéances fiscales (spec 7.19) : saisies à la main, avec la date de l'avis ou du calendrier d'impots.gouv.fr
+   (elles changent chaque année et selon le département). Rien n'est deviné ; elles vont dans la frise CHRONOS. */
+const NATURES_FISCAL = [["declaration", "Déclaration de revenus"], ["solde-ir", "Solde de l'impôt sur le revenu"], ["taxe-fonciere", "Taxe foncière"], ["taxe-habitation", "Taxe d'habitation (résidence secondaire)"], ["ifi", "IFI"], ["autre", "Autre"]];
+function formFiscal(x) {
+  const nature = el("select", null, NATURES_FISCAL.map(([v, n]) => el("option", { value: v, selected: x && x.nature === v }, n)));
+  const libelle = el("input", { type: "text", maxlength: 80, value: x ? x.libelle : "", placeholder: "ex. Déclaration en ligne 2027 (zone 3)" });
+  const date = el("input", { type: "date", value: x ? x.date : "" });
+  const montant = el("input", { type: "text", inputmode: "decimal", value: x && x.montant != null ? String(x.montant / 100).replace(".", ",") : "", placeholder: "facultatif" });
+  const source = el("select", null, el("option", { value: "avis", selected: x && x.source === "avis" }, "Lue sur mon avis ou mon espace impots.gouv.fr"), el("option", { value: "calendrier", selected: x && x.source === "calendrier" }, "Lue sur le calendrier fiscal officiel"), el("option", { value: "estimee", selected: x && x.source === "estimee" }, "Date que je pense, à vérifier"));
+  dialogue(x ? "Modifier l'échéance" : "Ajouter une échéance fiscale", el("div", { class: "pl-form" },
+    el("p", { class: "pl-doux" }, "Les dates limites changent chaque année et, pour la déclaration en ligne, selon ton département : reprends-les de ton avis ou du calendrier fiscal sur impots.gouv.fr."),
+    el("label", null, "Nature", nature), el("label", null, "Libellé", libelle), el("label", null, "Date limite", date), el("label", null, "Montant (€)", montant), el("label", null, "D'où vient la date", source)), [
+    ["Annuler", (f) => f()],
+    ["Enregistrer", async (f) => {
+      const m = montant.value.trim() ? M.centimes(montant.value) : null;
+      if (!date.value || (montant.value.trim() && (m == null || m < 0))) return avis("Date ou montant invalide.", true);
+      const nom = libelle.value.trim() || NATURES_FISCAL.find(([v]) => v === nature.value)[1];
+      f(); await faire({ type: "fiscal", echeance: { ...(x || {}), id: x ? x.id : "f" + uid(), nature: nature.value, libelle: nom, date: date.value, montant: m, source: source.value, fait: x ? !!x.fait : false } });
+      avis("Échéance enregistrée : elle apparaît dans la frise CHRONOS.");
+    }, true]]);
+}
+function carteFiscal(etat) {
+  const auj = aujourdhui(), liste = (etat.config.fiscal || []).slice().sort((a, b) => a.date.localeCompare(b.date));
+  const SOURCES = { avis: ["Avis", "vert"], calendrier: ["Calendrier officiel", "vert"], estimee: ["À vérifier", "miel"] };
+  return carte("Échéances fiscales", el("button", { type: "button", class: "pl-btn", onclick: () => formFiscal(null) }, ICONE(I.plus), "Ajouter"),
+    liste.length ? el("ul", { class: "pl-ech" }, liste.map((x) => el("li", { class: x.fait ? "pl-passe" : null },
+      el("span", { class: "pl-ech-date" }, x.date.slice(8, 10) + "/" + x.date.slice(5, 7) + "/" + x.date.slice(2, 4)),
+      el("span", null, x.libelle, " ", puce(...(SOURCES[x.source] || SOURCES.estimee)),
+        x.fait ? puce("Fait", "vert") : x.date < auj ? puce("Date passée", "corail") : el("span", { class: "pl-doux" }, " dans " + Math.round((Date.parse(x.date) - Date.parse(auj)) / 864e5) + " j"),
+        el("button", { type: "button", class: "pl-lien", onclick: async () => { await faire({ type: "fiscal", echeance: { ...x, fait: !x.fait } }); } }, x.fait ? "Pas encore fait" : "C'est fait"),
+        el("button", { type: "button", class: "pl-lien", onclick: () => formFiscal(x) }, "Modifier"),
+        el("button", { type: "button", class: "pl-lien danger", onclick: async () => { await faire({ type: "fiscal", echeance: { id: x.id, libelle: x.libelle }, supprimer: true }); avis("Échéance retirée."); } }, "Retirer")),
+      el("b", { class: "pl-montant" }, x.montant != null ? euros(x.montant) : el("span", { class: "pl-doux" }, "montant non saisi")))))
+      : el("p", { class: "pl-doux" }, "Aucune échéance saisie. Ajoute la date limite de déclaration, le solde de l'impôt ou la taxe foncière, depuis ton avis ou le calendrier d'impots.gouv.fr."),
+    el("p", { class: "pl-doux" }, lienExterne("https://www.impots.gouv.fr/particulier/calendrier-fiscal", "Calendrier fiscal sur impots.gouv.fr ↗"), " · les montants saisis ne sont pas ajoutés tout seuls à la prévision : programme-les ci-dessus si tu veux les y voir."));
+}
 function vuePrevision() {
   const etat = E(), auj = aujourdhui();
   const pv = M.prevision(etat, auj, 90);
@@ -1547,7 +1660,7 @@ function vuePrevision() {
   const nomsComptes = pv.comptes.map((x) => x.compte.nom + " " + (x.solde && x.solde.montant != null ? euros(x.solde.montant) : "non disponible")).join(" · ");
   if (pv.depart == null) return el("div", { class: "pl-pile" }, carte("Prévision de trésorerie", null,
     el("p", { class: "pl-doux" }, "Non disponible : aucun solde connu sur les comptes courants. Importe un relevé ou saisis un solde dans Comptes."),
-    el("button", { type: "button", class: "pl-btn", onclick: () => aller("comptes") }, "Aller aux comptes")));
+    el("button", { type: "button", class: "pl-btn", onclick: () => aller("comptes") }, "Aller aux comptes")), carteFiscal(etat));
   const changerHyp = async (h) => { await faire({ type: "hypotheses", hypotheses: h }); avis("Hypothèses mises à jour."); };
   const libelle = el("input", { type: "text", maxlength: 60, placeholder: "ex. Loyer de janvier, prime", "aria-label": "Libellé" });
   const date = el("input", { type: "date", min: auj, "aria-label": "Date" });
@@ -1583,6 +1696,7 @@ function vuePrevision() {
         el("b", { class: "pl-montant" + (f.montant > 0 ? " positif" : "") }, (f.montant > 0 ? "+" : "") + euros(f.montant)))))
         : el("p", { class: "pl-doux" }, "Aucun flux connu ou détecté dans les 90 jours."),
       el("form", { class: "pl-prev-form", onsubmit: ajouter }, el("span", { class: "pl-doux" }, "Programmer un flux connu :"), libelle, date, sens, montant, el("button", { type: "submit", class: "pl-btn" }, ICONE(I.plus), "Ajouter"))),
+    carteFiscal(etat),
     carte("Hypothèses", puce("Configurables", ""),
       el("fieldset", { class: "pl-prev-hyp" }, el("legend", null, "Dépenses courantes (hors récurrences)"),
         el("label", { class: "pl-bascule" }, el("input", { type: "radio", name: "pl-dc", checked: hyp.depensesCourantes === "moyenne", onchange: () => changerHyp({ depensesCourantes: "moyenne" }) }),
@@ -2032,14 +2146,16 @@ function reglagesCategories() {
   const groupes = [...etat.config.groupes].filter((g) => !g.archive).sort((a, b) => a.ordre - b.ordre);
   const TYPES = { depense: "dépenses", revenu: "revenus", interne: "mouvements internes" };
   return el("div", { class: "grille" }, groupes.map((g) => {
-    const cats = etat.config.categories.filter((c) => c.groupe === g.id && !c.archivee).sort((a, b) => a.ordre - b.ordre);
+    const toutes = etat.config.categories.filter((c) => c.groupe === g.id && !c.archivee).sort((a, b) => a.ordre - b.ordre);
+    const cats = toutes.filter((c) => !c.parent || !toutes.some((p) => p.id === c.parent)).flatMap((c) => [c, ...toutes.filter((x) => x.parent === c.id)]);
     return el("div", { class: "s6" }, el("section", { class: "panneau pl-groupe" + (g.masque ? " masque" : ""), style: `--m:${g.couleur}` },
       el("div", { class: "p-titre" }, el("h2", null, g.nom), el("span", { class: "meta" }, TYPES[g.type] + (g.masque ? " · masqué" : ""))),
       el("ul", { class: "liste" }, cats.map((c) => el("li", null, el("div", { class: "pl-cat-ligne" + (c.masquee ? " masquee" : "") },
-        el("span", null, c.nom, c.masquee ? el("small", null, " (masquée)") : null),
+        el("span", null, c.parent ? "↳ " : null, c.nom, c.masquee ? el("small", null, " (masquée)") : null),
         el("span", { class: "secondaire" }, (usage[c.id] || 0) + " op."),
         el("span", { class: "pl-boutons" },
           el("button", { type: "button", class: "pl-lien", onclick: () => demanderTexte("Renommer la catégorie", "Nouveau nom", c.nom, (v) => faire({ type: "categorie", categorie: { id: c.id, nom: v } })) }, "Renommer"),
+          c.parent ? null : el("button", { type: "button", class: "pl-lien", onclick: () => demanderTexte("Nouvelle sous-catégorie · " + c.nom, "Nom", "", (v) => faire({ type: "categorie", categorie: { id: c.id + "-" + M.normaliser(v).replace(/ /g, "-").slice(0, 20) + "-" + uid().slice(-4), groupe: g.id, parent: c.id, nom: v } })) }, "+ Sous-catégorie"),
           el("button", { type: "button", class: "pl-lien", onclick: () => faire({ type: "categorie", categorie: { id: c.id, masquee: !c.masquee } }) }, c.masquee ? "Afficher" : "Masquer"),
           usage[c.id] ? el("button", { type: "button", class: "pl-lien", onclick: (e) => selecteur(e.currentTarget, { creation: false, choisir: (cible) => cible && cible !== c.id && confirmer("Fusionner",
             `Les ${usage[c.id]} opération(s) et les règles de « ${c.nom} » passent dans « ${M.categorie(etat, cible).nom} ». « ${c.nom} » est archivée.`, "Fusionner", () => faire({ type: "fusionner", source: c.id, cible }), false) }) }, "Fusionner…")
@@ -2170,6 +2286,10 @@ function calendrier(horizon = 45) {
     }
   }
   for (const d of cfg.documents || []) if (d.rappel && d.rappel.date >= plusJoursIso(auj, -7) && d.rappel.date <= fin) res.push({ date: d.rappel.date, titre: d.rappel.texte, sous: "Rappel · " + d.nom, nature: "rappel" });
+  for (const x of cfg.fiscal || []) if (!x.fait && x.date >= plusJoursIso(auj, -7) && x.date <= fin)
+    res.push({ date: x.date, titre: "Impôts · " + x.libelle, sous: (x.montant != null ? euros(x.montant) + " · " : "") + (x.source === "estimee" ? "date à vérifier" : "date limite saisie"), nature: x.source === "estimee" ? "estime" : "confirme" });
+  for (const x of M.salaireAttendu(P.etat, auj, horizon))
+    res.push({ date: x.du < auj ? auj : x.du, titre: "Salaire attendu", sous: "Entre le " + dateCourte(x.du) + " et le " + dateCourte(x.au) + " · dernier reçu " + euros(x.dernier.montant) + " le " + dateCourte(x.dernier.date) + " · estimé d'après tes relevés", nature: "estime" });
   return res.sort((a, b) => a.date.localeCompare(b.date));
 }
 const plusJoursIso = (iso, n) => new Date(Date.parse(iso + "T12:00:00Z") + n * 864e5).toISOString().slice(0, 10);

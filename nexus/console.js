@@ -3258,7 +3258,7 @@ function elementsFrise(d) {
     items.push({ date: e.date, module: "pheme", etat: e.date < auj ? "passe" : "prevu", titre: e.titre, sous: "Publication " + (d.calendrier_eco.source || "Eurostat") + (e.heure ? " · " + e.heure : ""), heure: e.heure ? e.date + "T" + e.heure : "" });
   for (const sv of lireSuivis()) for (const j of sv.jalons || []) items.push({ date: j.date, module: "pheme", etat: j.date < auj ? "passe" : "prevu", titre: j.texte, sous: "Jalon du suivi « " + sv.nom + " »" });
   const cal = window.Ploutos && window.Ploutos.calendrier ? window.Ploutos.calendrier(45) : null;
-  for (const x of cal || []) items.push({ date: x.date, module: "ploutos", etat: x.date < auj ? "passe" : "prevu", titre: x.titre, sous: x.sous });
+  for (const x of cal || []) items.push({ date: x.date, module: "ploutos", etat: x.nature === "estime" ? "estime" : x.date < auj ? "passe" : "prevu", titre: x.titre, sous: x.sous });
   if (d.ploutos && d.ploutos.point_budget_date) items.push({ date: d.ploutos.point_budget_date, module: "ploutos", etat: d.ploutos.point_budget_date < auj ? "passe" : "prevu", titre: "Point budget du mois", sous: "Rendez-vous PLOUTOS" });
   // Sans doublon : une même chose vue par deux sources (ex. tâche bouclée côté serveur et cochée ici) n'apparaît qu'une fois.
   const vus = new Set();
@@ -3363,8 +3363,8 @@ function chargerPloutos() {
       const e = /\.css(\?|$)/.test(src) ? el("link", { rel: "stylesheet", href: src }) : el("script", { src });
       e.onload = ok; e.onerror = () => ko(new Error("Fichier introuvable : " + src)); document.head.append(e);
     });
-    await Promise.all([charger("ploutos.css?v=16"), charger("ploutos-moteur.js?v=14"), charger("ploutos-coffre.js?v=6"), charger("ploutos-simulateur.js?v=2")]);
-    await charger("ploutos.js?v=19");
+    await Promise.all([charger("ploutos.css?v=17"), charger("ploutos-moteur.js?v=15"), charger("ploutos-coffre.js?v=6"), charger("ploutos-simulateur.js?v=2")]);
+    await charger("ploutos.js?v=20");
     if (!window.Ploutos || !window.PloutosMoteur || !window.PloutosCoffre) throw new Error("PLOUTOS n'a pas pu démarrer");
   })().catch((e) => { ploutosPromesse = null; throw e; });
 }
@@ -5588,7 +5588,7 @@ function faitsRegles(d) {
   f["tache-echeance"] = d.hermes.taches.filter((t) => t.echeance && !faites[t.id]).map((t) => ({ cle: t.id + "|" + t.echeance, texte: t.titre,
     origine: "HERMÈS · échéance " + jourFr(t.echeance), module: "hermes", champs: { titre: t.titre, jours: joursEntre(t.echeance), importante: estImportante(t), espace: espaceTache(t) || "" } }));
   const cal = window.Ploutos && window.Ploutos.calendrier ? window.Ploutos.calendrier(45) : null, ech = window.Ploutos && window.Ploutos.echeances ? window.Ploutos.echeances(45) : null;
-  f["finance-echeance"] = [...(cal || []).map((x) => ({ date: x.date, titre: x.titre, nature: { confirme: "confirmée", calcule: "calculée", rappel: "rappel" }[x.nature] || x.nature })),
+  f["finance-echeance"] = [...(cal || []).map((x) => ({ date: x.date, titre: x.titre, nature: { confirme: "confirmée", calcule: "calculée", rappel: "rappel", estime: "estimée" }[x.nature] || x.nature })),
     ...(ech || []).map((x) => ({ date: x.date, titre: x.tiers, nature: "estimée" }))].map((x) => ({ cle: x.date + "|" + x.titre, texte: x.titre, origine: "PLOUTOS · " + x.nature + " · " + jourFr(x.date),
     module: "ploutos", champs: { titre: x.titre, jours: joursEntre(x.date), nature: x.nature } }));
   f["seance-importee"] = d.ares && !d.ares.erreur && d.ares.journal ? d.ares.journal.seances.map((x) => ({ cle: x.id || x.date + "|" + x.titre, texte: x.titre + " · " + x.minutes + " min",

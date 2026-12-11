@@ -585,3 +585,13 @@ html.prive .pl-rec-tete .pl-montant, html.prive .pl-ech b, html.prive .pl-rec-in
 .pl-pn-point { fill: var(--pl-vert); } .pl-pn-point.partiel { fill: var(--pl-fond, #111); stroke: var(--pl-miel, #c9a45c); stroke-width: 2; }
 .pl-pn-mois { font-size: 11px; fill: var(--pl-texte-3, #888); }
 @media (max-width: 720px) { .pl-pn { grid-template-columns: 1fr; } }
+
+/* Placements : répartition et performance */
+.pl-repartition { display: grid; gap: 8px; margin: 6px 0; }
+.pl-rep-ligne { display: grid; grid-template-columns: 120px minmax(0, 1fr) auto; gap: 10px; align-items: center; font-size: 13px; }
+.pl-rep-barre { height: 8px; border-radius: 4px; background: var(--pl-trait, rgba(255,255,255,.08)); overflow: hidden; }
+.pl-rep-barre span { display: block; height: 100%; background: var(--pl-texte, #e8e8ea); opacity: .7; }
+.pl-rep-val { font-variant-numeric: tabular-nums; color: var(--pl-doux); }
+.pl-perf { flex-basis: 100%; }
+.pl-perf .pl-encart { margin: 6px 0; }
+@media (max-width: 600px) { .pl-rep-ligne { grid-template-columns: 1fr; gap: 4px; } }
