@@ -649,7 +649,7 @@ kbd {
 }
 </style>
 <link rel="stylesheet" href="noir-tech.css?v=3">
-<link rel="stylesheet" href="console-noir.css?v=50">
+<link rel="stylesheet" href="console-noir.css?v=51">
 </head>
 <body>
 <div class="ambiance" aria-hidden="true"><div class="balayage"></div>
@@ -4278,11 +4278,92 @@ function vueSuivis(d) {
     el("details", { class: "dp-details" }, el("summary", null, "Suivre un autre événement"), creer),
     el("p", { class: "hx-note" }, "Seuls le titre, le lien, la source et la date des articles sont gardés, jamais leur contenu. Les propositions viennent du fil et de la bibliothèque actuels ; un article ignoré n'est plus proposé. Sur cet appareil."));
 }
+/* PHÉMÈ : thèmes (donnés par la configuration d'olympe ou par Louis pour ses flux), recherche dans les titres
+   lus, flux RSS personnels (ajoutés par le workflow « PHÉMÈ - flux » : la console ne lit pas les flux elle-même),
+   briefing sans IA (règles affichées). */
+let filtreTheme = "tous", recherchePx = "";
+const themeDe = (b) => b.theme || "Sans thème";
+const langueBloc = (b) => b.perso ? "?" : langueDe(b.source);
+function rechercherPheme(d, q) {
+  const mots = sansAccent(q).split(/\s+/).filter((m) => m.length > 1);
+  if (!mots.length) return null;
+  const ok = (t) => { const x = sansAccent(t || ""); return mots.every((m) => x.includes(m)); };
+  const vus = new Set(), res = [];
+  for (const a of articlesDe(d)) if (ok(a.titre + " " + (a.resume || "")) && !vus.has(a.lien) && vus.add(a.lien)) res.push({ ...a, ou: "Fil" });
+  for (const a of lireBiblio()) if (ok(a.titre + " " + (a.note || "") + " " + (a.tags || []).join(" ")) && !vus.has(a.lien) && vus.add(a.lien)) res.push({ ...a, ou: "Bibliothèque" });
+  for (const a of lireJson("nexus-lus", [])) if (ok(a.titre) && !vus.has(a.lien) && vus.add(a.lien)) res.push({ ...a, ou: "Déjà lu" });
+  return res;
+}
+function carteMesFlux(d) {
+  const perso = (d.pheme || []).filter((b) => b.perso), attente = lireJson("nexus-flux-attente", []).filter((x) => Date.now() - x.t < 6 * 36e5
+    && (x.action === "ajouter" ? !perso.some((b) => b.url === x.url) : perso.some((b) => b.url === x.url)));
+  garderJson("nexus-flux-attente", attente);
+  const envoyer = async (action, url, nom, theme) => {
+    try { await lancerTache({ action, url, nom: nom || "", theme: theme || "" }, "pheme.yml"); }
+    catch (e) { avis(e instanceof TypeError ? "Pas de connexion. Réessaie." : e.message, true); return false; }
+    garderJson("nexus-flux-attente", [...lireJson("nexus-flux-attente", []).filter((x) => x.url !== url), { action, url, nom, t: Date.now() }]);
+    avis(action === "ajouter" ? "Flux envoyé : il apparaîtra à la prochaine mise à jour du tableau de bord." : "Retrait envoyé.");
+    rendre(); return true;
+  };
+  const url = el("input", { type: "url", name: "url", required: true, placeholder: "https://exemple.fr/rss.xml", "aria-label": "Adresse du flux", maxlength: 500 });
+  const nom = el("input", { type: "text", name: "nom", required: true, placeholder: "Nom", "aria-label": "Nom du flux", maxlength: 60 });
+  const theme = el("input", { type: "text", name: "theme", placeholder: "Thème (facultatif)", "aria-label": "Thème du flux", maxlength: 40, list: "themes-pheme" });
+  const themes = [...new Set((d.pheme || []).map((b) => b.theme).filter(Boolean))].sort();
+  const form = el("form", { class: "px-flux-form", onsubmit: async (ev) => {
+      ev.preventDefault();
+      const u = url.value.trim();
+      if (!/^https:\/\/[^\s/:@]+\.[^\s/:@]+/i.test(u)) return avis("Adresse https d'un site public, par exemple https://exemple.fr/rss.xml.", true);
+      if (perso.length + attente.filter((x) => x.action === "ajouter").length >= 20) return avis("20 flux personnels au plus.", true);
+      if (await envoyer("ajouter", u, nom.value.trim(), theme.value.trim())) { url.value = ""; nom.value = ""; theme.value = ""; }
+    } }, url, nom, theme, el("datalist", { id: "themes-pheme" }, themes.map((t) => el("option", { value: t }))), el("button", { class: "nt-btn", type: "submit" }, "Ajouter"));
+  return carte("pheme", "pheme", "Mes flux",
+    el("p", { class: "hx-note" }, "Flux RSS ou Atom en https. Olympe les lit à chaque mise à jour (titres et liens seulement) ; 20 au plus."),
+    form,
+    perso.length || attente.length ? el("ul", { class: "nt-liste px-mes-flux" },
+      perso.map((b) => el("li", null, el("div", { class: "principal" }, el("span", { class: "titre" }, b.source, b.theme ? el("small", null, " · " + b.theme) : null),
+        el("span", { class: "sous" }, b.erreur ? "indisponible au dernier passage" : b.articles.length + " titre" + (b.articles.length > 1 ? "s" : "") + " · " + b.url)),
+        attente.some((x) => x.url === b.url) ? el("small", null, "retrait en cours") : el("button", { type: "button", class: "nt-lien", onclick: () => envoyer("retirer", b.url, b.source) }, "Retirer"))),
+      attente.filter((x) => x.action === "ajouter").map((x) => el("li", null, el("div", { class: "principal" }, el("span", { class: "titre" }, x.nom), el("span", { class: "sous" }, "ajout en cours : apparaîtra à la prochaine mise à jour · " + x.url)))))
+      : el("div", { class: "nt-vide" }, "Aucun flux personnel."));
+}
+/* Briefing PHÉMÈ, sans IA : des règles, pas un résumé. Par thème, les 3 titres les plus récents de la période ;
+   les nouveautés des règles de veille actives ; les publications économiques principales d'aujourd'hui et demain ;
+   les jalons des suivis dans les 7 jours. */
+let periodeBriefingPx = 24;
+function vueBriefingPheme(d) {
+  const maintenant = Date.now(), depuis = maintenant - periodeBriefingPx * 36e5, auj = jourParis(new Date()), demain = decalerJour(auj, 1);
+  const parTheme = {};
+  for (const b of d.pheme || []) for (const a of b.articles) if (a.date && Date.parse(a.date) >= depuis) (parTheme[themeDe(b)] ||= []).push({ ...a, source: b.source, rubrique: b.rubrique });
+  const sansDate = (d.pheme || []).reduce((t, b) => t + b.articles.filter((a) => !a.date).length, 0);
+  const regles = lireJson("nexus-veille", []).filter((r) => r.active), vus = lireJson("nexus-veille-vus", {}), arts = articlesDe(d);
+  const veille = regles.map((r) => [r, arts.filter((a) => correspond(r, a) && !(vus[r.id] || []).includes(a.lien))]).filter(([, l]) => l.length);
+  const pubs = d.calendrier_eco && !d.calendrier_eco.erreur ? d.calendrier_eco.evenements.filter((e) => e.principal && (e.date === auj || e.date === demain)) : null;
+  const jalons = lireSuivis().flatMap((sv) => (sv.jalons || []).filter((j) => j.date >= auj && j.date <= decalerJour(auj, 7)).map((j) => ({ ...j, suivi: sv.nom })));
+  const section = (titre, regle, contenu) => el("section", { class: "px-bf" }, el("div", { class: "at-tete" }, el("b", null, titre), el("small", null, regle)), contenu);
+  const ligneArt = (a) => el("li", { class: "px-art" }, lien(a.lien, { class: "rangee", onclick: () => noterLecture(a) }, el("span", { class: "principal" }, a.titre, el("span", { class: "secondaire" }, a.source + (a.date ? " · " + ilYa(a.date) : ""))) ), boutonGarder(a));
+  const themes = Object.keys(parTheme).sort((a, b) => a === "Sans thème" ? 1 : b === "Sans thème" ? -1 : a.localeCompare(b));
+  return el("div", null,
+    el("div", { class: "hx-barre" }, segment([[12, "12 h"], [24, "24 h"], [72, "3 jours"]], periodeBriefingPx, (v) => { periodeBriefingPx = v; rendre(); }, "Période du briefing"),
+      el("span", { class: "hx-astuce" }, "Sans IA : uniquement des règles, affichées à chaque section")),
+    el("div", { class: "grille" },
+      el("div", { class: "s7" }, carte("pheme", "pheme", "Par thème",
+        themes.length ? themes.map((t) => section(t, parTheme[t].length + " titre" + (parTheme[t].length > 1 ? "s" : "") + " · les 3 plus récents", el("ul", { class: "liste" }, parTheme[t].sort((a, b) => b.date.localeCompare(a.date)).slice(0, 3).map(ligneArt))))
+          : el("div", { class: "nt-vide" }, "Aucun titre daté dans la période.", sansDate ? el("span", { class: "sous" }, sansDate + " titre(s) sans date ne sont pas comptés.") : null))),
+      el("div", { class: "s5" },
+        carte("pheme", "pheme", "Veille", veille.length ? veille.map(([r, l]) => section(r.nom || r.mots, l.length + " nouveau" + (l.length > 1 ? "x" : "") + " · mots : " + r.mots, el("ul", { class: "liste" }, l.slice(0, 3).map(ligneArt))))
+          : el("div", { class: "nt-vide" }, regles.length ? "Rien de nouveau pour tes règles actives." : "Aucune règle de veille active.")),
+        carte("pheme", "pheme", "Agenda économique", pubs == null ? el("div", { class: "nt-vide" }, "Calendrier économique non disponible.")
+          : pubs.length ? el("ul", { class: "nt-liste" }, pubs.map((e) => el("li", null, el("div", { class: "principal" }, el("span", { class: "titre" }, e.titre), el("span", { class: "sous" }, (e.date === auj ? "Aujourd'hui" : "Demain") + (e.heure ? " · " + e.heure : "") + " · " + (d.calendrier_eco.source || "Eurostat"))))))
+          : el("div", { class: "nt-vide" }, "Aucune publication principale aujourd'hui ni demain.")),
+        carte("pheme", "pheme", "Suivis", jalons.length ? el("ul", { class: "nt-liste" }, jalons.map((j) => el("li", null, el("div", { class: "principal" }, el("span", { class: "titre" }, j.texte), el("span", { class: "sous" }, fmtJour.format(new Date(j.date + "T12:00:00")) + " · suivi « " + j.suivi + " »")))))
+          : el("div", { class: "nt-vide" }, "Aucun jalon dans les 7 jours.")))));
+}
 function vuePheme(d) {
   vuePx = lirePref("nexus-pheme-vue", vuePx);
   const regles = lireJson("nexus-veille", []), vus = lireJson("nexus-veille-vus", {}), arts = articlesDe(d);
   const nouveaux = regles.filter((r) => r.active).reduce((t, r) => t + arts.filter((a) => correspond(r, a) && !(vus[r.id] || []).includes(a.lien)).length, 0);
-  const onglets = el("div", { class: "hx-barre", style: "margin-bottom:14px" }, segment([["fil", "Fil"], ["veille", "Veille", nouveaux || null], ["biblio", "Bibliothèque", lireBiblio().filter((x) => !x.archive).length || null], ["suivis", "Suivis", lireSuivis().length || null], ["calendrier", "Calendrier éco"], ["macro", "Macro"]], vuePx, (v) => { vuePx = v; garderPref("nexus-pheme-vue", v); rendre(); }, "Vue de PHÉMÈ"));
+  const onglets = el("div", { class: "hx-barre", style: "margin-bottom:14px" }, segment([["fil", "Fil"], ["briefing", "Briefing"], ["veille", "Veille", nouveaux || null], ["biblio", "Bibliothèque", lireBiblio().filter((x) => !x.archive).length || null], ["suivis", "Suivis", lireSuivis().length || null], ["calendrier", "Calendrier éco"], ["macro", "Macro"]], vuePx, (v) => { vuePx = v; garderPref("nexus-pheme-vue", v); rendre(); }, "Vue de PHÉMÈ"));
+  if (vuePx === "briefing") return el("div", { class: "px" }, onglets, vueBriefingPheme(d));
   if (vuePx === "veille") return el("div", { class: "px" }, onglets, vueVeille(d));
   if (vuePx === "biblio") return el("div", { class: "px" }, onglets, vueBibliotheque());
   if (vuePx === "calendrier") return el("div", { class: "px" }, onglets, vueCalendrierEco(d));
@@ -4291,7 +4372,10 @@ function vuePheme(d) {
   return el("div", { class: "px" }, onglets, vueFil(d));
 }
 function vueFil(d) {
-  const flux = (d.pheme || []).filter((b) => (filtreSource === "Tout" || b.source === filtreSource) && (filtreLangue === "toutes" || langueDe(b.source) === filtreLangue));
+  const themesPx = [...new Set((d.pheme || []).map(themeDe))].sort();
+  if (filtreTheme !== "tous" && !themesPx.includes(filtreTheme)) filtreTheme = "tous";
+  const flux = (d.pheme || []).filter((b) => (filtreSource === "Tout" || b.source === filtreSource) && (filtreLangue === "toutes" || langueBloc(b) === filtreLangue) && (filtreTheme === "tous" || themeDe(b) === filtreTheme));
+  const resultats = rechercherPheme(d, recherchePx);
   const vus = new Set();
   const tous = flux.flatMap((b) => b.articles.map((a) => ({ ...a, source: b.source, rubrique: b.rubrique })))
     .filter((a) => !vus.has(a.lien) && vus.add(a.lien)).sort((a, b) => (b.date || "").localeCompare(a.date || ""));
@@ -4300,7 +4384,10 @@ function vueFil(d) {
   const langues = [["toutes", "Toutes"], ["fr", "Français"], ["en", "Anglais"]];
   const barre = el("div", { class: "hx-barre", style: "margin-bottom:18px" },
     segment(sources, filtreSource, (v) => { filtreSource = v; selection.index = -1; rendre(); }, "Filtrer par source"),
-    segment(langues, filtreLangue, (v) => { filtreLangue = v; selection.index = -1; rendre(); }, "Filtrer par langue"));
+    segment(langues, filtreLangue, (v) => { filtreLangue = v; selection.index = -1; rendre(); }, "Filtrer par langue"),
+    themesPx.length > 1 ? segment([["tous", "Tous les thèmes"], ...themesPx.map((t) => [t, t])], filtreTheme, (v) => { filtreTheme = v; selection.index = -1; rendre(); }, "Filtrer par thème") : null,
+    el("input", { type: "search", class: "px-recherche", value: recherchePx, placeholder: "Rechercher dans les titres, la bibliothèque, les lus", "aria-label": "Rechercher dans PHÉMÈ",
+      oninput: (e) => { recherchePx = e.target.value; clearTimeout(rechercherPheme.t); rechercherPheme.t = setTimeout(() => { rendre(); const c = document.querySelector(".px-recherche"); if (c) { c.focus(); c.setSelectionRange(c.value.length, c.value.length); } }, 250); } }));
   const etat = fraicheur().etat === "ok" ? "ok" : "alerte";
   const hero = une ? el("section", { class: "nt-carte px-une", style: "--m:var(--nt-pheme)" },
     el("div", { class: "nt-carte-tete" }, icone("pheme"), el("h2", null, "À la une"), el("span", { class: "module" }, une.source)),
@@ -4308,15 +4395,20 @@ function vueFil(d) {
       une.resume ? el("span", { class: "secondaire" }, une.resume) : null,
       el("span", { class: "secondaire px-meta" }, [une.rubrique, une.date ? ilYa(une.date) : ""].filter(Boolean).join(" · "))))) : null;
   const colonnes = flux.map((b) => el("section", { class: "nt-carte px-flux", style: "--m:var(--nt-pheme)", "aria-label": b.source + " " + (b.rubrique || "") },
-    el("div", { class: "nt-carte-tete" }, el("h2", null, b.source), el("span", { class: "module" }, (b.rubrique || "") + " · " + langueDe(b.source).toUpperCase())),
+    el("div", { class: "nt-carte-tete" }, el("h2", null, b.source), el("span", { class: "module" }, [b.rubrique, b.theme, b.perso ? "PERSO" : langueDe(b.source).toUpperCase()].filter(Boolean).join(" · "))),
     b.erreur ? el("div", { class: "nt-indispo" }, el("span", { style: "color:var(--nt-erreur);font-family:var(--nt-mono)" }, "✕"), "Flux indisponible au dernier passage.")
       : b.articles.length ? el("ul", { class: "liste" }, b.articles.slice(0, 6).map((a) => el("li", { class: "px-art" }, lien(a.lien, { class: "rangee", onclick: () => noterLecture({ ...a, source: b.source }) },
           el("span", { class: "principal" }, a.titre), el("span", { class: "temps" }, a.date ? ilYa(a.date) : "")), boutonGarder({ ...a, source: b.source, rubrique: b.rubrique }))))
       : el("div", { class: "nt-vide" }, "Aucun titre dans ce flux."),
     el("div", { class: "nt-carte-pied" }, el("span"), el("span", { class: "nt-etat " + (b.erreur ? "panne" : etat) }, el("span", { class: "signe" }, b.erreur ? "✕" : etat === "ok" ? "●" : "◐"), "RSS " + sync(d)))));
+  if (resultats) return el("div", { class: "px" }, barre, carte("pheme", "pheme", "Recherche · " + resultats.length + " résultat" + (resultats.length > 1 ? "s" : ""),
+    resultats.length ? el("ul", { class: "liste" }, resultats.slice(0, 60).map((a) => el("li", { class: "px-art" }, lien(a.lien, { class: "rangee", onclick: () => noterLecture(a) },
+      el("span", { class: "principal" }, a.titre, el("span", { class: "secondaire" }, [a.source, a.ou, a.date ? ilYa(a.date) : ""].filter(Boolean).join(" · ")))), boutonGarder(a))))
+      : el("div", { class: "nt-vide" }, "Aucun résultat.", el("span", { class: "sous" }, "La recherche porte sur les titres du dernier passage, ta bibliothèque et tes 100 dernières lectures.")),
+    el("p", { class: "hx-note" }, "Tous les mots doivent apparaître (accents ignorés). Le contenu des articles n'est jamais stocké.")));
   return el("div", { class: "px" }, barre,
     flux.length ? null : el("div", { class: "nt-vide" }, (d.pheme || []).length ? "Aucun flux pour ces filtres." : "Pas d'actualité chargée au dernier passage."),
-    hero, el("div", { class: "px-grille" }, colonnes));
+    hero, el("div", { class: "px-grille" }, colonnes), el("div", { id: "mes-flux", style: "margin-top:18px" }, carteMesFlux(d)));
 }
 
 /* --- ARÈS : entraînements (Hevy) --- */

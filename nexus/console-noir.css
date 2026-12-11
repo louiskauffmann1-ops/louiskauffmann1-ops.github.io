@@ -1232,3 +1232,10 @@ html.prive #contacts .ct-nom, html.prive #contacts .ct-fiche { filter: blur(6px)
 .ca-j.aujourdhui { outline: 1px solid var(--nt-argent); }
 .ca-mods { min-height: 8px; }
 @media (max-width: 760px) { .ca-mois { grid-template-columns: repeat(2, minmax(0, 1fr)); } .cm-case { min-height: 52px; } .cm-item { display: none; } }
+/* PHÉMÈ : recherche, mes flux, briefing */
+.px-recherche { flex: 1 1 260px; min-height: 36px; background: var(--nt-surface); color: inherit; border: 1px solid var(--nt-bord); border-radius: 8px; padding: 6px 10px; font: inherit; font-size: 13px; }
+.px-flux-form { display: flex; gap: 8px; flex-wrap: wrap; margin: 8px 0 12px; }
+.px-flux-form input { flex: 1 1 160px; min-height: 36px; background: var(--nt-surface); color: inherit; border: 1px solid var(--nt-bord); border-radius: 8px; padding: 6px 10px; font: inherit; font-size: 13px; }
+.px-flux-form input[type="url"] { flex-basis: 280px; }
+.px-mes-flux .sous { word-break: break-all; }
+.px-bf + .px-bf { margin-top: 12px; }

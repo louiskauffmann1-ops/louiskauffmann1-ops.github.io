@@ -746,6 +746,51 @@ test("CHRONOS : cadran interactif (sélection, anneaux, jour suivant, minuit, cr
   } finally { await navigateur.close(); s.close(); }
 });
 
+test("PHÉMÈ : thèmes, recherche, mes flux et briefing sans IA", { skip: !playwright && "Playwright absent" }, async () => {
+  const s = await serveur();
+  const navigateur = await playwright.chromium.launch();
+  try {
+    const page = await navigateur.newPage({ viewport: { width: 1440, height: 900 } });
+    const erreurs = [];
+    page.on("pageerror", (e) => erreurs.push(e.message));
+    await page.clock.install({ time: new Date(MAINTENANT) });
+    const d = donnees();
+    d.pheme[0].theme = "Économie";
+    d.pheme.push({ source: "Blog fictif", rubrique: "", theme: "Tech", perso: true, url: "https://exemple.fr/rss.xml", erreur: false,
+      articles: [{ titre: "Puces et semi-conducteurs", lien: "https://exemple.fr/1", date: "2026-12-07T10:00+00:00", resume: "" }, { titre: "Vieux billet", lien: "https://exemple.fr/2", date: "2026-12-01T10:00+00:00", resume: "" }] });
+    await page.addInitScript((x) => { window.NEXUS_DEMO = x; sessionStorage.setItem("nexus-demarre", "1"); }, d);
+    await page.goto(`http://127.0.0.1:${s.address().port}/index.html`);
+    await page.waitForSelector("#appli:not([hidden])");
+    await page.keyboard.press("5");
+    await page.waitForSelector(".px-flux");
+    assert.equal(await page.locator(".px-flux").count(), 2);
+    await page.getByRole("tab", { name: "Tech", exact: true }).click();
+    assert.equal(await page.locator(".px-flux").count(), 1);
+    assert.match(await page.innerText(".px-flux"), /Blog fictif[\s\S]*Tech · PERSO/);
+    await page.getByRole("tab", { name: "Tous les thèmes" }).click();
+    // Recherche : tous les mots, accents ignorés.
+    await page.fill(".px-recherche", "semi conducteurs");
+    await page.waitForSelector("text=Recherche · 1 résultat");
+    assert.match(await page.innerText("#vue"), /Puces et semi-conducteurs[\s\S]*Blog fictif · Fil/);
+    await page.fill(".px-recherche", "");
+    await page.waitForSelector(".px-flux");
+    // Mes flux : ajout envoyé (aucune requête en démo), visible en attente.
+    await page.fill('#mes-flux input[name="url"]', "https://autre.fr/feed");
+    await page.fill('#mes-flux input[name="nom"]', "Autre");
+    await page.click('#mes-flux button:has-text("Ajouter")');
+    await page.waitForSelector("#mes-flux >> text=ajout en cours");
+    assert.match(await page.innerText("#mes-flux"), /Blog fictif[\s\S]*Retirer/);
+    // Briefing : par thème sur 24 h, le vieux billet est exclu.
+    await page.getByRole("tab", { name: "Briefing" }).click();
+    const b = await page.innerText("#vue");
+    assert.match(b, /Tech[\s\S]*Puces et semi-conducteurs/);
+    assert.doesNotMatch(b, /Vieux billet/);
+    assert.match(b, /Aucune règle de veille active/);
+    await page.getByRole("tab", { name: "Fil" }).click();
+    assert.deepEqual(erreurs, []);
+  } finally { await navigateur.close(); s.close(); }
+});
+
 test("HERMÈS : détails d'une tâche, Kanban, Calendrier et En attente", { skip: !playwright && "Playwright absent" }, async () => {
   const s = await serveur();
   const navigateur = await playwright.chromium.launch();
