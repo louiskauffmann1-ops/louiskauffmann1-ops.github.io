@@ -1276,3 +1276,6 @@ html.prive #contacts .ct-nom, html.prive #contacts .ct-fiche { filter: blur(6px)
 .pm-inter span { position: absolute; top: 3px; left: 3px; width: 16px; height: 16px; border-radius: 50%; background: var(--nt-titane); transition: transform var(--nt-duree), background var(--nt-duree); }
 .pm-inter[aria-checked="true"] { background: color-mix(in srgb, var(--nt-argent) 22%, var(--nt-surface)); border-color: var(--nt-argent); }
 .pm-inter[aria-checked="true"] span { transform: translateX(16px); background: var(--nt-argent); }
+/* Onglets de HERMÈS et CHRONOS */
+.mo-onglets { margin-bottom: 16px; }
+.hx-grille.seul { grid-template-columns: minmax(0, 1fr); }

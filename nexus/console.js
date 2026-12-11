@@ -431,7 +431,7 @@ function vueNexus(d) {
     ...(c.conflits || []).map((x) => signal("Agenda", "Google Agenda " + sync(d), "Conflit : " + x, "",
       el("button", { class: "nt-lien nx-sig-action", type: "button", onclick: () => aller("chronos") }, "Voir"))),
     ...relancesDues(d).slice(0, 2).map((x) => signal("Relance", "HERMÈS · En attente de", "Relancer " + x.f.a + " : " + x.f.objet, "sans réponse depuis le " + fmtJour.format(new Date(x.f.envoye)),
-      el("button", { class: "nt-lien nx-sig-action", type: "button", onclick: () => { aller("hermes"); setTimeout(() => $("en-attente")?.scrollIntoView({ block: "start" }), 60); } }, "Voir"))),
+      el("button", { class: "nt-lien nx-sig-action", type: "button", onclick: () => { aller("hermes"); setTimeout(() => montrer("en-attente")?.scrollIntoView({ block: "start" }), 60); } }, "Voir"))),
     ...sortiesRegles(d).map((x) => signal(x.type === "suggestion" ? "Suggestion" : "Règle", x.origine, x.texte, "règle « " + x.nom + " »", actionsSortie(x))),
     ...(duJour ? b.attention : []).map((x) => signal("Briefing", "Briefing du matin · préparé par l'IA", x, "")),
   ];
@@ -1067,7 +1067,7 @@ function formNouvelleTache() {
 function allerSemaine() {
   decalageSemaine = 0;
   if (courant !== "chronos") aller("chronos"); else rendre();
-  setTimeout(() => $("semaine")?.scrollIntoView({ block: "start", behavior: CALME ? "auto" : "smooth" }), 60);
+  setTimeout(() => montrer("semaine")?.scrollIntoView({ block: "start", behavior: CALME ? "auto" : "smooth" }), 60);
 }
 function nouvelleTache() {
   const go = () => { const i = document.querySelector(".nouvelle-tache input"); if (i) { i.scrollIntoView({ block: "center" }); i.focus(); } };
@@ -1146,7 +1146,7 @@ function donneesBilan(d, du, au) {
     bil ? ["Tâches bouclées", du >= depuisTaches ? String(recentes.filter((t) => dans(t.fermee)).length) : recentes.filter((t) => dans(t.fermee)).length + " depuis le " + fmtJour.format(new Date(depuisTaches + "T12:00:00")),
       "Tâches suivies par le robot (30 derniers jours publiés)" + (du < depuisTaches ? " : période plus ancienne non disponible" : ""), () => aller("hermes")] : ["Tâches bouclées", null, "Bilan des tâches non publié"],
     ["Tâches ouvertes aujourd'hui", String(d.hermes.taches.length) + (d.hermes.taches.filter((t) => t.retard).length ? " dont " + d.hermes.taches.filter((t) => t.retard).length + " en retard" : ""), "État actuel, pas historique", () => aller("hermes")],
-    ["Décisions notées", String(decisions.length), "Journal des décisions, sur cet appareil", () => { aller("hermes"); setTimeout(() => $("decisions")?.scrollIntoView({ block: "start" }), 60); }],
+    ["Décisions notées", String(decisions.length), "Journal des décisions, sur cet appareil", () => { aller("hermes"); setTimeout(() => montrer("decisions")?.scrollIntoView({ block: "start" }), 60); }],
   ] });
   // CHRONOS : sessions focus, routines.
   const focus = lireJson("nexus-focus-historique", []).filter((s) => dans(jourParis(new Date(s.debut))));
@@ -1154,8 +1154,8 @@ function donneesBilan(d, du, au) {
   const routines = lireRoutines();
   for (let x = du; x <= au && x <= auj; x = decalerJour(x, 1)) for (const o of occurrencesRoutines(x, routines)) { if (o.etat === "annule" || o.etat === "reporte") continue; prevu++; if (o.etat === "fait") fait++; }
   sections.push({ module: "chronos", nom: "CHRONOS", lignes: [
-    ["Sessions focus", focus.length ? focus.length + " · " + fmtMin(focus.reduce((t2, s) => t2 + (s.effective || 0), 0)) + " effectives" : "0", "Chronomètre focus, sur cet appareil (100 dernières)", () => { aller("chronos"); setTimeout(() => $("focus-sessions")?.scrollIntoView({ block: "start" }), 60); }],
-    routines.length ? ["Routines réalisées", fait + " / " + prevu, "Prévu hors annulations et reports, sur cet appareil", () => { aller("chronos"); setTimeout(() => $("routines")?.scrollIntoView({ block: "start" }), 60); }] : ["Routines réalisées", null, "Aucune routine créée"],
+    ["Sessions focus", focus.length ? focus.length + " · " + fmtMin(focus.reduce((t2, s) => t2 + (s.effective || 0), 0)) + " effectives" : "0", "Chronomètre focus, sur cet appareil (100 dernières)", () => { aller("chronos"); setTimeout(() => montrer("focus-sessions")?.scrollIntoView({ block: "start" }), 60); }],
+    routines.length ? ["Routines réalisées", fait + " / " + prevu, "Prévu hors annulations et reports, sur cet appareil", () => { aller("chronos"); setTimeout(() => montrer("routines")?.scrollIntoView({ block: "start" }), 60); }] : ["Routines réalisées", null, "Aucune routine créée"],
     dans(auj) ? ["Rendez-vous aujourd'hui", String(d.chronos.aujourdhui.length), "Google Agenda " + sync(d), () => aller("chronos")] : null,
   ].filter(Boolean) });
   // ARÈS : calendrier Hevy (12 mois).
@@ -1390,7 +1390,7 @@ function attenteTaches(d, taches) {
   return el("div", null,
     ts.length ? liste(ts, "", ligneTache) : el("div", { class: "nt-vide" }, "Aucune tâche en attente.", el("span", { class: "sous" }, "Passe une tâche en « En attente » dans ses détails ou dans le Kanban.")),
     el("p", { class: "hx-note" }, fils.length ? fils.length + " mail" + (fils.length > 1 ? "s" : "") + " envoyé" + (fils.length > 1 ? "s" : "") + " suivi" + (fils.length > 1 ? "s" : "") + " dans « En attente de » " : "Aucun mail suivi dans « En attente de ». ",
-      el("button", { type: "button", class: "nt-lien", onclick: () => $("en-attente")?.scrollIntoView({ block: "start" }) }, "Voir")));
+      el("button", { type: "button", class: "nt-lien", onclick: () => montrer("en-attente")?.scrollIntoView({ block: "start" }) }, "Voir")));
 }
 
 /* « À traiter » : une seule liste de ce qui demande une action maintenant, sans IA ni score.
@@ -1486,6 +1486,24 @@ function segment(options, actif, choisir, libelle) {
   return el("div", { class: "hx-segment", role: "tablist", "aria-label": libelle }, options.map(([v, nom, n]) =>
     el("button", { type: "button", role: "tab", "aria-selected": String(v === actif), onclick: () => choisir(v) }, nom, n != null ? el("span", { class: "n" }, String(n)) : null)));
 }
+/* Onglets de HERMÈS et CHRONOS : « Vue d'ensemble » montre tout (comme avant) ; les autres onglets n'affichent
+   qu'une partie. Gardé sur cet appareil (nexus-hermes-onglet, nexus-chronos-onglet). Une action qui mène à une
+   section cachée revient d'abord à la vue d'ensemble (montrer). */
+const ONGLETS_MODULE = { hermes: ["tout", "taches", "mails", "suivi", "projets", "contacts"], chronos: ["tout", "jour", "semaine", "calendrier", "temps"] };
+const ongletModule = (m) => { const v = lirePref("nexus-" + m + "-onglet", "tout"); return ONGLETS_MODULE[m].includes(v) ? v : "tout"; };
+function barreOngletsModule(m, onglets) {
+  return el("div", { class: "hx-barre mo-onglets" }, segment(onglets, ongletModule(m), (v) => { garderPref("nexus-" + m + "-onglet", v); selection.index = -1; rendre(); scrollTo({ top: 0 }); }, "Sections de " + MODULES.find((x) => x.id === m).nom));
+}
+function montrer(id) {
+  let n = $(id);
+  if (!n && (courant === "hermes" || courant === "chronos") && ongletModule(courant) !== "tout") { garderPref("nexus-" + courant + "-onglet", "tout"); rendre(); n = $(id); }
+  return n;
+}
+function montrerSel(sel) {
+  let n = document.querySelector(sel);
+  if (!n && (courant === "hermes" || courant === "chronos") && ongletModule(courant) !== "tout") { garderPref("nexus-" + courant + "-onglet", "tout"); rendre(); n = document.querySelector(sel); }
+  return n;
+}
 function vueHermes(d) {
   const h0 = d.hermes;
   vueTaches = lirePref("nexus-vue-taches", vueTaches);
@@ -1550,13 +1568,16 @@ function vueHermes(d) {
         /^rien/i.test(m.action) ? null : el("span", { class: "sous" }, "À faire : " + m.action)))))
       : el("div", { class: "nt-vide" }, "Rien d'important dans le dernier briefing."));
 
+  const o = ongletModule("hermes"), voir = (...k) => o === "tout" || k.includes(o);
+  const nbRelances = relancesDues(d).length;
   return el("div", { class: "hx" },
-    el("div", { class: "hx-grille" }, taches, el("div", { class: "nx-colonne" }, boite, briefing)),
-    el("div", { class: "hx-grille hx-bas" }, el("div", { id: "en-attente" }, carteAttente(d)), el("div", { id: "decisions" }, carteDecisions())),
-    el("div", { id: "engagements", style: "margin-top:18px" }, carteEngagements(d)),
-    el("div", { id: "projets", style: "margin-top:18px" }, carteProjets(d)),
-    el("div", { id: "contacts", style: "margin-top:18px" }, carteContacts(d)),
-    h.bilan ? el("div", { class: "s12", style: "margin-top:18px" }, panneau("Bilan des tâches", el("span", { class: "meta" }, h.bilan.faites_total + " BOUCLÉES AU TOTAL"), "", bilanTaches(h.bilan), analyseHermes(d))) : null);
+    barreOngletsModule("hermes", [["tout", "Vue d'ensemble"], ["taches", "Tâches", h.taches.length || null], ["mails", "Mails", h.non_lus || null], ["suivi", "Suivi", nbRelances || null], ["projets", "Projets"], ["contacts", "Contacts"]]),
+    voir("taches", "mails") ? el("div", { class: "hx-grille" + (o === "tout" ? "" : " seul") }, voir("taches") ? taches : null, voir("mails") ? el("div", { class: "nx-colonne" }, boite, briefing) : null) : null,
+    voir("suivi") ? el("div", { class: "hx-grille hx-bas" }, el("div", { id: "en-attente" }, carteAttente(d)), el("div", { id: "decisions" }, carteDecisions())) : null,
+    voir("suivi") ? el("div", { id: "engagements", style: "margin-top:18px" }, carteEngagements(d)) : null,
+    voir("projets") ? el("div", { id: "projets", style: o === "tout" ? "margin-top:18px" : "" }, carteProjets(d)) : null,
+    voir("contacts") ? el("div", { id: "contacts", style: o === "tout" ? "margin-top:18px" : "" }, carteContacts(d)) : null,
+    voir("taches") && h.bilan ? el("div", { class: "s12", style: "margin-top:18px" }, panneau("Bilan des tâches", el("span", { class: "meta" }, h.bilan.faites_total + " BOUCLÉES AU TOTAL"), "", bilanTaches(h.bilan), analyseHermes(d))) : null);
 }
 
 /* « En attente de » (§5.11) : les conversations où j'attends une réponse. Les fils viennent de Gmail
@@ -2147,7 +2168,7 @@ function cadranInteractif(d) {
   // Détail de la sélection.
   let detail = el("p", { class: "cd-aide" }, "Choisis un bloc du cadran (clic ou Tab puis Entrée) pour voir le détail.");
   const sel = cadranSel && [...g.querySelectorAll("[data-sel]")].some((n) => n.getAttribute("data-sel") === cadranSel.cle) ? cadranSel : null;
-  const creerIci = (date, h, duree, titre) => { const f = $("nouvel-evenement"); if (!f) return; const t = f.querySelector('input[name="titre"]'), dt = f.querySelector('input[type="date"]'), hr = f.querySelector('input[type="time"]'), du = f.querySelector('select[name="duree"]');
+  const creerIci = (date, h, duree, titre) => { const f = montrer("nouvel-evenement"); if (!f) return; const t = f.querySelector('input[name="titre"]'), dt = f.querySelector('input[type="date"]'), hr = f.querySelector('input[type="time"]'), du = f.querySelector('select[name="duree"]');
     if (titre && t && !t.value) t.value = titre; if (dt) dt.value = date; if (hr) hr.value = hhmmH(h);
     if (du) { const opts = [...du.options].map((o) => +o.value), best = opts.reduce((p, q) => Math.abs(q - duree) < Math.abs(p - duree) ? q : p, opts[0]); du.value = String(best); }
     f.scrollIntoView({ block: "center" }); (t || dt)?.focus(); avis("Formulaire rempli : vérifie puis ajoute. Rien n'est créé tant que tu n'as pas validé."); };
@@ -2323,7 +2344,7 @@ let agendaPour = null;  // mail en cours d'ajout à l'agenda (touche C)
 function ouvrirAgendaMail(m) { agendaPour = m.id; brouillonPour = null; rendre(); const c = document.querySelector(".rangee.mail .form-evenement input"); if (c) c.focus(); }
 function nouvelEvenement() {
   aller("chronos");
-  setTimeout(() => { const c = document.querySelector("#nouvel-evenement input"); if (c) { c.focus(); c.scrollIntoView({ block: "center" }); } }, 60);
+  setTimeout(() => { const c = montrerSel("#nouvel-evenement input"); if (c) { c.focus(); c.scrollIntoView({ block: "center" }); } }, 60);
 }
 
 /* Planifier la journée : les créneaux libres d'aujourd'hui (8 h à 21 h, au moins 30 min) ; on y pose une
@@ -2400,7 +2421,7 @@ function carteDisponibilites(d) {
     rafraichirDispo();
   };
   const proposer = (c) => {
-    const f = $("nouvel-evenement");
+    const f = montrer("nouvel-evenement");
     if (!f) return;
     const titre = f.querySelector('input[aria-label="Titre"], input[name="titre"]'), date = f.querySelector('input[type="date"]'), heure = f.querySelector('input[type="time"]');
     if (titre && st.titre && !titre.value) titre.value = st.titre;
@@ -2572,23 +2593,26 @@ function vueChronos(d) {
     el("div", { class: "nx-ligne" }, el("span", null, "Occupé aujourd'hui"), el("span", { class: "num" }, fmtH(c.heures_occupees))),
     el("div", { class: "nx-ligne" }, el("span", null, "Libre d'ici 21 h"), el("span", { class: "num" }, fmtH(libres))),
     (c.conflits || []).length ? el("div", { class: "nt-attention", style: "margin-top:10px" }, el("span", { class: "titre" }, icone("alerte", ""), "Conflit"), el("ul", { class: "texte" }, c.conflits.map((x) => el("li", null, x)))) : null);
+  const o = ongletModule("chronos"), voir = (...k) => o === "tout" || k.includes(o);
+  const bloc = (classe, id, contenu, ...k) => voir(...k) ? el("div", { class: o === "tout" ? classe : "s12", id }, contenu()) : null;
   return el("div", { class: "cx" },
-    el("div", { class: "cx-grille" }, cadran, journee(d)),
-    el("div", { class: "grille", style: "margin-top:18px" },
-      el("div", { class: "s12", id: "preparation" }, cartePreparation(d)),
-      el("div", { class: "s7" }, panneauPlanifier(d)),
-      el("div", { class: "s12", id: "disponibilites" }, carteDisponibilites(d)),
-      el("div", { class: "s5", id: "nouvel-evenement" }, panneau("Nouvel événement", el("span", { class: "meta" }, "AGENDA GOOGLE"), "", formEvenement({}))),
-      el("div", { class: "s12", id: "semaine" }, vueSemaine(d)),
-      el("div", { class: "s12", id: "calendrier-chronos" }, carteCalendrierChronos(d)),
-      el("div", { class: "s7", id: "focus-sessions" }, carteFocus(d)),
-      el("div", { class: "s5", id: "comptes-rebours" }, carteRebours()),
-      el("div", { class: "s12", id: "routines" }, carteRoutines()),
-      el("div", { class: "s12", id: "budget-temps" }, carteBudgetTemps(d)),
-      el("div", { class: "s12", id: "rapport-temps" }, carteRapportTemps(d)),
-      el("div", { class: "s12", id: "semaine-ideale" }, carteSemaineIdeale(d)),
-      el("div", { class: "s12", id: "scenarios" }, carteScenarios(d)),
-      el("div", { class: "s12", id: "frise" }, carteFrise(d))));
+    barreOngletsModule("chronos", [["tout", "Vue d'ensemble"], ["jour", "Aujourd'hui"], ["semaine", "Semaine"], ["calendrier", "Mois et année"], ["temps", "Temps"]]),
+    voir("jour") ? el("div", { class: "cx-grille" }, cadran, journee(d)) : null,
+    el("div", { class: "grille", style: voir("jour") ? "margin-top:18px" : "" },
+      bloc("s12", "preparation", () => cartePreparation(d), "jour"),
+      voir("jour") ? el("div", { class: o === "tout" ? "s7" : "s7" }, panneauPlanifier(d)) : null,
+      bloc("s12", "disponibilites", () => carteDisponibilites(d), "semaine"),
+      voir("jour") ? el("div", { class: "s5", id: "nouvel-evenement" }, panneau("Nouvel événement", el("span", { class: "meta" }, "AGENDA GOOGLE"), "", formEvenement({}))) : null,
+      bloc("s12", "semaine", () => vueSemaine(d), "semaine"),
+      bloc("s12", "calendrier-chronos", () => carteCalendrierChronos(d), "calendrier"),
+      bloc("s7", "focus-sessions", () => carteFocus(d), "temps"),
+      bloc("s5", "comptes-rebours", () => carteRebours(), "temps"),
+      bloc("s12", "routines", () => carteRoutines(), "temps"),
+      bloc("s12", "budget-temps", () => carteBudgetTemps(d), "temps"),
+      bloc("s12", "rapport-temps", () => carteRapportTemps(d), "temps"),
+      bloc("s12", "semaine-ideale", () => carteSemaineIdeale(d), "semaine"),
+      bloc("s12", "scenarios", () => carteScenarios(d), "semaine"),
+      bloc("s12", "frise", () => carteFrise(d), "calendrier")));
 }
 /* Budget temps (spec 6.12) : les 168 heures de la semaine réparties en catégories personnalisables.
    Cible = choisie ici. Planifié = événements de l'agenda de la semaine (lundi à dimanche), classés par mots-clés du titre.
@@ -2907,7 +2931,7 @@ function carteRoutines(accueil = false) {
       o.etat === "annule" || o.etat === "reporte" ? el("button", { type: "button", class: "nt-lien", onclick: () => noter(o, "a-faire") }, "Rétablir") : null))))
     : el("div", { class: "nt-vide" }, routines.length ? "Aucune routine prévue aujourd'hui." : "Aucune routine.", el("span", { class: "sous" }, routines.length || accueil ? "" : "Crée-en une ci-dessous : chaque jour, certains jours, chaque mois ou tous les N jours."));
   if (accueil) return carte("chronos", "taches", "Routines du jour", lignes,
-    piedCarte("Gérer", () => { aller("chronos"); setTimeout(() => $("routines")?.scrollIntoView({ block: "start" }), 60); }, "Sur cet appareil", "inconnu"));
+    piedCarte("Gérer", () => { aller("chronos"); setTimeout(() => montrer("routines")?.scrollIntoView({ block: "start" }), 60); }, "Sur cet appareil", "inconnu"));
   // Création
   const titre = el("input", { type: "text", maxlength: 60, required: true, placeholder: "ex. Lecture 20 min, revue du dimanche", "aria-label": "Nom de la routine" });
   const freq = el("select", { "aria-label": "Fréquence", onchange: () => majChamps() }, FREQ_ROUTINES.map(([v, n]) => el("option", { value: v }, n)));
@@ -3041,7 +3065,7 @@ function carteRebours(accueil = false) {
           el("button", { type: "button", class: "nt-lien", "aria-pressed": String(!!x.accueil), title: "Afficher sur l'accueil", onclick: () => changer((l) => { const y = l.find((z) => z.id === x.id); y.accueil = !y.accueil; }) }, x.accueil ? "Sur l'accueil" : "Épingler"),
           el("button", { type: "button", class: "nt-lien", "aria-label": "Supprimer " + x.titre, onclick: () => changer((l) => l.splice(l.findIndex((z) => z.id === x.id), 1)) }, "✕")));
     })) : el("div", { class: "nt-vide" }, accueil ? "" : "Aucun compte à rebours.", el("span", { class: "sous" }, accueil ? "" : "Ajoute une échéance, un voyage ou un jalon.")),
-    accueil ? piedCarte("Gérer", () => { aller("chronos"); setTimeout(() => $("comptes-rebours")?.scrollIntoView({ block: "center" }), 60); }, "Sur cet appareil", "inconnu") : null);
+    accueil ? piedCarte("Gérer", () => { aller("chronos"); setTimeout(() => montrer("comptes-rebours")?.scrollIntoView({ block: "center" }), 60); }, "Sur cet appareil", "inconnu") : null);
 }
 /* Frise de vie : ce qui a eu lieu et ce qui est prévu, tous modules confondus, jour par jour.
    Seulement des faits connus : tâches bouclées, séances Hevy, rendez-vous, échéances, point budget.
@@ -5231,11 +5255,11 @@ function elementsPalette() {
     { groupe: "Actions", titre: "Personnaliser l'accueil", sous: "cartes, ordre, taille", faire: () => { if (courant !== "nexus") aller("nexus"); if (!studioOuvert) basculerStudio(); } },
     { groupe: "Actions", titre: document.documentElement.classList.contains("texte-grand") ? "Texte de taille normale" : "Texte plus grand", sous: "accessibilité, gardé sur cet appareil", faire: basculerTexte },
     { groupe: "Actions", titre: "Centre de notifications", sous: "envois récents, non lus, état", faire: ouvrirNotifs },
-    { groupe: "Actions", titre: "Frise de vie", sous: "fait et prévu, tous modules", faire: () => { aller("chronos"); setTimeout(() => $("frise")?.scrollIntoView({ block: "start" }), 60); } },
+    { groupe: "Actions", titre: "Frise de vie", sous: "fait et prévu, tous modules", faire: () => { aller("chronos"); setTimeout(() => montrer("frise")?.scrollIntoView({ block: "start" }), 60); } },
     { groupe: "Actions", titre: "Vue semaine", sous: "agenda, échéances, budget, sport", cle: "S", faire: allerSemaine },
     { groupe: "Actions", titre: "Nouvelle tâche", sous: "avec une échéance", cle: "N", faire: nouvelleTache },
     { groupe: "Actions", titre: "Nouvel événement", sous: "dans l'agenda Google", faire: nouvelEvenement },
-    { groupe: "Actions", titre: "Planifier la journée", sous: "poser des tâches sur les créneaux libres", faire: () => { aller("chronos"); setTimeout(() => document.querySelector(".grille-plan")?.scrollIntoView({ block: "center" }), 60); } },
+    { groupe: "Actions", titre: "Planifier la journée", sous: "poser des tâches sur les créneaux libres", faire: () => { aller("chronos"); setTimeout(() => montrerSel(".grille-plan")?.scrollIntoView({ block: "center" }), 60); } },
     { groupe: "Actions", titre: "Actualiser les données", cle: "R", faire: () => $("rafraichir").click() },
     { groupe: "Actions", titre: notifsActives() ? "Réactiver les notifications" : "Activer les notifications", sous: "iPhone et PC", faire: activerNotifs },
     { groupe: "Actions", titre: "Santé du système", sous: libelleSante(bilanSante()), cle: "H", faire: ouvrirSante },
@@ -5615,7 +5639,7 @@ function feuilleTache(t) {
     { texte: "Modifier le titre ou l'échéance", faire: () => ouvrirEdition(t) },
     { texte: "Détails (durée, catégorie, statut, récurrence, historique)", faire: () => ouvrirDetailsTache(t) },
     { texte: estImportante(t) ? "☆  Retirer l'importance" : "★  Marquer importante", faire: () => basculerImportante(t) },
-    { texte: "Planifier aujourd'hui (CHRONOS)", faire: () => { tachePlanifiee = t.id; aller("chronos"); setTimeout(() => document.querySelector(".grille-plan")?.scrollIntoView({ block: "center" }), 60); } },
+    { texte: "Planifier aujourd'hui (CHRONOS)", faire: () => { tachePlanifiee = t.id; aller("chronos"); setTimeout(() => montrerSel(".grille-plan")?.scrollIntoView({ block: "center" }), 60); } },
     t.lien ? { texte: "Ouvrir le mail", lien: t.lien } : null,
   ]);
 }
@@ -5706,7 +5730,7 @@ function preparerTactile() {
     feuille("Actions rapides", [
       { texte: "Nouvelle tâche", faire: nouvelleTache },
       { texte: "Nouvel événement", faire: nouvelEvenement },
-      { texte: "Planifier la journée", faire: () => { aller("chronos"); setTimeout(() => document.querySelector(".grille-plan")?.scrollIntoView({ block: "center" }), 60); } },
+      { texte: "Planifier la journée", faire: () => { aller("chronos"); setTimeout(() => montrerSel(".grille-plan")?.scrollIntoView({ block: "center" }), 60); } },
       { texte: "Accueil : mode " + MODES_ACCUEIL.find((m) => m.id === suivant).nom.toLowerCase(), faire: () => { if (courant !== "nexus") aller("nexus"); choisirMode(suivant); } },
       { texte: prive ? "Quitter le mode discret" : "Mode discret", faire: basculerDiscret },
       { texte: "Actualiser les données", faire: () => $("rafraichir").click() },
