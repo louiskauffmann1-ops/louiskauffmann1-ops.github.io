@@ -575,3 +575,13 @@ html.prive .pl-rec-tete .pl-montant, html.prive .pl-ech b, html.prive .pl-rec-in
 .pl-docs .pl-sim-nom { display: grid; gap: 3px; }
 .pl-doc-lien { font-size: 12.5px; color: var(--pl-doux); }
 .pl-sim-repere { font-size: 11.5px; color: var(--pl-doux); }
+
+/* Patrimoine net (spec 7.9) */
+.pl-pn { display: grid; grid-template-columns: minmax(180px, 1fr) 2fr; gap: 18px; align-items: start; }
+.pl-pn-total { display: grid; gap: 4px; } .pl-pn-total .pl-montant { font-size: 28px; }
+.pl-pn-graphe { width: 100%; height: auto; margin-top: 10px; }
+.pl-pn-ligne { fill: none; stroke: var(--pl-vert); stroke-width: 2; }
+.pl-pn-zero { stroke: var(--pl-trait, rgba(127,127,127,.35)); stroke-dasharray: 3 4; }
+.pl-pn-point { fill: var(--pl-vert); } .pl-pn-point.partiel { fill: var(--pl-fond, #111); stroke: var(--pl-miel, #c9a45c); stroke-width: 2; }
+.pl-pn-mois { font-size: 11px; fill: var(--pl-texte-3, #888); }
+@media (max-width: 720px) { .pl-pn { grid-template-columns: 1fr; } }

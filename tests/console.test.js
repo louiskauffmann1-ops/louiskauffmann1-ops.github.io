@@ -933,6 +933,19 @@ test("PLOUTOS : crédits et actifs suivis (contrat, capital restant estimé, rem
     await page.click('button:has-text("Enregistrer")');
     await page.waitForSelector('.pl-suivis li:has-text("ETF fictif")');
     assert.match(await page.innerText('.pl-suivis li:has-text("ETF fictif")'), /1\s500,00[\s\S]*Cours × quantité/);
+    // Patrimoine net : comptes + actifs − capital restant dû, partiel s'il manque une valeur.
+    // Démo : comptes sans solde connu, donc « partiel », jamais un faux 0 sur les comptes courants.
+    const pn = await page.evaluate(() => window.Ploutos.patrimoineNet());
+    assert.equal(pn.complet, false);
+    assert.equal(pn.actifs, 150000);
+    assert.equal(pn.net, pn.actifs - pn.dettes);
+    assert.ok(pn.dettes > 15000000 && pn.dettes < 20000000, "capital restant dû calculé d'après le contrat");
+    const tete = await page.innerText('.pl-carte:has(.pl-pn)');
+    assert.match(tete, /Patrimoine \(partiel\)/);
+    assert.doesNotMatch(tete, /Patrimoine net\n/, "une somme partielle n'est pas appelée patrimoine net");
+    assert.match(tete, /Comptes courants\s+non disponible/);
+    assert.match(tete, /Investissements\s+aucun suivi/);
+    assert.match(tete, /Partiel : il manque solde de LCL compte courant/);
     // Simulation pré-remplie depuis le contrat : échéances de janvier 2024 à décembre 2026 comptées payées (36).
     await page.click('.pl-credit button:has-text("Simuler un remboursement anticipé")');
     await page.waitForSelector('.pl-sim-res');
@@ -943,6 +956,18 @@ test("PLOUTOS : crédits et actifs suivis (contrat, capital restant estimé, rem
     await page.click('button:has-text("Partir de mes données")');
     await page.waitForSelector('.pl-encart:has-text("Capital pré-rempli")');
     assert.equal(await page.inputValue('.pl-sim-champ:has-text("Capital investi") input'), "1500");
+    // Tous les comptes avec un solde : complet, appelé « Patrimoine net ».
+    await page.evaluate(async () => { const P = window.Ploutos._etat();
+      for (const c of P.etat.config.comptes) await P.coffre.faire({ type: "solde", compte: c.id, date: "2026-12-07", montant: 100000 });
+      P.etat = P.coffre.etat; });
+    await page.click('.pl-onglet:has-text("Comptes")');
+    const complet = await page.evaluate(() => window.Ploutos.patrimoineNet());
+    assert.equal(complet.complet, true);
+    assert.equal(complet.liquidites, 200000);
+    assert.equal(complet.epargne, 250000);
+    assert.equal(complet.net, 450000 - complet.dettes);
+    await page.waitForSelector('.pl-carte h2:text-is("Patrimoine net")');
+    assert.match(await page.innerText('.pl-carte:has(.pl-pn)'), /Comptes courants\s+2\s000,00[\s\S]*= Patrimoine net/);
     assert.deepEqual(erreurs, []);
   } finally {
     await navigateur.close();
