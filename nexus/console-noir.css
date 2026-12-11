@@ -1291,3 +1291,21 @@ html.prive #contacts .ct-nom, html.prive #contacts .ct-fiche { filter: blur(6px)
 .favori-mail:hover, .fil-mail:hover { border-color: var(--nt-bord-fort, var(--nt-bord)); color: var(--nt-texte); }
 .hx .rangee.mail.suite-fil { padding-left: 22px; opacity: .85; }
 @media (max-width: 700px) { .favori-mail, .fil-mail { min-width: 44px; min-height: 44px; } }
+
+/* HERMÈS : Studio de réponse */
+.studio-choix { display: grid; gap: 6px; margin: 4px 0 6px; }
+.studio-ligne { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.studio-lib { font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--nt-texte-3); min-width: 70px; }
+.studio-fiche { border-top: 1px solid var(--nt-bord); padding: 10px 0; }
+.studio-fiche:first-child { border-top: 0; }
+.studio-tete { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px; }
+.studio-meta { margin-left: auto; font-family: var(--nt-mono); font-size: 11px; color: var(--nt-texte-3); }
+.studio-texte { width: 100%; margin-top: 6px; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--nt-bord); background: var(--nt-surface); color: var(--nt-texte); font: inherit; font-size: 13px; line-height: 1.5; resize: vertical; }
+.studio-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 6px; }
+.studio-regen { margin-top: 8px; padding: 8px 10px; border: 1px dashed var(--nt-bord); border-radius: 8px; }
+.studio-regen input { width: 100%; padding: 6px 8px; border-radius: 6px; border: 1px solid var(--nt-bord); background: var(--nt-surface); color: var(--nt-texte); font: inherit; font-size: 13px; }
+.studio-versions { margin-top: 8px; font-size: 12px; }
+.studio-versions pre { white-space: pre-wrap; font: inherit; color: var(--nt-texte-2); margin: 4px 0; }
+.studio-version { border-left: 2px solid var(--nt-bord); padding-left: 8px; margin: 6px 0; }
+.studio-attente { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; font-size: 13px; padding: 6px 0; }
+.studio-rangee .form-brouillon { row-gap: 6px; }

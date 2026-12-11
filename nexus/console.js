@@ -932,29 +932,119 @@ function appliquerMails(d) {
 /* Brouillon de réponse (touche B) : une consigne facultative, puis le workflow « Mail » fait rédiger la
    réponse par Haiku et la dépose en brouillon dans le fil Gmail. Une notification prévient quand elle est prête. */
 let brouillonPour = null;
+const LIEN_BROUILLONS_GMAIL = "https://mail.google.com/mail/u/0/#drafts";
 function ouvrirBrouillon(m) {
   brouillonPour = m.id; rendre();
   const champ = document.querySelector(".form-brouillon input"); if (champ) champ.focus();
 }
+const TONS_STUDIO = [["neutre", "Neutre"], ["chaleureux", "Chaleureux"], ["formel", "Formel"], ["direct", "Direct"]];
+const LONGUEURS_STUDIO = [["courte", "Courte"], ["moyenne", "Moyenne"], ["detaillee", "Détaillée"]];
+const lireStudio = () => ({ ton: "neutre", longueur: "moyenne", ...lireJson("nexus-studio", {}) });
+const lireAttenteBrouillons = () => lireJson("nexus-brouillons-attente", {});
+/* Demande un brouillon (nouveau ou régénéré) : le workflow « Mail » le rédige, le dépose dans Gmail
+   (en remplaçant l'ancien du même mail) puis relance le tableau de bord pour l'aperçu ici. Rien n'est envoyé. */
+async function demanderBrouillon(m, o) {
+  await lancerTache({ email_id: m.id, action: "brouillon", titre: JSON.stringify({ consigne: (o.consigne || "").replace(/\s+/g, " ").trim().slice(0, 500), ton: o.ton, longueur: o.longueur }) }, "mail.yml");
+  const at = lireAttenteBrouillons(); at[m.id] = { t: Date.now(), a: m.de || m.a || "", objet: m.objet || "" }; garderJson("nexus-brouillons-attente", at);
+  garderJson("nexus-studio", { ton: o.ton, longueur: o.longueur });
+  if (!DEMO) guetter();
+}
+function choixStudio(o, rendreForm) {
+  return el("div", { class: "studio-choix" },
+    el("div", { class: "studio-ligne" }, el("span", { class: "studio-lib" }, "Ton"), segment(TONS_STUDIO, o.ton, (v) => { o.ton = v; rendreForm(); }, "Ton du brouillon")),
+    el("div", { class: "studio-ligne" }, el("span", { class: "studio-lib" }, "Longueur"), segment(LONGUEURS_STUDIO, o.longueur, (v) => { o.longueur = v; rendreForm(); }, "Longueur du brouillon")));
+}
 function formBrouillon(m) {
-  const consigne = el("input", { type: "text", name: "consigne", maxlength: "500", autocomplete: "off",
-    placeholder: "Ce que tu veux répondre (facultatif) : « oui pour jeudi », « décline poliment »…", "aria-label": "Consigne pour le brouillon" });
+  const o = { ...lireStudio(), consigne: "" };
+  const boite = el("div", { class: "rangee mail studio-rangee", "data-mail": m.id });
   const fermer = () => { brouillonPour = null; rendre(); };
-  const f = el("form", { class: "edition-tache form-brouillon", onsubmit: async (ev) => {
-      ev.preventDefault();
-      f.querySelectorAll("input, button").forEach((x) => { x.disabled = true; });
+  const dessiner = () => {
+    const consigne = el("input", { type: "text", name: "consigne", maxlength: "500", autocomplete: "off", value: o.consigne,
+      placeholder: "Ce que tu veux répondre (facultatif) : « oui pour jeudi », « décline poliment »…", "aria-label": "Consigne pour le brouillon",
+      oninput: (ev) => { o.consigne = ev.target.value; } });
+    const f = el("form", { class: "edition-tache form-brouillon", onsubmit: async (ev) => {
+        ev.preventDefault();
+        f.querySelectorAll("input, button").forEach((x) => { x.disabled = true; });
+        try {
+          await demanderBrouillon(m, o);
+          brouillonPour = null; rendre();
+          avis("Brouillon en préparation pour " + m.de + " : il sera dans Gmail et dans le Studio d'ici 2 à 4 minutes.");
+        } catch (e) {
+          f.querySelectorAll("input, button").forEach((x) => { x.disabled = false; });
+          avis(e instanceof TypeError ? "Pas de connexion. Réessaie." : e.message, true);
+        }
+      }, onkeydown: (ev) => { if (ev.key === "Escape") { ev.preventDefault(); ev.stopPropagation(); fermer(); } } },
+      el("span", { class: "secondaire", style: "grid-column:1/-1;margin:0" }, "Studio de réponse · " + m.de + " · " + m.objet),
+      el("div", { style: "grid-column:1/-1" }, choixStudio(o, () => { dessiner(); boite.querySelector(".form-brouillon input[name=consigne]")?.focus(); })),
+      consigne, el("span"), el("button", { class: "cmd", type: "submit" }, "RÉDIGER"), el("button", { class: "cmd", type: "button", onclick: fermer }, "ANNULER"),
+      el("span", { class: "secondaire", style: "grid-column:1/-1;margin:0" }, "Rédigé par l'IA (Claude Haiku), déposé en brouillon dans Gmail. Rien n'est envoyé : tu relis et tu envoies toi-même."));
+    boite.replaceChildren(el("span", { class: "losange plein" }), f, el("span"));
+  };
+  dessiner();
+  return boite;
+}
+/* Studio de réponse : les brouillons rédigés (14 jours), leur texte modifiable, Régénérer avec un autre ton,
+   les versions précédentes. Modifier ici remplace le texte du brouillon dans Gmail ; l'envoi reste dans Gmail. */
+const studioEdits = {};
+let studioRegen = null;
+function carteStudio(d) {
+  const brouillons = d.hermes.brouillons;
+  const at = lireAttenteBrouillons();
+  for (const [id, x] of Object.entries(at)) {
+    const recu = (brouillons || []).find((b) => b.email_id === id && new Date(b.modifie || b.cree) > new Date(x.t));
+    if (recu || Date.now() - x.t > 864e5) delete at[id];
+  }
+  garderJson("nexus-brouillons-attente", at);
+  const attente = Object.entries(at).map(([id, x]) => el("div", { class: "studio-attente" },
+    el("span", { class: "nt-etat inconnu" }, el("span", { class: "signe" }, "◌")),
+    el("span", null, "En préparation : réponse à " + (x.a || "?") + " · " + x.objet + " (demandé " + ilYa(new Date(x.t).toISOString()) + ")"),
+    Date.now() - x.t > 15 * 6e4 ? el("span", { class: "secondaire" }, " Toujours pas reçu : touche ACTUALISER, ou regarde dans Gmail.") : null));
+  const fiche = (b) => {
+    const ed = studioEdits[b.email_id] ?? b.texte;
+    const zone = el("textarea", { class: "studio-texte", rows: "8", maxlength: "6000", "aria-label": "Texte du brouillon pour " + b.a,
+      oninput: (ev) => { studioEdits[b.email_id] = ev.target.value; const btn = ev.target.closest(".studio-fiche").querySelector(".studio-garder"); if (btn) btn.disabled = ev.target.value.trim() === (b.texte || "").trim(); } }, ed);
+    zone.value = ed;
+    const garder = el("button", { type: "button", class: "nt-btn studio-garder", disabled: ed.trim() === (b.texte || "").trim() ? "" : null, onclick: async (ev) => {
+      const bt = ev.currentTarget; bt.disabled = true;
       try {
-        await lancerTache({ email_id: m.id, action: "brouillon", titre: consigne.value.replace(/\s+/g, " ").trim() }, "mail.yml");
-        brouillonPour = null; rendre();
-        avis("Brouillon en préparation pour " + m.de + " : il sera dans Gmail d'ici une minute.");
-      } catch (e) {
-        f.querySelectorAll("input, button").forEach((x) => { x.disabled = false; });
-        avis(e instanceof TypeError ? "Pas de connexion. Réessaie." : e.message, true);
-      }
-    }, onkeydown: (ev) => { if (ev.key === "Escape") { ev.preventDefault(); ev.stopPropagation(); fermer(); } } },
-    el("span", { class: "secondaire", style: "grid-column:1/-1;margin:0" }, "Réponse à " + m.de + " · " + m.objet),
-    consigne, el("span"), el("button", { class: "cmd", type: "submit" }, "RÉDIGER"), el("button", { class: "cmd", type: "button", onclick: fermer }, "ANNULER"));
-  return el("div", { class: "rangee mail", "data-mail": m.id }, el("span", { class: "losange plein" }), f, el("span"));
+        await lancerTache({ email_id: b.email_id, action: "brouillon_maj", titre: JSON.stringify({ texte: zone.value.slice(0, 6000) }) }, "mail.yml");
+        b.texte = zone.value.trim(); b.edite = true; delete studioEdits[b.email_id];
+        avis("Texte enregistré dans le brouillon Gmail. Rien n'est envoyé."); rendre();
+      } catch (e) { bt.disabled = false; avis(e instanceof TypeError ? "Pas de connexion. Réessaie." : e.message, true); }
+    } }, "Enregistrer dans Gmail");
+    const regen = studioRegen && studioRegen.id === b.email_id ? studioRegen : null;
+    const blocRegen = regen ? el("div", { class: "studio-regen" }, choixStudio(regen.o, () => rendre()),
+      el("input", { type: "text", maxlength: "500", value: regen.o.consigne || "", placeholder: "Nouvelle consigne (facultatif)", "aria-label": "Nouvelle consigne", oninput: (ev) => { regen.o.consigne = ev.target.value; } }),
+      el("div", { class: "studio-actions" },
+        el("button", { type: "button", class: "nt-btn", onclick: async (ev) => {
+          ev.currentTarget.disabled = true;
+          try { await demanderBrouillon({ id: b.email_id, a: b.a, objet: b.objet }, regen.o); studioRegen = null; avis("Nouvelle version demandée : l'ancien brouillon sera remplacé dans Gmail."); rendre(); }
+          catch (e) { ev.currentTarget.disabled = false; avis(e instanceof TypeError ? "Pas de connexion. Réessaie." : e.message, true); }
+        } }, "Rédiger la nouvelle version"),
+        el("button", { type: "button", class: "nt-lien", onclick: () => { studioRegen = null; rendre(); } }, "Annuler"))) : null;
+    const nomTon = (TONS_STUDIO.find(([v]) => v === b.ton) || [0, "ton par défaut"])[1], nomLong = (LONGUEURS_STUDIO.find(([v]) => v === b.longueur) || [0, "longueur par défaut"])[1];
+    return el("div", { class: "studio-fiche", "data-brouillon": b.email_id },
+      el("div", { class: "studio-tete" }, el("strong", null, b.a || "?"), el("span", { class: "secondaire" }, " · " + (b.objet || "(sans objet)")),
+        el("span", { class: "studio-meta" }, nomTon + " · " + nomLong + (b.edite ? " · modifié à la main" : "") + " · " + quand(b.modifie || b.cree))),
+      b.consigne ? el("p", { class: "hx-note", style: "margin:4px 0" }, "Consigne : " + b.consigne) : null,
+      zone,
+      el("div", { class: "studio-actions" }, garder,
+        el("button", { type: "button", class: "nt-btn", onclick: () => { studioRegen = { id: b.email_id, o: { ton: b.ton || lireStudio().ton, longueur: b.longueur || lireStudio().longueur, consigne: b.consigne || "" } }; rendre(); } }, "Régénérer"),
+        lien(LIEN_BROUILLONS_GMAIL, { class: "nt-lien" }, "Relire et envoyer dans Gmail ↗")),
+      blocRegen,
+      (b.versions || []).length ? el("details", { class: "studio-versions" }, el("summary", null, b.versions.length + " version" + (b.versions.length > 1 ? "s" : "") + " précédente" + (b.versions.length > 1 ? "s" : "")),
+        b.versions.map((v, i) => el("div", { class: "studio-version" },
+          el("div", { class: "studio-meta" }, ((TONS_STUDIO.find(([x]) => x === v.ton) || [0, "ton par défaut"])[1]) + " · " + quand(v.cree)),
+          el("pre", null, v.texte || ""),
+          el("button", { type: "button", class: "nt-lien", onclick: () => { studioEdits[b.email_id] = v.texte || ""; rendre(); avis("Texte repris : enregistre-le dans Gmail pour remplacer le brouillon."); } }, "Reprendre ce texte")))) : null);
+  };
+  const corps = brouillons === undefined ? el("div", { class: "nt-vide" }, "Studio non disponible : données d'avant la mise à jour, touche ACTUALISER.")
+    : !brouillons.length && !attente.length ? el("div", { class: "nt-vide" }, "Aucun brouillon sur 14 jours. Sur un mail : B ouvre le Studio (ton, longueur, consigne).")
+    : el("div", null, attente, brouillons.map(fiche));
+  return carte("hermes", "pheme", "Studio de réponse",
+    el("div", { style: "font-size:12px;color:var(--nt-texte-3);margin-top:-4px" }, "Brouillons rédigés par l'IA · jamais envoyés sans toi"),
+    corps,
+    el("div", { class: "nt-carte-pied" }, el("span", { class: "nx-pied-info" }, "Source : brouillons Gmail créés depuis NEXUS"), el("span")));
 }
 /* Favoris (étoile Gmail) : l'état choisi ici s'affiche tout de suite, en attendant le prochain relevé. */
 const lireFavoris = () => lireJson("nexus-mails-favoris", {});
@@ -1624,6 +1714,7 @@ function vueHermes(d) {
     el("p", { class: "aide-gestes" }, "Sur iPhone : balaie une tâche vers la droite pour la cocher, vers la gauche pour la repousser d'un jour. Sur un mail : droite archive, gauche en fait une tâche. Le bouton ⋯ montre toutes les actions."));
 
   const boite = carteBoite(d);
+  const studio = el("div", { id: "studio-reponse" }, carteStudio(d));
 
   const mailsBriefing = d.briefing ? d.briefing.mails.filter((m) => m.genre !== "securite") : [];
   const briefing = carte("hermes", "pheme", "Résumé du briefing",
@@ -1638,7 +1729,7 @@ function vueHermes(d) {
   const nbRelances = relancesDues(d).length;
   return el("div", { class: "hx" },
     barreOngletsModule("hermes", [["tout", "Vue d'ensemble"], ["taches", "Tâches", h.taches.length || null], ["mails", "Mails", h.non_lus || null], ["suivi", "Suivi", nbRelances || null], ["projets", "Projets"], ["contacts", "Contacts"]]),
-    voir("taches", "mails") ? el("div", { class: "hx-grille" + (o === "tout" ? "" : " seul") }, voir("taches") ? taches : null, voir("mails") ? el("div", { class: "nx-colonne" }, boite, briefing) : null) : null,
+    voir("taches", "mails") ? el("div", { class: "hx-grille" + (o === "tout" ? "" : " seul") }, voir("taches") ? taches : null, voir("mails") ? el("div", { class: "nx-colonne" }, boite, studio, briefing) : null) : null,
     voir("suivi") ? el("div", { class: "hx-grille hx-bas" }, el("div", { id: "en-attente" }, carteAttente(d)), el("div", { id: "decisions" }, carteDecisions())) : null,
     voir("suivi") ? el("div", { id: "engagements", style: "margin-top:18px" }, carteEngagements(d)) : null,
     voir("projets") ? el("div", { id: "projets", style: o === "tout" ? "margin-top:18px" : "" }, carteProjets(d)) : null,
