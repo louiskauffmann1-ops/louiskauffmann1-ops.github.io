@@ -731,8 +731,8 @@ test("CHRONOS : cadran interactif (sélection, anneaux, jour suivant, minuit, cr
     assert.match(await page.innerText("#calendrier-chronos .cm-nav"), /Décembre 2026/);
     assert.match(await page.innerText('#calendrier-chronos [data-jour="2026-12-07"]'), /Rendez-vous fictif/);
     assert.match(await page.innerText('#calendrier-chronos [data-jour="2026-12-08"]'), /Événement fictif/);
-    assert.match(await page.getAttribute('#calendrier-chronos [data-jour="2026-12-20"]', "aria-label"), /agenda non disponible/);
-    assert.doesNotMatch(await page.getAttribute('#calendrier-chronos [data-jour="2026-12-10"]', "aria-label"), /agenda non disponible/);
+    assert.match(await page.textContent('#calendrier-chronos [data-jour="2026-12-20"] .nt-saut'), /agenda non disponible/);
+    assert.doesNotMatch(await page.textContent('#calendrier-chronos [data-jour="2026-12-10"] .nt-saut'), /agenda non disponible/);
     await page.click('#calendrier-chronos [data-jour="2026-12-07"]');
     assert.match(await page.innerText("#calendrier-chronos .cm-detail"), /Rendez-vous fictif · CHRONOS/);
     // Vue Année : clic sur janvier → mois de janvier 2027 (point budget du 5).
@@ -2800,5 +2800,34 @@ test("PLOUTOS : placements (mouvements, prix de revient, latente), répartition,
     const cal = await page.evaluate(() => window.Ploutos.calendrier(45));
     assert.ok(cal.some((x) => x.titre === "Impôts · Taxe foncière" && x.date === "2026-12-15" && x.nature === "confirme"));
     assert.deepEqual(erreurs, []);
+  } finally { await navigateur.close(); s.close(); }
+});
+
+test("Qualité : iPhone 390 px sans débordement horizontal dans chaque module, patrimoine sans faux zéro", { skip: !playwright && "Playwright absent" }, async () => {
+  const s = await serveur();
+  const navigateur = await playwright.chromium.launch();
+  try {
+    const cas = [["1", {}], ["2", { "nexus-hermes-onglet": "tout" }], ["2", { "nexus-hermes-onglet": "contacts" }], ["3", { "nexus-chronos-onglet": "tout" }], ["3", { "nexus-chronos-onglet": "temps" }],
+      ["4", {}], ["5", { "nexus-pheme-vue": "fil" }], ["6", { "nexus-ares-onglet": "ensemble" }]];
+    for (const [touche, prefs] of cas) {
+      const page = await navigateur.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+      const erreurs = [];
+      page.on("pageerror", (e) => erreurs.push(e.message));
+      await page.clock.install({ time: new Date(MAINTENANT) });
+      await page.addInitScript(([d, p]) => { window.NEXUS_DEMO = d; sessionStorage.setItem("nexus-demarre", "1"); for (const [k, v] of Object.entries(p)) localStorage.setItem(k, v); }, [donnees(), prefs]);
+      await page.goto(`http://127.0.0.1:${s.address().port}/index.html`);
+      await page.waitForSelector("#appli:not([hidden])");
+      await page.evaluate((t) => document.dispatchEvent(new KeyboardEvent("keydown", { key: t, bubbles: true })), touche);
+      await page.waitForTimeout(400);
+      const onglets = touche === "4" ? ["Budgets", "Comptes"] : [null];
+      for (const o of onglets) {
+        if (o) { await page.click(`.pl-onglet[aria-label="${o}"]`); await page.waitForTimeout(300); }
+        const l = await page.evaluate(() => [document.documentElement.scrollWidth, document.documentElement.clientWidth]);
+        assert.ok(l[0] <= l[1], `module ${touche} ${JSON.stringify(prefs)} ${o || ""} : la page fait ${l[0]} px pour ${l[1]} px`);
+        if (o === "Comptes") assert.match(await page.innerText('.pl-carte:has(.pl-pn) .pl-pn-total'), /non disponible/);
+      }
+      assert.deepEqual(erreurs, []);
+      await page.close();
+    }
   } finally { await navigateur.close(); s.close(); }
 });

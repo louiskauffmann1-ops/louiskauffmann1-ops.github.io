@@ -152,7 +152,7 @@ function dessiner() {
   if (!P.racine) return;
   const pret = P.phase === "pret";
   const nVerif = pret ? Object.values(P.etat.operations).filter((o) => o.aValider).length : 0;
-  const bouton = (id, nom, icone, extra) => el("button", { type: "button", class: "pl-onglet" + (extra || ""), "aria-current": P.onglet === id ? "page" : null, disabled: !pret, onclick: () => aller(id) },
+  const bouton = (id, nom, icone, extra) => el("button", { type: "button", class: "pl-onglet" + (extra || ""), "aria-current": P.onglet === id ? "page" : null, "aria-label": nom, disabled: !pret, onclick: () => aller(id) },
     ICONE(I[icone]), el("span", null, nom), id === "operations" && nVerif ? el("b", { class: "pl-pastille", title: nVerif + " à vérifier" }, String(nVerif)) : null);
   const cote = el("nav", { class: "pl-cote", "aria-label": "Sections de PLOUTOS" },
     el("div", { class: "pl-marque" }, el("span", { class: "pl-logo", "aria-hidden": "true" }, "P"), el("b", null, "Ploutos")),
@@ -518,7 +518,7 @@ function ligneOperation(o) {
 /** Liste virtuelle : seules les lignes visibles existent dans la page (fluide avec des milliers d'opérations). */
 function listeVirtuelle(obtenir) {
   const haut = () => (innerWidth <= 760 ? 74 : 56);
-  const zone = el("div", { class: "pl-liste", role: "table", tabindex: "0" });
+  const zone = el("div", { class: "pl-liste", role: "region", "aria-label": "Opérations", tabindex: "0" });
   const piste = el("div", { class: "pl-piste" });
   zone.append(piste);
   let ops = [], lignes = [], debut = -1, fin = -1;
@@ -535,13 +535,15 @@ function listeVirtuelle(obtenir) {
     for (const t of lignes) if (t.entete) { const r = M.indicateurs(etat, t.ops); Object.assign(t, { n: t.ops.length, depenses: r.depenses.valeur, revenus: r.revenus.valeur }); delete t.ops; }
   }
   const ligneMois = (x) => el("div", { class: "pl-op-mois", role: "row" }, el("b", null, nomMois(x.entete)),
-    el("span", null, x.n + " op. · dépenses ", el("b", null, euros(x.depenses)), " · revenus ", el("b", { class: "positif" }, euros(x.revenus))));
+    el("span", null, x.n + " op.", x.depenses ? [" · dépenses ", el("b", null, euros(x.depenses))] : null, x.revenus ? [" · revenus ", el("b", { class: "positif" }, euros(x.revenus))] : null,
+      !x.depenses && !x.revenus ? " · ni dépense ni revenu (virements internes ou à rapprocher)" : null));
   function peindre(force) {
     const h = haut(), vue = zone.clientHeight || 600;
     const d = Math.max(0, Math.floor(zone.scrollTop / h) - 8), f = Math.min(lignes.length, Math.ceil((zone.scrollTop + vue) / h) + 8);
     if (!force && d === debut && f === fin) return;
     debut = d; fin = f;
     piste.style.height = lignes.length * h + "px";
+    zone.setAttribute("role", lignes.length ? "table" : "region");
     piste.replaceChildren(...lignes.slice(d, f).map((o, i) => { const r = o.entete ? ligneMois(o) : ligneOperation(o); r.style.top = (d + i) * h + "px"; r.style.height = h + "px"; return r; }));
   }
   zone.addEventListener("scroll", () => requestAnimationFrame(() => peindre(false)), { passive: true });
@@ -993,7 +995,7 @@ function cartePatrimoineNet(etat) {
   return carte(now.complet ? "Patrimoine net" : "Patrimoine (partiel)",
     puce(now.complet ? "Complet" : "Partiel", now.complet ? "vert" : "miel", now.complet ? "Tous les comptes, actifs et crédits suivis ont une valeur." : "Il manque : " + now.manques.join(", ") + ". Ce n'est donc pas un patrimoine net."),
     el("div", { class: "pl-pn" },
-      el("div", { class: "pl-pn-total" }, el("b", { class: "pl-montant" }, euros(now.net)),
+      el("div", { class: "pl-pn-total" }, now.plusAncienne ? el("b", { class: "pl-montant" }, euros(now.net)) : el("b", { class: "pl-montant pl-doux" }, "non disponible"),
         el("span", { class: "pl-doux" }, now.plusAncienne ? "valeur la plus ancienne : " + dateCourte(now.plusAncienne) : "aucune valeur connue"),
         now.complet ? null : el("span", { class: "pl-encart miel" }, "Partiel : il manque " + now.manques.join(", ") + ".")),
       el("dl", { class: "pl-calcul" },
@@ -1002,7 +1004,7 @@ function cartePatrimoineNet(etat) {
         ...ligne("Investissements", "investissements", "Actions et ETF, dernière valeur saisie"),
         ...ligne("Autres actifs", "autres", "Assurance vie, immobilier, autres"),
         ...ligne("− Capital restant dû", "dettes", "Calculé d'après les contrats de crédit saisis", -1),
-        el("dt", null, el("b", null, now.complet ? "= Patrimoine net" : "= Total partiel")), el("dd", null, el("b", null, euros(now.net))))),
+        el("dt", null, el("b", null, now.complet ? "= Patrimoine net" : "= Total partiel")), el("dd", null, el("b", null, now.plusAncienne ? euros(now.net) : "non disponible")))),
     graphe ? el("div", null, graphe, el("p", { class: "pl-doux" }, "Fin de chaque mois, 12 mois. Point creux = valeur partielle (survole-le pour savoir ce qui manque). Les comptes sont repris de leur historique recalé sur les relevés, les actifs à leur dernière valeur connue à cette date.")) : el("p", { class: "pl-doux" }, "Historique non disponible : il faut au moins deux fins de mois avec des valeurs."));
 }
 
@@ -1232,17 +1234,18 @@ function vueEpargne() {
   const annee = M.indicateurs(etat, M.opsPeriode(etat, ops, auj.slice(0, 4) + "-01-01", auj.slice(0, 4) + "-12-31"));
   const soldes = comptes.map((c) => ({ c, s: M.solde(etat, c.id, auj) }));
   const total = soldes.reduce((t, x) => t + (x.s && x.s.montant || 0), 0);
+  const connus = soldes.filter((x) => x.s && x.s.montant != null).length, suivie = opsEp.length > 0;
   if (!comptes.length) return el("div", { class: "pl-pile" }, carte("Épargne", null, el("p", { class: "pl-doux" }, "Aucun compte d'épargne suivi.")), carteObjectifs(etat, auj));
   return el("div", { class: "pl-pile" },
     el("section", { class: "pl-hero" }, el("div", { class: "pl-hero-gauche" },
       el("div", { class: "pl-hero-tete" }, el("span", null, "Épargne"), soldes[0] && soldes[0].s ? puceStatut(soldes[0].s.statut, soldes[0].s.date) : null),
-      el("div", { class: "pl-hero-montant" }, euros(total)),
-      el("p", { class: "pl-doux" }, comptes.map((c) => c.nom).join(", "))),
+      el("div", { class: "pl-hero-montant" + (connus ? "" : " pl-doux") }, connus ? euros(total) : "non disponible"),
+      el("p", { class: "pl-doux" }, comptes.map((c) => c.nom).join(", ") + (!connus ? " · aucun solde connu : importe un relevé ou saisis un solde" : connus < comptes.length ? " · total partiel : un compte sans solde n'est pas compté" : ""))),
       el("div", { class: "pl-kpis deux" },
         el("button", { type: "button", class: "pl-kpi", onclick: () => justifier("Mis de côté · " + auj.slice(0, 4), annee.misDeCote.ids, FORMULES.misDeCote) },
-          el("span", { class: "pl-kpi-nom" }, "Mis de côté en " + auj.slice(0, 4)), el("b", { class: "pl-montant lilas" }, euros(annee.misDeCote.valeur, { signe: true })), el("span", { class: "pl-justifier" }, "Justifier ", ICONE(I.fleche))),
+          el("span", { class: "pl-kpi-nom" }, "Mis de côté en " + auj.slice(0, 4)), el("b", { class: "pl-montant lilas" }, suivie ? euros(annee.misDeCote.valeur, { signe: true }) : "non disponible"), el("span", { class: "pl-justifier" }, "Justifier ", ICONE(I.fleche))),
         el("button", { type: "button", class: "pl-kpi", onclick: () => justifier("Intérêts · " + auj.slice(0, 4), annee.interets.ids, "Intérêts versés sur l'épargne, comptés en revenus.") },
-          el("span", { class: "pl-kpi-nom" }, "Intérêts " + auj.slice(0, 4)), el("b", { class: "pl-montant positif" }, euros(annee.interets.valeur)), el("span", { class: "pl-justifier" }, "Justifier ", ICONE(I.fleche))))),
+          el("span", { class: "pl-kpi-nom" }, "Intérêts " + auj.slice(0, 4)), el("b", { class: "pl-montant positif" }, suivie ? euros(annee.interets.valeur) : "non disponible"), el("span", { class: "pl-justifier" }, "Justifier ", ICONE(I.fleche))))),
     carte("Mis de côté, mois par mois", el("span", { class: "pl-doux" }, "versements − retraits + intérêts"), graphiqueMois(mois, { series: [["misDeCote", "Mis de côté", "var(--pl-lilas)"]] })),
     carte("Mouvements de l'épargne", el("button", { type: "button", class: "pl-lien", onclick: () => aller("operations", { compte: comptes[0].id, periode: "tout", cible: "" }) }, "Tout voir"),
       el("div", { class: "pl-recentes" }, opsEp.sort((a, b) => b.dateValeur.localeCompare(a.dateValeur)).slice(0, 8).map(ligneCompacte))),

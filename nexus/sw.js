@@ -1,7 +1,7 @@
 // NEXUS : garde la page en cache pour l'ouvrir hors connexion, toujours en version fraîche si le réseau répond.
-const CACHE = "nexus-v84";
-const FICHIERS = ["./", "index.html", "manifest.webmanifest", "icone.svg", "icone-180.png", "icone-192.png", "icone-512.png", "console.css?v=1", "console.js?v=5", "noir-tech.css?v=3", "console-noir.css?v=56",
-  "ploutos.css?v=17", "ploutos-moteur.js?v=15", "ploutos-coffre.js?v=6", "ploutos-simulateur.js?v=2", "ploutos.js?v=20", "ares-carte.js?v=1", "ares-ombre-face.webp?v=1", "ares-ombre-dos.webp?v=1", "ares-moteur.js?v=3", "contacts-moteur.js?v=1", "chronos-dispo.js?v=2", "regles-moteur.js?v=1", "pheme-monde.js?v=1", "pheme-monde.json?v=1"];
+const CACHE = "nexus-v85";
+const FICHIERS = ["./", "index.html", "manifest.webmanifest", "icone.svg", "icone-180.png", "icone-192.png", "icone-512.png", "console.css?v=1", "console.js?v=6", "noir-tech.css?v=3", "console-noir.css?v=57",
+  "ploutos.css?v=18", "ploutos-moteur.js?v=15", "ploutos-coffre.js?v=6", "ploutos-simulateur.js?v=2", "ploutos.js?v=22", "ares-carte.js?v=1", "ares-ombre-face.webp?v=1", "ares-ombre-dos.webp?v=1", "ares-moteur.js?v=3", "contacts-moteur.js?v=1", "chronos-dispo.js?v=2", "regles-moteur.js?v=1", "pheme-monde.js?v=1", "pheme-monde.json?v=1"];
 
 self.addEventListener("install", (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FICHIERS)).then(() => self.skipWaiting()));
