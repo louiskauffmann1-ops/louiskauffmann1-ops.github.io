@@ -649,7 +649,7 @@ kbd {
 }
 </style>
 <link rel="stylesheet" href="noir-tech.css?v=3">
-<link rel="stylesheet" href="console-noir.css?v=47">
+<link rel="stylesheet" href="console-noir.css?v=48">
 </head>
 <body>
 <div class="ambiance" aria-hidden="true"><div class="balayage"></div>
@@ -1658,7 +1658,7 @@ function ligneTache(t) {
   const plus = t.id ? el("button", { class: "plus-actions", type: "button", "aria-label": "Actions : " + t.titre, onclick: () => feuilleTache(t) }, "⋯") : null;
   return el("div", { class: "rangee tache", "data-tache": t.id || "" },
     el("button", { class: "case", type: "button", title: "Marquer comme faite", "aria-label": "Marquer comme faite : " + t.titre, onclick: (ev) => cocher(t, ev.currentTarget) }),
-    (t.lien ? (...x) => lien(t.lien, ...x) : (...x) => el("span", ...x))({ class: "principal" }, t.titre, el("span", { class: "secondaire" }, (t.quand ? t.quand.toLowerCase() : "sans échéance") + (t.manuelle ? " · ajoutée à la main" : "")),
+    (t.lien ? (...x) => lien(t.lien, ...x) : (...x) => el("span", ...x))({ class: "principal" }, t.titre, el("span", { class: "secondaire" }, (t.quand ? t.quand.toLowerCase() : "sans échéance") + (t.manuelle ? " · ajoutée à la main" : "") + etiquettesTache(t)),
       t.manuelle && t.id ? badgeEspace(espaceTache(t), (v) => { const m2 = espacesTaches(); if (v) m2[t.id] = v; else delete m2[t.id]; garderJson("nexus-espaces-taches", m2); rendre(); }, "la tâche " + t.titre) : null),
     el("span", { class: "fin-mail" }, el("span", { class: "actions-mail" }, actions),
       el("span", { class: "echeance" }, el("span", { class: "temps" }, restant == null ? "—" : t.retard ? "RETARD" : restant === 0 ? "JOUR J" : "J-" + restant),
@@ -1720,6 +1720,7 @@ function appliquerFaites(d) {
   appliquerEvenements(d);
   appliquerAjoutees(d);
   appliquerModifiees(d);
+  appliquerDetails(d);
   appliquerMails(d);
   const faites = lireFaites(), ids = new Set(d.hermes.taches.map((t) => t.id));
   for (const id of Object.keys(faites)) if (!ids.has(id) || Date.now() - faites[id] > 864e5) delete faites[id];
@@ -2121,7 +2122,119 @@ async function cocher(t, bouton) {
 /* HERMÈS en NOIR TECH : tes tâches à gauche (trois vues sur la même liste : Toutes, Aujourd'hui, Échéances),
    la boîte de réception à droite avec des filtres par libellé, puis le résumé du briefing et le bilan.
    Touche V : vue suivante. Pas d'IA ici en dehors de ce qui existait (brouillon B, tri du briefing). */
-const VUES_TACHES = [["toutes", "Toutes"], ["aujourdhui", "Aujourd'hui"], ["echeances", "Échéances"], ["priorites", "Priorités"]];
+const VUES_TACHES = [["toutes", "Toutes"], ["aujourdhui", "Aujourd'hui"], ["echeances", "Échéances"], ["priorites", "Priorités"], ["kanban", "Kanban"], ["calendrier", "Calendrier"], ["attente", "En attente"]];
+/* Détails d'une tâche (spec 5.8) : description, durée estimée, catégorie, récurrence, statut, et l'historique
+   tenu par olympe. Envoyé au workflow « Tâche faite » (action details) ; en attendant les nouvelles données,
+   le changement est gardé sur l'appareil (nexus-details-taches) et appliqué. */
+const STATUTS_TACHE = [["a_faire", "À faire"], ["en_cours", "En cours"], ["en_attente", "En attente"]];
+const RECURRENCES_TACHE = [["", "Aucune"], ["quotidienne", "Chaque jour"], ["hebdomadaire", "Chaque semaine"], ["mensuelle", "Chaque mois"]];
+const CHAMPS_DETAILS = ["description", "duree", "categorie", "recurrence", "statut"];
+const valeurDetail = (t, k) => k === "statut" ? t.statut || "a_faire" : k === "duree" ? t.duree || null : t[k] || "";
+function appliquerDetails(d) {
+  const x = lireJson("nexus-details-taches", {});
+  for (const [id, m] of Object.entries(x)) {
+    const t = d.hermes.taches.find((y) => y.id === id);
+    if (!t || Date.now() - m.t > 864e5 || Object.entries(m.d).every(([k, v]) => valeurDetail(t, k) === v)) { delete x[id]; continue; }
+    Object.assign(t, m.d);
+  }
+  garderJson("nexus-details-taches", x);
+}
+async function changerDetails(t, changes, texte) {
+  const avant = Object.fromEntries(Object.keys(changes).map((k) => [k, valeurDetail(t, k)]));
+  if (Object.entries(changes).every(([k, v]) => avant[k] === v)) return true;
+  if (changes.recurrence && !t.echeance) { avis("Une tâche récurrente a besoin d'une échéance : ajoute-la d'abord (M).", true); return false; }
+  const envoyer = (v) => lancerTache({ email_id: t.id, action: "details", details: JSON.stringify(v) });
+  const garder = (v) => { const x = lireJson("nexus-details-taches", {}); x[t.id] = { d: { ...((x[t.id] || {}).d || {}), ...v }, t: Date.now() }; garderJson("nexus-details-taches", x); Object.assign(t, v); };
+  try { await envoyer(changes); } catch (e) { avis(e instanceof TypeError ? "Pas de connexion. Réessaie." : e.message, true); return false; }
+  garder(changes);
+  proposerAnnulation(texte || "Tâche mise à jour : " + t.titre, async () => { await envoyer(avant); garder(avant); rendre(); });
+  rendre();
+  return true;
+}
+function ouvrirDetailsTache(t) {
+  const fermer = () => { voile.remove(); };
+  const desc = el("textarea", { maxlength: 500, rows: 3, "aria-label": "Description" }, t.description || "");
+  const duree = el("input", { type: "number", min: 1, max: 1440, value: t.duree || "", "aria-label": "Durée estimée en minutes" });
+  const cat = el("input", { type: "text", maxlength: 40, value: t.categorie || "", "aria-label": "Catégorie", list: "categories-taches" });
+  const cats = [...new Set(donnees.hermes.taches.map((x) => x.categorie).filter(Boolean))].sort();
+  const rec = el("select", { "aria-label": "Récurrence" }, RECURRENCES_TACHE.map(([v, n]) => el("option", { value: v, selected: (t.recurrence || "") === v }, n)));
+  const statut = el("select", { "aria-label": "Statut" }, STATUTS_TACHE.map(([v, n]) => el("option", { value: v, selected: (t.statut || "a_faire") === v }, n)));
+  const histo = (t.historique || []).slice().reverse();
+  const f = el("form", { class: "td-form", onsubmit: async (ev) => {
+      ev.preventDefault();
+      const d = Number(duree.value);
+      if (duree.value && !(Number.isInteger(d) && d >= 1 && d <= 1440)) return avis("Durée : un nombre entier de minutes, de 1 à 1440.", true);
+      const changes = {};
+      const v = { description: desc.value.replace(/\s+/g, " ").trim(), duree: duree.value ? d : null, categorie: cat.value.replace(/\s+/g, " ").trim(), recurrence: rec.value, statut: statut.value };
+      for (const k of CHAMPS_DETAILS) if (v[k] !== valeurDetail(t, k)) changes[k] = v[k];
+      if (await changerDetails(t, changes)) fermer();
+    }, onkeydown: (ev) => { if (ev.key === "Escape") { ev.preventDefault(); ev.stopPropagation(); fermer(); } } },
+    el("label", null, "Description", desc),
+    el("div", { class: "td-ligne" }, el("label", null, "Durée estimée (min)", duree), el("label", null, "Catégorie", cat, el("datalist", { id: "categories-taches" }, cats.map((c) => el("option", { value: c }))))),
+    el("div", { class: "td-ligne" }, el("label", null, "Statut", statut), el("label", null, "Récurrence", rec)),
+    el("p", { class: "td-note" }, t.echeance ? "Récurrence : quand tu coches la tâche, la suivante est créée avec l'échéance suivante." : "Pas d'échéance : la récurrence demande une date (M pour en ajouter une)."),
+    el("div", { class: "td-boutons" }, el("button", { class: "nt-btn", type: "submit" }, "Enregistrer"), el("button", { class: "nt-lien", type: "button", onclick: fermer }, "Annuler")),
+    el("h3", { class: "td-h" }, "Historique"),
+    histo.length ? el("ul", { class: "td-histo" }, histo.map((h) => el("li", null, el("span", null, fmtJour.format(new Date(h.date + "T12:00:00"))), " ", h.quoi)))
+      : el("p", { class: "td-note" }, "Rien de noté pour l'instant" + (t.creee ? " (créée le " + fmtJour.format(new Date(t.creee + "T12:00:00")) + ")" : "") + "."));
+  const voile = el("div", { class: "voile", onclick: (ev) => { if (ev.target === voile) fermer(); } },
+    el("div", { class: "fenetre", role: "dialog", "aria-modal": "true", "aria-label": "Détails : " + t.titre },
+      el("div", { class: "fenetre-tete" }, el("b", null, "DÉTAILS DE LA TÂCHE"), el("button", { class: "cmd", type: "button", "aria-label": "Fermer", onclick: fermer }, "✕")),
+      el("p", { class: "td-titre" }, t.titre, t.lien ? el("span", null, " · ", lien(t.lien, null, "mail source")) : null), f));
+  document.body.append(voile);
+  desc.focus();
+}
+function etiquettesTache(t) {
+  const duree = (m) => m < 60 ? m + " min" : Math.floor(m / 60) + " h" + (m % 60 ? " " + String(m % 60).padStart(2, "0") : "");
+  const x = [t.duree ? duree(t.duree) : null, t.categorie || null, t.recurrence ? (RECURRENCES_TACHE.find(([v]) => v === t.recurrence) || [, ""])[1].toLowerCase() : null,
+    t.statut && t.statut !== "a_faire" ? STATUTS_TACHE.find(([v]) => v === t.statut)[1].toLowerCase() : null].filter(Boolean);
+  return x.length ? " · " + x.join(" · ") : "";
+}
+function kanbanTaches(taches) {
+  return el("div", null, el("div", { class: "hx-colonnes hx-kanban" }, STATUTS_TACHE.map(([v, nom], i) => {
+    const ts = taches.filter((t) => (t.statut || "a_faire") === v);
+    return el("div", { class: "hx-colonne", "data-statut": v, style: `--t:${["var(--nt-titane)", "var(--nt-hermes)", "var(--nt-alerte)"][i]}` },
+      el("div", { class: "hx-colonne-tete" }, el("span", null, nom), el("span", { class: "n" }, String(ts.length))),
+      ts.length ? el("ul", { class: "liste" }, ts.map((t) => el("li", { class: "hx-kb" }, ligneTache(t),
+        el("div", { class: "hx-kb-actions" }, STATUTS_TACHE.filter(([w]) => w !== v).map(([w, n]) =>
+          el("button", { type: "button", class: "nt-lien", onclick: () => changerDetails(t, { statut: w }, n + " : " + t.titre) }, "→ " + n)),
+          el("button", { type: "button", class: "nt-lien", onclick: () => ouvrirDetailsTache(t) }, "Détails")))))
+        : el("div", { class: "hx-vide" }, "Rien"));
+  })), el("p", { class: "hx-note" }, "Le statut est le même dans toutes les vues. Une tâche cochée sort du tableau."));
+}
+let moisTaches = 0;
+function calendrierTaches(taches) {
+  const auj = jourParis(new Date()), base = new Date(auj.slice(0, 7) + "-01T12:00:00Z");
+  base.setUTCMonth(base.getUTCMonth() + moisTaches);
+  const ym = base.toISOString().slice(0, 7), premier = jourSemaine(ym + "-01"), nb = new Date(Date.UTC(+ym.slice(0, 4), +ym.slice(5, 7), 0)).getUTCDate();
+  const parJour = {};
+  for (const t of taches) if (t.echeance && t.echeance.startsWith(ym)) (parJour[t.echeance] ||= []).push(t);
+  const sans = taches.filter((t) => !t.echeance), autres = taches.filter((t) => t.echeance && !t.echeance.startsWith(ym)).length;
+  const cases = [];
+  for (let i = 1; i < premier; i++) cases.push(el("div", { class: "hx-cal-case vide", "aria-hidden": "true" }));
+  for (let j = 1; j <= nb; j++) {
+    const iso = ym + "-" + String(j).padStart(2, "0"), ts = parJour[iso] || [];
+    cases.push(el("div", { class: "hx-cal-case" + (iso === auj ? " aujourdhui" : "") + (iso < auj && ts.length ? " retard" : ""), "aria-label": fmtJourLong.format(new Date(iso + "T12:00:00")) + " : " + (ts.length ? ts.map((t) => t.titre).join(", ") : "rien") },
+      el("span", { class: "hx-cal-n" }, String(j)),
+      ts.map((t) => el("button", { type: "button", class: "hx-cal-t", title: t.titre + etiquettesTache(t), onclick: () => ouvrirDetailsTache(t) }, t.titre))));
+  }
+  const nomMois = new Intl.DateTimeFormat("fr-FR", { month: "long", year: "numeric", timeZone: "UTC" }).format(base);
+  const nav = (n) => { moisTaches = n; rendre(); };
+  return el("div", null,
+    el("div", { class: "hx-cal-nav" }, el("button", { type: "button", class: "nt-lien", onclick: () => nav(moisTaches - 1), "aria-label": "Mois précédent" }, "‹"),
+      el("b", null, nomMois.replace(/^./, (c) => c.toUpperCase())), el("button", { type: "button", class: "nt-lien", onclick: () => nav(moisTaches + 1), "aria-label": "Mois suivant" }, "›"),
+      moisTaches ? el("button", { type: "button", class: "nt-lien", onclick: () => nav(0) }, "Ce mois-ci") : null),
+    el("div", { class: "hx-cal" }, ["lun.", "mar.", "mer.", "jeu.", "ven.", "sam.", "dim."].map((j) => el("div", { class: "hx-cal-jour", "aria-hidden": "true" }, j)), cases),
+    el("p", { class: "hx-note" }, (sans.length ? sans.length + " tâche" + (sans.length > 1 ? "s" : "") + " sans échéance (vue Toutes). " : "") + (autres ? autres + " avec une échéance un autre mois." : "")));
+}
+function attenteTaches(d, taches) {
+  const ts = taches.filter((t) => t.statut === "en_attente"), fils = etatsAttente(d).filter((x) => x.statut !== "clos");
+  return el("div", null,
+    ts.length ? liste(ts, "", ligneTache) : el("div", { class: "nt-vide" }, "Aucune tâche en attente.", el("span", { class: "sous" }, "Passe une tâche en « En attente » dans ses détails ou dans le Kanban.")),
+    el("p", { class: "hx-note" }, fils.length ? fils.length + " mail" + (fils.length > 1 ? "s" : "") + " envoyé" + (fils.length > 1 ? "s" : "") + " suivi" + (fils.length > 1 ? "s" : "") + " dans « En attente de » " : "Aucun mail suivi dans « En attente de ». ",
+      el("button", { type: "button", class: "nt-lien", onclick: () => $("en-attente")?.scrollIntoView({ block: "start" }) }, "Voir")));
+}
+
 /* Matrice d'Eisenhower : « importante » est choisi par Louis (étoile, touche I), « urgente » vient de l'échéance
    (en retard, aujourd'hui ou demain). Le choix part dans etat/taches.json ; en attendant, il est gardé sur l'appareil. */
 function lireImportantes() { try { return JSON.parse(localStorage.getItem("nexus-importantes") || "{}"); } catch { return {}; } }
@@ -2191,6 +2304,12 @@ function vueHermes(d) {
     corpsTaches = el("div", { class: "hx-colonnes" }, cols.map(([k, nom, teinte]) => el("div", { class: "hx-colonne", style: `--t:${teinte}` },
       el("div", { class: "hx-colonne-tete" }, el("span", null, nom), el("span", { class: "n" }, String(par[k].length))),
       par[k].length ? el("ul", { class: "liste" }, par[k].map((t) => el("li", null, ligneTache(t)))) : el("div", { class: "hx-vide" }, "Rien"))));
+  } else if (vueTaches === "kanban") {
+    corpsTaches = h.taches.length ? kanbanTaches(h.taches) : el("div", { class: "nt-vide" }, "Aucune tâche ouverte.");
+  } else if (vueTaches === "calendrier") {
+    corpsTaches = calendrierTaches(h.taches);
+  } else if (vueTaches === "attente") {
+    corpsTaches = attenteTaches(d, h.taches);
   } else if (vueTaches === "priorites") {
     corpsTaches = h.taches.length ? matriceTaches(h.taches) : el("div", { class: "nt-vide" }, "Aucune tâche ouverte.");
   } else if (vueTaches === "aujourdhui") {
@@ -2201,7 +2320,7 @@ function vueHermes(d) {
     corpsTaches = liste(h.taches, "Rien à traiter. Ajoute une tâche ci-dessus, ou elles arriveront avec le briefing du matin.", ligneTache);
   }
   const taches = carte("hermes", "taches", "Tâches",
-    el("div", { class: "hx-barre" }, segment(VUES_TACHES.map(([v, nom]) => [v, nom, v === "toutes" ? h.taches.length : v === "aujourdhui" ? duJour.length : null]), vueTaches, changerVueTaches, "Vue des tâches"),
+    el("div", { class: "hx-barre" }, segment(VUES_TACHES.map(([v, nom]) => [v, nom, v === "toutes" ? h.taches.length : v === "aujourdhui" ? duJour.length : v === "attente" ? h.taches.filter((t) => t.statut === "en_attente").length || null : null]), vueTaches, changerVueTaches, "Vue des tâches"),
       el("span", { class: "hx-astuce" }, el("kbd", null, "V"), " change de vue")),
     formNouvelleTache(), corpsTaches,
     el("p", { class: "hx-note" }, "Coche une tâche quand elle est faite : celles qui viennent d'un mail se ferment aussi dans Gmail. J/K pour choisir, X cocher, P repousser, M modifier."),
@@ -5899,6 +6018,7 @@ function feuilleTache(t) {
     { texte: "+1 jour", faire: () => repousser(t, 1) },
     { texte: "+1 semaine", faire: () => repousser(t, 7) },
     { texte: "Modifier le titre ou l'échéance", faire: () => ouvrirEdition(t) },
+    { texte: "Détails (durée, catégorie, statut, récurrence, historique)", faire: () => ouvrirDetailsTache(t) },
     { texte: estImportante(t) ? "☆  Retirer l'importance" : "★  Marquer importante", faire: () => basculerImportante(t) },
     { texte: "Planifier aujourd'hui (CHRONOS)", faire: () => { tachePlanifiee = t.id; aller("chronos"); setTimeout(() => document.querySelector(".grille-plan")?.scrollIntoView({ block: "center" }), 60); } },
     t.lien ? { texte: "Ouvrir le mail", lien: t.lien } : null,

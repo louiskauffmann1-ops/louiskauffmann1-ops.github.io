@@ -147,6 +147,8 @@ test("console : ouverture, raccourcis et fraîcheur", { skip: !playwright && "Pl
     await page.waitForSelector('[data-quadrant="faire"] .rangee.tache');
     assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem("nexus-importantes")).t1.v), true);
     await page.keyboard.press("v");
+    assert.match(await vue(), /^Kanban/);
+    for (let i = 0; i < 3; i++) await page.keyboard.press("v");
     assert.match(await vue(), /^Toutes/);
     await page.getByRole("tab", { name: /Non lus/ }).click();
     assert.equal(await page.locator(".hx .rangee.mail").count(), 1);
@@ -682,6 +684,57 @@ test("Accueil personnalisable : ajouter, déplacer, étendre, retirer, rétablir
     await navigateur.close();
     s.close();
   }
+});
+
+test("HERMÈS : détails d'une tâche, Kanban, Calendrier et En attente", { skip: !playwright && "Playwright absent" }, async () => {
+  const s = await serveur();
+  const navigateur = await playwright.chromium.launch();
+  try {
+    const page = await navigateur.newPage({ viewport: { width: 1440, height: 900 } });
+    const erreurs = [];
+    page.on("pageerror", (e) => erreurs.push(e.message));
+    await page.clock.install({ time: new Date(MAINTENANT) });
+    const d = donnees();
+    d.hermes.taches[0].historique = [{ date: "2026-12-01", quoi: "créée" }];
+    await page.addInitScript((x) => { window.NEXUS_DEMO = x; sessionStorage.setItem("nexus-demarre", "1"); localStorage.setItem("nexus-vue-taches", "kanban"); }, d);
+    await page.goto(`http://127.0.0.1:${s.address().port}/index.html`);
+    await page.waitForSelector("#appli:not([hidden])");
+    await page.keyboard.press("2");
+    await page.waitForSelector(".hx-segment");
+    await page.evaluate(() => [...document.querySelectorAll(".hx-segment button")].find((b) => /^Kanban/.test(b.textContent)).click());
+    await page.waitForSelector(".hx-kanban");
+    const n = d.hermes.taches.length;
+    assert.equal(await page.locator('.hx-kanban [data-statut="a_faire"] .rangee.tache').count(), n, "sans statut = à faire");
+    const t0 = d.hermes.taches[0];
+    await page.locator('.hx-kanban [data-statut="a_faire"] .hx-kb').first().locator('button:has-text("→ En cours")').click();
+    await page.waitForSelector('.hx-kanban [data-statut="en_cours"] .rangee.tache');
+    const garde = await page.evaluate(() => JSON.parse(localStorage.getItem("nexus-details-taches")));
+    assert.equal(garde[Object.keys(garde)[0]].d.statut, "en_cours");
+
+    // Détails : durée, catégorie, statut en attente ; l'historique est affiché.
+    await page.locator('.hx-kanban [data-statut="en_cours"] .hx-kb button:has-text("Détails")').click();
+    await page.waitForSelector(".td-form");
+    assert.match(await page.innerText(".td-histo"), /créée/);
+    await page.fill('.td-form input[aria-label="Durée estimée en minutes"]', "90");
+    await page.fill('.td-form input[aria-label="Catégorie"]', "Admin");
+    await page.selectOption('.td-form select[aria-label="Statut"]', "en_attente");
+    await page.click('.td-form button:has-text("Enregistrer")');
+    await page.waitForSelector(".td-form", { state: "detached" });
+    assert.match(await page.innerText('.hx-kanban [data-statut="en_attente"]'), /1 h 30 · Admin · en attente/);
+
+    // En attente : la tâche y figure ; Calendrier : les tâches avec échéance ce mois-ci.
+    await page.evaluate(() => [...document.querySelectorAll(".hx-segment button")].find((b) => /^En attente/.test(b.textContent)).click());
+    assert.equal(await page.locator(".hx .rangee.tache").count(), 1);
+    await page.evaluate(() => [...document.querySelectorAll(".hx-segment button")].find((b) => /^Calendrier/.test(b.textContent)).click());
+    await page.waitForSelector(".hx-cal");
+    assert.match(await page.innerText(".hx-cal-nav"), /Décembre 2026/);
+    const avecEcheance = d.hermes.taches.filter((t) => t.echeance && t.echeance.startsWith("2026-12")).length;
+    assert.equal(await page.locator(".hx-cal-t").count(), avecEcheance);
+    await page.click('.hx-cal-nav button[aria-label="Mois suivant"]');
+    assert.match(await page.innerText(".hx-cal-nav"), /Janvier 2027/);
+    assert.equal(t0.id.length > 0, true);
+    assert.deepEqual(erreurs, []);
+  } finally { await navigateur.close(); s.close(); }
 });
 
 test("HERMÈS : En attente de (suivre, relance due, répondu) et journal des décisions", { skip: !playwright && "Playwright absent" }, async () => {
