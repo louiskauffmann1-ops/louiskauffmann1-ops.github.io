@@ -691,6 +691,61 @@ test("Accueil personnalisable : ajouter, déplacer, étendre, retirer, rétablir
   }
 });
 
+test("CHRONOS : cadran interactif (sélection, anneaux, jour suivant, minuit, créneau libre)", { skip: !playwright && "Playwright absent" }, async () => {
+  const s = await serveur();
+  const navigateur = await playwright.chromium.launch();
+  try {
+    const page = await navigateur.newPage({ viewport: { width: 1440, height: 900 } });
+    const erreurs = [];
+    page.on("pageerror", (e) => erreurs.push(e.message));
+    await page.clock.install({ time: new Date(MAINTENANT) });
+    const d = donnees();
+    d.chronos.aujourdhui.push({ titre: "Nuit fictive", jour: "lun. 7 déc.", date: "2026-12-07", horaire: "23:00 – 01:00 (+1 j)", lieu: "", debut: "2026-12-07T23:00:00+01:00", fin: "2026-12-08T01:00:00+01:00", journee_entiere: false });
+    await page.addInitScript((x) => { window.NEXUS_DEMO = x; sessionStorage.setItem("nexus-demarre", "1");
+      localStorage.setItem("nexus-focus-historique", JSON.stringify([{ debut: "2026-12-07T09:00:00+01:00", fin: "2026-12-07T09:50:00+01:00", prevue: 50, effective: 45, tache: "", issue: "terminee" }])); }, d);
+    await page.goto(`http://127.0.0.1:${s.address().port}/index.html`);
+    await page.waitForSelector("#appli:not([hidden])");
+    await page.keyboard.press("3");
+    await page.waitForSelector("#cadran-24 .cd-svg");
+    assert.equal(await page.locator('#cadran-24 [data-sel^="e"]').count(), 2);
+    assert.equal(await page.locator('#cadran-24 [data-sel^="m"]').count(), 1, "session focus mesurée");
+    assert.equal(await page.locator('#cadran-24 [data-sel^="l"]').count(), 2, "libre 15 h-16 h et 17 h-21 h");
+    await page.locator('#cadran-24 [data-sel="e0"]').click();
+    assert.match(await page.innerText("#cadran-24 .cd-detail"), /Rendez-vous fictif[\s\S]*16:00 – 17:00[\s\S]*Modifier dans Google Agenda/);
+    // Créneau libre → remplit le formulaire, ne crée rien.
+    await page.locator('#cadran-24 [data-sel^="l"]').first().click();
+    await page.click('#cadran-24 button:has-text("Créer un événement ici")');
+    assert.equal(await page.inputValue('#nouvel-evenement input[type="date"]'), "2026-12-07");
+    assert.equal(await page.inputValue('#nouvel-evenement input[type="time"]'), "15:00");
+    // Anneau mesuré masqué, gardé sur l'appareil.
+    await page.click('#cadran-24 .cd-anneaux label:has-text("Mesuré") input');
+    assert.equal(await page.locator('#cadran-24 [data-sel^="m"]').count(), 0);
+    assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem("nexus-cadran-anneaux")).mesure), false);
+    // Jour suivant : l'événement de la veille continue jusqu'à 1 h, puis l'événement du 8.
+    await page.click('#cadran-24 button[aria-label="Jour suivant"]');
+    assert.match(await page.innerText("#cadran-24 .cd-nav"), /mardi 8 décembre/);
+    assert.equal(await page.locator('#cadran-24 [data-sel^="e"]').count(), 2);
+    await page.click("#cadran-24 .cd-texte summary");
+    assert.match(await page.innerText("#cadran-24 .cd-texte"), /Nuit fictive \(depuis la veille\)[\s\S]*Événement fictif/);
+    // Vue Mois : décembre 2026, rendez-vous du 7 et événement du 8 ; hors période lue = agenda non disponible.
+    assert.match(await page.innerText("#calendrier-chronos .cm-nav"), /Décembre 2026/);
+    assert.match(await page.innerText('#calendrier-chronos [data-jour="2026-12-07"]'), /Rendez-vous fictif/);
+    assert.match(await page.innerText('#calendrier-chronos [data-jour="2026-12-08"]'), /Événement fictif/);
+    assert.match(await page.getAttribute('#calendrier-chronos [data-jour="2026-12-20"]', "aria-label"), /agenda non disponible/);
+    assert.doesNotMatch(await page.getAttribute('#calendrier-chronos [data-jour="2026-12-10"]', "aria-label"), /agenda non disponible/);
+    await page.click('#calendrier-chronos [data-jour="2026-12-07"]');
+    assert.match(await page.innerText("#calendrier-chronos .cm-detail"), /Rendez-vous fictif · CHRONOS/);
+    // Vue Année : clic sur janvier → mois de janvier 2027 (point budget du 5).
+    await page.click('#calendrier-chronos button[role="tab"]:has-text("Année")');
+    assert.equal(await page.locator("#calendrier-chronos .ca-bloc").count(), 12);
+    await page.click('#calendrier-chronos .ca-bloc[data-mois="2026-01"]');
+    assert.match(await page.innerText("#calendrier-chronos .cm-nav"), /Janvier 2026/);
+    for (let i = 0; i < 6; i++) await page.click('#cadran-24 button[aria-label="Jour suivant"]');
+    assert.equal(await page.locator('#cadran-24 button[aria-label="Jour suivant"]').isDisabled(), true, "pas au-delà de J+7");
+    assert.deepEqual(erreurs, []);
+  } finally { await navigateur.close(); s.close(); }
+});
+
 test("HERMÈS : détails d'une tâche, Kanban, Calendrier et En attente", { skip: !playwright && "Playwright absent" }, async () => {
   const s = await serveur();
   const navigateur = await playwright.chromium.launch();
