@@ -2831,3 +2831,84 @@ test("Qualité : iPhone 390 px sans débordement horizontal dans chaque module, 
     }
   } finally { await navigateur.close(); s.close(); }
 });
+
+test("Calculs : formules PLOUTOS et ARÈS avec exemples recalculés, filtre et recherche, depuis Ctrl K", { skip: !playwright && "Playwright absent" }, async () => {
+  const s = await serveur();
+  const navigateur = await playwright.chromium.launch();
+  try {
+    const page = await navigateur.newPage({ viewport: { width: 1440, height: 900 } });
+    const erreurs = [];
+    page.on("pageerror", (e) => erreurs.push(e.message));
+    await page.clock.install({ time: new Date(MAINTENANT) });
+    await page.addInitScript((x) => { window.NEXUS_DEMO = x; sessionStorage.setItem("nexus-demarre", "1"); }, donnees());
+    await page.goto(`http://127.0.0.1:${s.address().port}/index.html`);
+    await page.waitForSelector("#appli:not([hidden])");
+    await page.keyboard.press("Control+k");
+    await page.keyboard.type("Calculs");
+    await page.keyboard.press("Enter");
+    await page.waitForSelector("#fenetre-calculs");
+    const t = await page.innerText("#fenetre-calculs");
+    assert.match(t, /1RM = charge × \(1 \+ répétitions ÷ 30\)/);
+    assert.match(t, /80 kg × 8 répétitions : 101,3 kg/);
+    assert.match(t, /3,5 % sur 240 mois : 1\s159,92\s€/);
+    await page.click('#fenetre-calculs [aria-label="Module des calculs"] [role="tab"]:has-text("ARÈS")');
+    assert.equal(await page.locator('#fenetre-calculs .calcul[data-module="ploutos"]').count(), 0);
+    await page.click('#fenetre-calculs [aria-label="Module des calculs"] [role="tab"]:has-text("Tout")');
+    await page.fill('#fenetre-calculs input[type=search]', "pearson");
+    assert.equal(await page.locator("#fenetre-calculs .calcul").count(), 1);
+    await page.keyboard.press("Escape");
+    assert.equal(await page.locator("#fenetre-calculs").count(), 0);
+    assert.deepEqual(erreurs, []);
+  } finally { await navigateur.close(); s.close(); }
+});
+
+test("PHÉMÈ : thème par article (mots-clés puis choix à la main), historique 14 jours, widgets d'accueil", { skip: !playwright && "Playwright absent" }, async () => {
+  const s = await serveur();
+  const navigateur = await playwright.chromium.launch();
+  try {
+    const page = await navigateur.newPage({ viewport: { width: 1440, height: 900 } });
+    const erreurs = [];
+    page.on("pageerror", (e) => erreurs.push(e.message));
+    await page.clock.install({ time: new Date(MAINTENANT) });
+    const d = donnees();
+    d.pheme = [{ source: "Financial Times", rubrique: "Marchés", theme: "Finance", articles: [
+      { titre: "Stocks rally as bond yields fall", lien: "https://example.com/m1", date: "2026-12-07T09:00+00:00", resume: "" },
+      { titre: "Inflation et croissance : la BCE prudente", lien: "https://example.com/e1", date: "2026-12-07T08:00+00:00", resume: "" },
+      { titre: "Un titre sans mot connu", lien: "https://example.com/x1", date: "2026-12-07T07:00+00:00", resume: "" }], erreur: false }];
+    d.pheme_historique = [
+      { titre: "Stocks rally as bond yields fall", lien: "https://example.com/m1", source: "Financial Times", date: "2026-12-07T09:00+00:00", theme: "Finance", vu: "2026-12-07T10:00+00:00" },
+      { titre: "Ancien titre sur le climat et l'énergie", lien: "https://example.com/old", source: "Le Monde", date: "2026-12-01T09:00+00:00", theme: "", vu: "2026-12-01T10:00+00:00" }];
+    d.calendrier_eco = { source: "Eurostat", evenements: [{ date: "2026-12-16", heure: "11:00", titre: "Inflation zone euro (fictif)", principal: true }] };
+    await page.addInitScript((x) => { window.NEXUS_DEMO = x; sessionStorage.setItem("nexus-demarre", "1"); localStorage.setItem("nexus-pheme-vue", "fil");
+      localStorage.setItem("nexus-mode", "journee"); localStorage.setItem("nexus-accueil", JSON.stringify({ journee: [{ id: "pheme-themes" }, { id: "pheme-agenda" }, { id: "pheme-veille" }, { id: "pheme-macro" }] })); }, d);
+    await page.goto(`http://127.0.0.1:${s.address().port}/index.html`);
+    await page.waitForSelector("#appli:not([hidden])");
+    // Widgets d'accueil.
+    const accueil = await page.innerText("#vue");
+    assert.match(accueil, /Titres par thème[\s\S]*Marchés · 1/);
+    assert.match(accueil, /Publications économiques[\s\S]*Inflation zone euro \(fictif\)/);
+    assert.match(accueil, /Veille[\s\S]*Aucune règle de veille active/);
+    assert.match(accueil, /Indicateurs macro[\s\S]*Non disponible pour l'instant/);
+    await page.keyboard.press("5");
+    await page.waitForSelector(".px-theme");
+    const themes = await page.$$eval(".px-theme", (b) => b.map((x) => x.textContent));
+    assert.deepEqual(themes, ["Marchés", "Économie", "Finance"]);
+    // Filtre par thème d'article.
+    await page.click('[aria-label="Filtrer par thème"] [role="tab"]:has-text("Économie")');
+    assert.equal(await page.locator(".px-flux .px-art").count(), 1);
+    await page.click('[aria-label="Filtrer par thème"] [role="tab"]:has-text("Tous les thèmes")');
+    // Choix à la main.
+    await page.click('.px-flux .px-art:has-text("sans mot connu") .px-theme');
+    await page.selectOption(".px-theme-choix", "Politique");
+    await page.waitForSelector('.px-flux .px-art:has-text("sans mot connu") .px-theme.choisi');
+    assert.equal(await page.textContent('.px-flux .px-art:has-text("sans mot connu") .px-theme'), "Politique");
+    // Historique.
+    await page.click('[aria-label="Vue de PHÉMÈ"] [role="tab"]:has-text("Historique")');
+    const h = await page.innerText(".px");
+    assert.match(h, /Historique des titres · 2/);
+    assert.match(h, /Ancien titre sur le climat[\s\S]*Climat et énergie \(mots-clés\)/);
+    await page.fill(".px-recherche", "climat");
+    assert.equal(await page.locator(".px-histo-jour .px-art").count(), 1);
+    assert.deepEqual(erreurs, []);
+  } finally { await navigateur.close(); s.close(); }
+});

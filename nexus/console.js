@@ -499,6 +499,10 @@ const WIDGETS = [
   { id: "mails-importants", nom: "Mails importants", module: "HERMÈS", faire: (c) => carteMailsImportants(c.d, c.duJour) },
   { id: "budget", nom: "Budget", module: "PLOUTOS", faire: (c) => carteBudget(c.d) },
   { id: "actualites", nom: "Actualités", module: "PHÉMÈ", faire: (c) => carteActualites(c.d) },
+  { id: "pheme-themes", nom: "Titres par thème", module: "PHÉMÈ", faire: (c) => carteThemesPheme(c.d) },
+  { id: "pheme-veille", nom: "Veille", module: "PHÉMÈ", faire: (c) => carteVeilleAccueil(c.d) },
+  { id: "pheme-agenda", nom: "Publications économiques", module: "PHÉMÈ", faire: (c) => carteAgendaEco(c.d) },
+  { id: "pheme-macro", nom: "Indicateurs macro", module: "PHÉMÈ", faire: (c) => carteMacroAccueil(c.d) },
   { id: "entrainement", nom: "Entraînement", module: "ARÈS", faire: (c) => carteEntrainement(c.d) },
   { id: "rebours", nom: "Comptes à rebours", module: "CHRONOS", faire: () => carteRebours(true) },
   { id: "routines", nom: "Routines du jour", module: "CHRONOS", faire: () => lireRoutines().length ? el("div", { id: "routines" }, carteRoutines(true)) : null },
@@ -744,6 +748,43 @@ function carteSysteme(b) {
     el("ul", { class: "nt-liste" }, pts.map((p) => el("li", null, el("span", { class: "nt-etat " + p.etat, style: "margin-top:2px" }, el("span", { class: "signe" }, signe[p.etat])),
       el("div", { class: "principal" }, el("span", { class: "titre" }, p.nom), el("span", { class: "sous" }, p.detail))))),
     piedCarte("Détail (H)", ouvrirSante, b.connu ? "" : "en attente du prochain passage", "inconnu"));
+}
+function allerPheme(vue) { garderPref("nexus-pheme-vue", vue); vuePx = vue; aller("pheme"); }
+function carteThemesPheme(d) {
+  const parTheme = {};
+  for (const b of d.pheme || []) for (const a of b.articles) { const t = themeArticle(a, b.theme).theme; (parTheme[t] ||= []).push({ ...a, source: b.source }); }
+  const themes = Object.entries(parTheme).sort((a, b) => b[1].length - a[1].length).slice(0, 4);
+  return carte("pheme", "pheme", "Titres par thème",
+    themes.length ? el("ul", { class: "nt-liste" }, themes.map(([t, xs]) => el("li", null, el("div", { class: "principal" },
+      el("span", { class: "titre" }, el("b", { style: "font-weight:600" }, t + " · " + xs.length), " ", xs.sort((a, b) => (b.date || "").localeCompare(a.date || ""))[0].titre)))))
+      : el("div", { class: "nt-indispo" }, "Aucun titre reçu au dernier passage."),
+    piedCarte("Tout le fil", () => allerPheme("fil"), "Thèmes par mots-clés", "ok"));
+}
+function carteVeilleAccueil(d) {
+  const regles = lireJson("nexus-veille", []).filter((r) => r.active), vus = lireJson("nexus-veille-vus", {}), arts = articlesDe(d);
+  const lignes = regles.map((r) => ({ r, n: arts.filter((a) => correspond(r, a) && !(vus[r.id] || []).includes(a.lien)).length }));
+  return carte("pheme", "pheme", "Veille",
+    !regles.length ? el("div", { class: "nt-vide" }, "Aucune règle de veille active.", el("span", { class: "sous" }, "Crée-en une dans PHÉMÈ, onglet Veille."))
+      : el("ul", { class: "nt-liste" }, lignes.map((x) => el("li", null, el("div", { class: "principal" }, el("span", { class: "titre" }, x.r.sujet)), el("span", { class: "nt-etat " + (x.n ? "alerte" : "ok") }, x.n ? x.n + " nouveau" + (x.n > 1 ? "x" : "") : "rien de nouveau")))),
+    piedCarte("Ouvrir la veille", () => allerPheme("veille"), "Règles sur cet appareil", "ok"));
+}
+function carteAgendaEco(d) {
+  const c = d.calendrier_eco, auj = jourParis(new Date());
+  if (!c || c.erreur) return carte("pheme", "pheme", "Publications économiques", el("div", { class: "nt-indispo" }, c ? "Non disponible : la source n'a pas répondu au dernier passage." : "Non disponible pour l'instant."), piedCarte("Calendrier éco", () => allerPheme("calendrier"), c ? c.source || "Eurostat" : "Eurostat", c ? "panne" : "inconnu"));
+  const prochains = c.evenements.filter((e) => e.principal && e.date >= auj).slice(0, 4);
+  return carte("pheme", "pheme", "Publications économiques",
+    prochains.length ? el("ul", { class: "nt-liste" }, prochains.map((e) => el("li", null, el("div", { class: "principal" }, el("span", { class: "titre" }, e.titre), el("span", { class: "sous" }, fmtJour.format(new Date(e.date + "T12:00:00")) + (e.heure ? " · " + e.heure : ""))))))
+      : el("div", { class: "nt-vide" }, "Aucune publication principale à venir dans le calendrier reçu."),
+    piedCarte("Calendrier éco", () => allerPheme("calendrier"), c.source || "Eurostat", fraicheur().etat === "ok" ? "ok" : "alerte"));
+}
+function carteMacroAccueil(d) {
+  const m = d.macro;
+  if (!m) return carte("pheme", "pheme", "Indicateurs macro", el("div", { class: "nt-indispo" }, "Non disponible pour l'instant."), piedCarte("Macro", () => allerPheme("macro"), "Eurostat · BCE", "inconnu"));
+  const zone = lirePref("nexus-macro-zone", "toutes"), liste = m.indicateurs.filter((i) => zone === "toutes" || i.zone === zone).slice(0, 4);
+  return carte("pheme", "pheme", "Indicateurs macro",
+    el("ul", { class: "nt-liste" }, liste.map((i) => el("li", null, el("div", { class: "principal" }, el("span", { class: "titre" }, i.nom + (i.zone ? " · " + i.zone : "")),
+      el("span", { class: "sous" }, i.erreur ? "non disponible" : periodeMacro(i.periode))), el("b", { class: "num" }, i.erreur ? "—" : fmtMacro(i.valeur, i.unite))))),
+    piedCarte("Macro", () => allerPheme("macro"), "Eurostat · BCE", m.indicateurs.some((i) => i.erreur) ? "alerte" : "ok"));
 }
 function carteActualites(d) {
   const fil = articles(d).slice(0, 3);
@@ -3737,11 +3778,72 @@ function vueCartePheme(d) {
           el("button", { type: "button", class: "nt-lien", onclick: () => { paysChoisi = id; rendre(); } }, x.nom), el("span", { class: "num" }, String(x.articles.length)))))
         : el("div", { class: "nt-vide" }, "Aucun pays repéré dans les titres."))));
 }
+/* Thème par article (spec 8.x) : déduit des mots du titre, sans IA, ou choisi à la main (gardé sur l'appareil).
+   Le thème de la source sert quand aucun mot-clé ne correspond. L'origine est toujours affichée. */
+const THEMES_ARTICLE = [
+  ["Marchés", ["bourse", "marche", "marches", "action", "actions", "obligation", "taux", "cac", "nasdaq", "dow", "s&p", "stocks", "shares", "bond", "bonds", "yields", "investors", "markets", "bitcoin", "crypto", "petrole", "oil", "brent", "dollar", "euro"]],
+  ["Économie", ["economie", "inflation", "croissance", "pib", "chomage", "emploi", "budget", "dette", "banque", "bce", "fed", "economy", "gdp", "jobs", "unemployment", "tariff", "tariffs", "trade", "recession", "prices", "salaires", "entreprise", "entreprises"]],
+  ["Politique", ["gouvernement", "president", "ministre", "assemblee", "senat", "election", "elections", "vote", "parti", "loi", "government", "parliament", "minister", "congress", "senate", "policy", "white house"]],
+  ["International", ["guerre", "ukraine", "russie", "chine", "gaza", "israel", "iran", "onu", "otan", "war", "russia", "china", "nato", "ceasefire", "sanctions", "diplomatie", "diplomatic"]],
+  ["Tech", ["ia", "intelligence artificielle", "ai", "tech", "apple", "google", "microsoft", "nvidia", "openai", "meta", "amazon", "semiconducteur", "chips", "chip", "startup", "logiciel", "software", "cyber"]],
+  ["Climat et énergie", ["climat", "climate", "energie", "energy", "nucleaire", "nuclear", "renouvelable", "renewable", "carbone", "carbon", "emissions", "meteo", "tempete", "storm", "inondation", "flood"]],
+  ["Santé", ["sante", "health", "hopital", "hospital", "vaccin", "vaccine", "virus", "epidemie", "cancer", "medicament", "drug"]],
+  ["Sport", ["football", "rugby", "tennis", "jeux olympiques", "olympics", "match", "ligue", "league", "coupe", "cup", "champion"]],
+  ["Culture", ["film", "cinema", "musique", "music", "livre", "book", "expo", "exposition", "festival", "art", "serie"]],
+];
+const lireThemesChoisis = () => lireJson("nexus-pheme-themes", {});
+function themeArticle(a, themeSource) {
+  const choisi = lireThemesChoisis()[a.lien];
+  if (choisi) return { theme: choisi, origine: "choisi" };
+  const t = " " + sansAccent(a.titre || "").replace(/[^a-z0-9&]+/g, " ") + " ";
+  let meilleur = null, n = 0;
+  for (const [nom, mots] of THEMES_ARTICLE) {
+    const k = mots.filter((m) => t.includes(" " + m + " ")).length;
+    if (k > n) { n = k; meilleur = nom; }
+  }
+  if (meilleur) return { theme: meilleur, origine: "mots-clés" };
+  return { theme: themeSource || "Sans thème", origine: themeSource ? "source" : "aucun" };
+}
+let themeEnChoix = null;
+function puceTheme(a, themeSource) {
+  const t = themeArticle(a, themeSource);
+  if (themeEnChoix === a.lien) return el("select", { class: "hx-filtre px-theme-choix", "aria-label": "Thème de l'article", onchange: (e) => {
+      const c = lireThemesChoisis(); if (e.target.value === "_auto") delete c[a.lien]; else c[a.lien] = e.target.value;
+      const cles = Object.keys(c); if (cles.length > 300) for (const k of cles.slice(0, cles.length - 300)) delete c[k];
+      garderJson("nexus-pheme-themes", c); themeEnChoix = null; rendre(); }, onblur: () => { themeEnChoix = null; rendre(); } },
+    el("option", { value: "_auto" }, "Automatique (mots-clés)"), THEMES_ARTICLE.map(([n]) => el("option", { value: n, selected: t.origine === "choisi" && t.theme === n }, n)));
+  return el("button", { type: "button", class: "px-theme" + (t.origine === "choisi" ? " choisi" : ""), title: "Thème " + (t.origine === "choisi" ? "choisi à la main" : t.origine === "mots-clés" ? "déduit des mots du titre" : "de la source") + " · changer",
+    "aria-label": "Thème : " + t.theme + ", changer", onclick: (e) => { e.preventDefault(); e.stopPropagation(); themeEnChoix = a.lien; rendre(); setTimeout(() => document.querySelector(".px-theme-choix")?.focus(), 0); } }, t.theme);
+}
+/* Historique des titres (14 jours, gardé par le tableau de bord) : au-delà du dernier passage, jamais le contenu. */
+let rechercheHisto = "";
+function vueHistoriquePheme(d) {
+  const h = d.pheme_historique;
+  if (h === undefined) return carte("pheme", "pheme", "Historique des titres", el("div", { class: "nt-vide" }, "Non disponible : données d'avant la mise à jour, touche ACTUALISER."));
+  if (h === null) return carte("pheme", "pheme", "Historique des titres", el("div", { class: "nt-vide" }, "Non disponible : l'historique n'a pas pu être lu au dernier passage."));
+  const q = sansAccent(rechercheHisto.trim()), mots = q.split(/\s+/).filter(Boolean);
+  const liste = h.map((a) => ({ ...a, t: themeArticle(a, a.theme) })).filter((a) => (filtreTheme === "tous" || a.t.theme === filtreTheme) && mots.every((m) => sansAccent(a.titre + " " + a.source).includes(m)));
+  const themes = [...new Set(h.map((a) => themeArticle(a, a.theme).theme))].sort();
+  const parJour = {};
+  for (const a of liste) (parJour[(a.date || a.vu).slice(0, 10)] ||= []).push(a);
+  const champ = el("input", { type: "search", class: "px-recherche", value: rechercheHisto, placeholder: "Chercher dans 14 jours de titres", "aria-label": "Chercher dans l'historique",
+    oninput: (e) => { rechercheHisto = e.target.value; const p = e.target.selectionStart; rendre(); const c = document.querySelector(".px-recherche"); if (c) { c.focus(); c.setSelectionRange(p, p); } } });
+  return carte("pheme", "pheme", "Historique des titres · " + h.length,
+    el("div", { class: "hx-barre" }, themes.length > 1 ? segment([["tous", "Tous les thèmes"], ...themes.map((t) => [t, t])], themes.includes(filtreTheme) ? filtreTheme : "tous", (v) => { filtreTheme = v; rendre(); }, "Filtrer par thème") : null),
+    champ,
+    liste.length ? Object.entries(parJour).sort((a, b) => b[0].localeCompare(a[0])).map(([j, xs]) => el("div", { class: "px-histo-jour" },
+      el("h3", null, fmtJourLong.format(new Date(j + "T12:00:00")) + " · " + xs.length),
+      el("ul", { class: "liste" }, xs.map((a) => el("li", { class: "px-art" }, lien(a.lien, { class: "rangee", onclick: () => noterLecture(a) },
+        el("span", { class: "principal" }, a.titre, el("span", { class: "secondaire" }, a.source + " · " + a.t.theme + (a.t.origine === "mots-clés" ? " (mots-clés)" : ""))),
+        el("span", { class: "temps" }, a.date ? fmtHeure.format(new Date(a.date)) : "")), boutonGarder(a))))))
+      : el("div", { class: "nt-vide" }, h.length ? "Aucun titre ne correspond." : "Aucun titre gardé pour l'instant : l'historique se remplit à chaque passage."),
+    el("p", { class: "hx-note" }, "Titres vus par le tableau de bord sur 14 jours (600 au plus) : titre, lien, source. Le contenu des articles n'est jamais gardé."));
+}
 function vuePheme(d) {
   vuePx = lirePref("nexus-pheme-vue", vuePx);
   const regles = lireJson("nexus-veille", []), vus = lireJson("nexus-veille-vus", {}), arts = articlesDe(d);
   const nouveaux = regles.filter((r) => r.active).reduce((t, r) => t + arts.filter((a) => correspond(r, a) && !(vus[r.id] || []).includes(a.lien)).length, 0);
-  const onglets = el("div", { class: "hx-barre", style: "margin-bottom:14px" }, segment([["fil", "Fil"], ["briefing", "Briefing"], ["veille", "Veille", nouveaux || null], ["biblio", "Bibliothèque", lireBiblio().filter((x) => !x.archive).length || null], ["suivis", "Suivis", lireSuivis().length || null], ["calendrier", "Calendrier éco"], ["macro", "Macro"], ["carte", "Carte"]], vuePx, (v) => { vuePx = v; garderPref("nexus-pheme-vue", v); rendre(); }, "Vue de PHÉMÈ"));
+  const onglets = el("div", { class: "hx-barre", style: "margin-bottom:14px" }, segment([["fil", "Fil"], ["briefing", "Briefing"], ["veille", "Veille", nouveaux || null], ["biblio", "Bibliothèque", lireBiblio().filter((x) => !x.archive).length || null], ["suivis", "Suivis", lireSuivis().length || null], ["historique", "Historique"], ["calendrier", "Calendrier éco"], ["macro", "Macro"], ["carte", "Carte"]], vuePx, (v) => { vuePx = v; garderPref("nexus-pheme-vue", v); rendre(); }, "Vue de PHÉMÈ"));
   if (vuePx === "carte") return el("div", { class: "px" }, onglets, vueCartePheme(d));
   if (vuePx === "briefing") return el("div", { class: "px" }, onglets, vueBriefingPheme(d));
   if (vuePx === "veille") return el("div", { class: "px" }, onglets, vueVeille(d));
@@ -3749,12 +3851,16 @@ function vuePheme(d) {
   if (vuePx === "calendrier") return el("div", { class: "px" }, onglets, vueCalendrierEco(d));
   if (vuePx === "macro") return el("div", { class: "px" }, onglets, vueMacro(d));
   if (vuePx === "suivis") return el("div", { class: "px" }, onglets, vueSuivis(d));
+  if (vuePx === "historique") return el("div", { class: "px" }, onglets, vueHistoriquePheme(d));
   return el("div", { class: "px" }, onglets, vueFil(d));
 }
 function vueFil(d) {
-  const themesPx = [...new Set((d.pheme || []).map(themeDe))].sort();
+  const themeDeA = (a, b) => themeArticle(a, b.theme).theme;
+  const themesPx = [...new Set((d.pheme || []).flatMap((b) => b.articles.map((a) => themeDeA(a, b))))].sort();
   if (filtreTheme !== "tous" && !themesPx.includes(filtreTheme)) filtreTheme = "tous";
-  const flux = (d.pheme || []).filter((b) => (filtreSource === "Tout" || b.source === filtreSource) && (filtreLangue === "toutes" || langueBloc(b) === filtreLangue) && (filtreTheme === "tous" || themeDe(b) === filtreTheme));
+  const flux = (d.pheme || []).filter((b) => (filtreSource === "Tout" || b.source === filtreSource) && (filtreLangue === "toutes" || langueBloc(b) === filtreLangue))
+    .map((b) => filtreTheme === "tous" ? b : { ...b, articles: b.articles.filter((a) => themeDeA(a, b) === filtreTheme) })
+    .filter((b) => filtreTheme === "tous" || b.articles.length);
   const resultats = rechercherPheme(d, recherchePx);
   const vus = new Set();
   const tous = flux.flatMap((b) => b.articles.map((a) => ({ ...a, source: b.source, rubrique: b.rubrique })))
@@ -3778,7 +3884,7 @@ function vueFil(d) {
     el("div", { class: "nt-carte-tete" }, el("h2", null, b.source), el("span", { class: "module" }, [b.rubrique, b.theme, b.perso ? "PERSO" : langueDe(b.source).toUpperCase()].filter(Boolean).join(" · "))),
     b.erreur ? el("div", { class: "nt-indispo" }, el("span", { style: "color:var(--nt-erreur);font-family:var(--nt-mono)" }, "✕"), "Flux indisponible au dernier passage.")
       : b.articles.length ? el("ul", { class: "liste" }, b.articles.slice(0, 6).map((a) => el("li", { class: "px-art" }, lien(a.lien, { class: "rangee", onclick: () => noterLecture({ ...a, source: b.source }) },
-          el("span", { class: "principal" }, a.titre), el("span", { class: "temps" }, a.date ? ilYa(a.date) : "")), boutonGarder({ ...a, source: b.source, rubrique: b.rubrique }))))
+          el("span", { class: "principal" }, a.titre), el("span", { class: "temps" }, a.date ? ilYa(a.date) : "")), puceTheme(a, b.theme), boutonGarder({ ...a, source: b.source, rubrique: b.rubrique }))))
       : el("div", { class: "nt-vide" }, "Aucun titre dans ce flux."),
     el("div", { class: "nt-carte-pied" }, el("span"), el("span", { class: "nt-etat " + (b.erreur ? "panne" : etat) }, el("span", { class: "signe" }, b.erreur ? "✕" : etat === "ok" ? "●" : "◐"), "RSS " + sync(d)))));
   if (resultats) return el("div", { class: "px" }, barre, carte("pheme", "pheme", "Recherche · " + resultats.length + " résultat" + (resultats.length > 1 ? "s" : ""),
@@ -5389,6 +5495,7 @@ function ouvrirParametres() {
     el("section", null, el("h3", null, "Données et système"),
       ligne("Gardé sur cet appareil", t.n + " réglages et listes · " + (t.octets / 1024).toLocaleString("fr-FR", { maximumFractionDigits: 0 }) + " Ko", el("button", { type: "button", class: "nt-lien", onclick: () => { fermerParametres(); ouvrirIntegrations(); setTimeout(() => document.querySelector("#fenetre-integrations [data-sauvegarde]")?.scrollIntoView({ block: "start" }), 60); } }, "Sauvegarder ou restaurer")),
       ligne("Intégrations", "sources, autorisations, état, limites", el("button", { type: "button", class: "nt-lien", onclick: () => { fermerParametres(); ouvrirIntegrations(); } }, "Registre")),
+      ligne("Calculs", "formules de PLOUTOS et ARÈS", el("button", { type: "button", class: "nt-lien", onclick: () => { fermerParametres(); ouvrirCalculs(); } }, "Ouvrir")),
       ligne("Règles", "signaux et suggestions, sans IA", el("button", { type: "button", class: "nt-lien", onclick: () => { fermerParametres(); ouvrirRegles(); } }, "Ouvrir")),
       ligne("Santé du système", libelleSante(bilanSante()), el("button", { type: "button", class: "nt-lien", onclick: () => { fermerParametres(); ouvrirSante(); } }, "Ouvrir")),
       ligne("Raccourcis clavier", "touche ?", el("button", { type: "button", class: "nt-lien", onclick: () => { fermerParametres(); ouvrirAide(); } }, "Voir"))),
@@ -5399,6 +5506,91 @@ function ouvrirParametres() {
       el("div", { class: "fenetre-tete" }, el("b", null, "PARAMÈTRES"), el("button", { class: "cmd", type: "button", "aria-label": "Fermer", onclick: fermerParametres }, "✕")), corps));
   document.body.append(voileParametres);
   (voileParametres.querySelector(".pm-inter") || voileParametres.querySelector("button")).focus();
+}
+/* Page « Calculs » : toutes les formules de PLOUTOS et d'ARÈS, en clair, avec un exemple calculé ici même
+   (mêmes formules que les moteurs). Sert à vérifier un chiffre à la main. Aucun score, aucune donnée inventée. */
+const eurC = (v) => new Intl.NumberFormat("fr-FR", { style: "currency", currency: "EUR" }).format(v);
+const nbC = (v, d = 1) => v.toLocaleString("fr-FR", { maximumFractionDigits: d });
+function calculsExemples() {
+  const t = 0.035 / 12, n = 240, mens = 200000 * t / (1 - Math.pow(1 + t, -n));
+  const fv = (c, v, r, a) => { const m = Math.pow(1 + r, 1 / 12) - 1, k = a * 12; return c * Math.pow(1 + m, k) + v * (Math.pow(1 + m, k) - 1) / m; };
+  const effort = (cible, deja, r, mois) => { const m = Math.pow(1 + r, 1 / 12) - 1, f = Math.pow(1 + m, mois); return (cible - deja * f) * m / (f - 1); };
+  return [
+    { module: "ploutos", titre: "Dépenses, revenus, résultat du mois", formule: "Résultat = revenus − dépenses ; dépenses = débits classés en dépense − remboursements reçus",
+      detail: "Les virements entre tes comptes (liés) ne comptent ni en dépense ni en revenu ; un virement « à rapprocher » est exclu en attendant l'autre côté. Une opération est rangée dans le mois de sa date de débit.",
+      exemple: "Revenus 1 800 €, dépenses 1 450 € dont un remboursement de 50 € reçu : dépenses 1 400 €, résultat " + eurC(1800 - 1400) + "." },
+    { module: "ploutos", titre: "Mois de rattachement du salaire", formule: "Salaire reçu à partir du 25 (réglable) → compté le mois suivant",
+      detail: "Le salaire versé le 27 novembre finance décembre : il est compté en décembre. Tu peux forcer le mois d'une opération dans son détail.",
+      exemple: "Paie du 27/11 : comptée en décembre ; paie du 3/12 : comptée en décembre." },
+    { module: "ploutos", titre: "Salaire attendu (frise)", formule: "Fenêtre du 25 au 5 du mois suivant, si une paie est arrivée dans au moins 2 des 3 fenêtres précédentes et aucune dans celle-ci",
+      detail: "Le montant affiché est le dernier salaire reçu, jamais une prévision. Marqué « estimé ».", exemple: "Paies les 26/09 et 27/10 : salaire attendu du 25/11 au 5/12." },
+    { module: "ploutos", titre: "Solde calculé", formule: "Solde = dernier solde de référence + opérations depuis cette date",
+      detail: "Un solde de référence vient d'un relevé (solde de clôture) ou d'une saisie. Sans référence : non disponible, jamais 0. Le contrôle compare le solde calculé au solde du relevé suivant.",
+      exemple: "Référence 1 000 € au 1/12, puis −120 € et +50 € : " + eurC(1000 - 120 + 50) + "." },
+    { module: "ploutos", titre: "Patrimoine net", formule: "Comptes + actifs valorisés − capital restant dû des crédits, à une date",
+      detail: "Partiel (et appelé « Total partiel ») dès qu'un compte, un actif ou un crédit suivi n'a pas de valeur à cette date. Sans aucune valeur : non disponible.",
+      exemple: "Comptes 3 000 € + PEA 5 000 € − prêt 12 000 € : " + eurC(3000 + 5000 - 12000) + "." },
+    { module: "ploutos", titre: "Budget consommé et report (enveloppes)", formule: "Consommé = dépenses de la catégorie et de ses sous-catégories (sauf celles qui ont leur budget) ; reste = budget − consommé",
+      detail: "Un budget de groupe ne recompte pas les catégories qui ont leur propre budget. En méthode enveloppes, seul un reste positif est reporté au mois suivant.",
+      exemple: "Budget courses 250 €, courses 200 € + bio 30 € : consommé 230 €, reste " + eurC(20) + ", report " + eurC(20) + "." },
+    { module: "ploutos", titre: "Méthode 50/30/20", formule: "Besoins ≤ 50 %, envies ≤ 30 %, épargne ≥ 20 % des revenus du mois (pourcentages datés, modifiables)",
+      detail: "Chaque groupe de dépenses est affecté à la main à besoins ou envies ; un groupe non affecté reste à part.", exemple: "Revenus 2 000 € : besoins " + eurC(1000) + ", envies " + eurC(600) + ", épargne " + eurC(400) + "." },
+    { module: "ploutos", titre: "Mensualité d'un crédit", formule: "M = C × t ÷ (1 − (1 + t)^−n), t = taux annuel ÷ 12, n = nombre de mois",
+      detail: "Capital restant et intérêts sont calculés échéance par échéance d'après le contrat saisi ; compare avec le tableau d'amortissement de ta banque.",
+      exemple: "200 000 € à 3,5 % sur 240 mois : " + eurC(Math.round(mens * 100) / 100) + " par mois, assurance en plus." },
+    { module: "ploutos", titre: "Placement avec versements", formule: "V = C × (1 + m)^k + v × ((1 + m)^k − 1) ÷ m, m = (1 + r)^(1/12) − 1",
+      detail: "r = rendement annuel net de frais : (1 + rendement) × (1 − frais) − 1. Valeur réelle = nominale ÷ (1 + inflation)^années.",
+      exemple: "1 000 € + 100 €/mois à 5 % pendant 10 ans : " + eurC(Math.round(fv(1000, 100, 0.05, 10))) + "." },
+    { module: "ploutos", titre: "Effort d'épargne pour un objectif", formule: "v = (cible − déjà × (1 + m)^k) × m ÷ ((1 + m)^k − 1) ; sans rendement : (cible − déjà) ÷ mois",
+      detail: "Un même montant affecté à deux objectifs est signalé.", exemple: "5 000 € visés, 1 000 € déjà, 24 mois à 2 % : " + eurC(Math.round(effort(5000, 1000, 0.02, 24))) + " par mois." },
+    { module: "ploutos", titre: "Indépendance financière", formule: "Capital cible = (dépenses annuelles − revenus passifs) ÷ taux de retrait",
+      detail: "En euros d'aujourd'hui ; le taux de retrait (4 % par défaut) est une hypothèse, pas une garantie.", exemple: "24 000 €/an de dépenses à 4 % : " + eurC(24000 / 0.04) + "." },
+    { module: "ploutos", titre: "Prix de revient et plus-values", formule: "PRU = (achats + frais d'achat − coût des parts vendues) ÷ parts détenues ; latente = valeur − coût des parts détenues",
+      detail: "Coût moyen pondéré. Réalisée = vente nette de frais − PRU × parts vendues. Latente non disponible si la dernière valeur saisie est antérieure au dernier mouvement.",
+      exemple: "10 parts à 100 € + 2 € de frais, valeur 1 200 € : PRU " + eurC(100.2) + ", latente " + eurC(1200 - 1002) + "." },
+    { module: "ploutos", titre: "Prévision de trésorerie", formule: "Solde prévu = solde des comptes courants + flux confirmés + attendus + estimés + hypothèse de dépenses courantes",
+      detail: "Natures séparées : confirmé (programmé par toi), attendu (récurrent régulier), estimé (récurrent irrégulier), hypothèse (moyenne 90 jours ÷ 90 × 7 par semaine, ou montant fixe).",
+      exemple: "1 500 € + salaire 1 800 € − loyer 600 € − hypothèse 450 € : " + eurC(1500 + 1800 - 600 - 450) + "." },
+    { module: "ares", titre: "1RM estimé (Epley)", formule: "1RM = charge × (1 + répétitions ÷ 30)",
+      detail: "Sur les séries de travail chargées. Sert aux records et à l'intensité (% du meilleur 1RM connu à cette date).", exemple: "80 kg × 8 répétitions : " + nbC(80 * (1 + 8 / 30)) + " kg." },
+    { module: "ares", titre: "Volume de charge", formule: "Tonnage = Σ charge × répétitions des séries de travail",
+      detail: "Échauffements exclus. Seulement pour les exercices où la charge est soulevée (pas poids du corps, assisté, durée, distance). Le tonnage d'une séance n'est jamais la somme des volumes attribués aux muscles.",
+      exemple: "3 séries de 10 à 60 kg : " + nbC(3 * 10 * 60, 0) + " kg." },
+    { module: "ares", titre: "Séries par muscle", formule: "Muscle principal = 1 série ; chaque muscle secondaire = 0,5 série (réglable)",
+      detail: "Les séries pondérées sont une estimation, toujours affichées à part des séries directes.", exemple: "4 séries de développé couché : pectoraux 4, triceps 2, épaules 2." },
+    { module: "ares", titre: "Classement Bronze à Master", formule: "Taux = séries pondérées de la période ÷ objectif de la période ; paliers 25 / 50 / 75 / 100 % (réglables)",
+      detail: "Objectif hebdomadaire appliqué au prorata des jours exacts ; jamais rétroactif (historique « à partir du »). Sans objectif : pas de classement. Au-delà de 150 % : signalé.",
+      exemple: "Objectif 12 séries par semaine, 10 faites : " + nbC(10 / 12 * 100, 0) + " %, palier 75 %." },
+    { module: "ares", titre: "Analyses croisées", formule: "Corrélation de Pearson r sur n jours appariés ; aucune lecture sous 8 paires",
+      detail: "Une corrélation n'est pas une cause. Valeurs Garmin et MyFitnessPal reprises telles quelles, sans score maison.", exemple: "n = 6 : « pas assez de données » ; n = 20, r = 0,45 : lien modéré." },
+    { module: "ares", titre: "Moyenne mobile du poids", formule: "Moyenne des mesures des 7 derniers jours",
+      detail: "Mesure (balance) et estimation sont distinguées.", exemple: "70,2 · 70,0 · 69,8 kg : " + nbC((70.2 + 70 + 69.8) / 3) + " kg." },
+  ];
+}
+let voileCalculs = null, filtreCalculs = "tout", rechercheCalculs = "";
+function fermerCalculs() { if (voileCalculs) { voileCalculs.remove(); voileCalculs = null; } }
+function ouvrirCalculs() {
+  fermerCalculs();
+  const q = sansAccent(rechercheCalculs.trim());
+  const liste = calculsExemples().filter((c) => (filtreCalculs === "tout" || c.module === filtreCalculs) && (!q || sansAccent(c.titre + " " + c.formule + " " + c.detail).includes(q)));
+  const champ = el("input", { type: "search", class: "hx-recherche-mails", value: rechercheCalculs, placeholder: "Chercher une formule", "aria-label": "Chercher une formule",
+    oninput: (ev) => { rechercheCalculs = ev.target.value; const p = ev.target.selectionStart; ouvrirCalculs(); const c = voileCalculs.querySelector("input[type=search]"); c.focus(); c.setSelectionRange(p, p); } });
+  const corps = el("div", { class: "pm calculs" },
+    el("div", { class: "hx-barre" }, segment([["tout", "Tout"], ["ploutos", "PLOUTOS"], ["ares", "ARÈS"]], filtreCalculs, (v) => { filtreCalculs = v; ouvrirCalculs(); }, "Module des calculs")),
+    champ,
+    liste.length ? liste.map((c) => el("section", { class: "calcul", "data-module": c.module },
+      el("h3", null, el("span", { class: "calcul-module", style: `color:var(--nt-${c.module})` }, c.module === "ares" ? "ARÈS" : "PLOUTOS"), " ", c.titre),
+      el("code", { class: "calcul-formule" }, c.formule),
+      el("p", null, c.detail),
+      el("p", { class: "calcul-exemple" }, el("b", null, "Exemple : "), c.exemple)))
+      : el("div", { class: "nt-vide" }, "Aucune formule ne correspond."),
+    el("p", { class: "hx-note" }, "Les exemples sont recalculés ici avec les mêmes formules que PLOUTOS et ARÈS. Aucune de ces valeurs ne vient de tes données."));
+  voileCalculs = el("div", { class: "voile", id: "fenetre-calculs", onclick: (ev) => { if (ev.target === voileCalculs) fermerCalculs(); },
+    onkeydown: (ev) => { if (ev.key === "Escape") { ev.preventDefault(); ev.stopPropagation(); fermerCalculs(); } } },
+    el("div", { class: "fenetre pm-fenetre", role: "dialog", "aria-modal": "true", "aria-label": "Calculs" },
+      el("div", { class: "fenetre-tete" }, el("b", null, "CALCULS"), el("button", { class: "cmd", type: "button", "aria-label": "Fermer", onclick: fermerCalculs }, "✕")), corps));
+  document.body.append(voileCalculs);
+  if (!rechercheCalculs) voileCalculs.querySelector("button").focus();
 }
 function elementsPalette() {
   const d = donnees, items = [];
@@ -5424,6 +5616,7 @@ function elementsPalette() {
     { groupe: "Actions", titre: "Registre des intégrations", sous: "sources, autorisations, état, limites, coût", faire: ouvrirIntegrations },
     { groupe: "Actions", titre: "Sauvegarder cet appareil", sous: "exporter ou restaurer les données gardées ici", faire: ouvrirIntegrations },
     { groupe: "Actions", titre: "Paramètres", sous: "apparence, accueil, notifications, données", faire: ouvrirParametres },
+    { groupe: "Actions", titre: "Calculs", sous: "formules de PLOUTOS et ARÈS, avec exemples", faire: ouvrirCalculs },
     { groupe: "Actions", titre: document.documentElement.classList.contains("rail-replie") ? "Déplier le menu" : "Replier le menu", sous: "menu latéral, sur PC", cle: "[", faire: basculerRail },
     { groupe: "Actions", titre: "Raccourcis clavier", cle: "?", faire: ouvrirAide },
     { groupe: "Actions", titre: "Verrouiller la console", faire: () => $("verrouiller").click() });

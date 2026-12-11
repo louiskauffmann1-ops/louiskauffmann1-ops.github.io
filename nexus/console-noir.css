@@ -1322,3 +1322,20 @@ html.prive #contacts .ct-nom, html.prive #contacts .ct-fiche { filter: blur(6px)
   .cm-item { font-size: 0; border-left-width: 0; padding: 0; height: 4px; border-radius: 2px; background: var(--m); }
   .cm-plus { font-size: 9px; }
 }
+
+/* Page Calculs */
+.calculs .calcul { border-top: 1px solid var(--nt-bord); padding: 12px 0; }
+.calculs .calcul h3 { font-size: 14px; margin: 0 0 6px; }
+.calcul-module { font-family: var(--nt-mono); font-size: 10.5px; letter-spacing: .08em; }
+.calcul-formule { display: block; font-family: var(--nt-mono); font-size: 12.5px; padding: 8px 10px; border-radius: 8px; background: var(--nt-surface); border: 1px solid var(--nt-bord); white-space: normal; line-height: 1.5; }
+.calculs .calcul p { font-size: 13px; color: var(--nt-texte-2); margin: 6px 0 0; }
+.calcul-exemple b { color: var(--nt-texte); font-weight: 600; }
+
+/* PHÉMÈ : thème par article, historique */
+.px-art { display: flex; align-items: center; gap: 6px; }
+.px-art > .rangee { flex: 1; min-width: 0; }
+.px-theme { flex: none; font-family: var(--nt-mono); font-size: 10.5px; color: var(--nt-texte-3); background: none; border: 1px solid var(--nt-bord); border-radius: 5px; padding: 1px 6px; cursor: pointer; white-space: nowrap; }
+.px-theme.choisi { color: var(--nt-texte); border-color: var(--nt-pheme); }
+.px-theme:hover { color: var(--nt-texte); }
+.px-histo-jour h3 { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--nt-texte-3); margin: 14px 0 4px; }
+@media (max-width: 700px) { .px-theme { min-height: 32px; } }
